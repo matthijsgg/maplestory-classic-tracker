@@ -1,0 +1,11 @@
+bin/
+obj/
+.vs/
+*.user
+TestResults/
+
+# Game screenshots used for developing the screen reader. They show character names: keep them local.
+samples/
+
+# Ready-to-run builds (dotnet publish)
+publish/

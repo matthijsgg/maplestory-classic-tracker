@@ -1,0 +1,115 @@
+# maplestory-classic-tracker
+
+A read-only overlay for MapleStory Classic World. It tracks EXP rate, time to level, mesos, drops and profit.
+Unofficial and not affiliated with Nexon. **Work in progress:** see [Status](#status).
+
+## What it never does
+
+- It never reads or writes game memory or files, never opens the game's process, and never injects anything.
+- It never sends keystrokes, clicks or window messages to the game. The game window is only *looked at*.
+- It never uploads anything. The only network code is `src/MapleTracker.Core/Network/GatedHttpClient.cs`.
+  It can only send GET requests over HTTPS to hosts in `AllowedHosts.cs` (currently only `meowdb.com`), and
+  that is off until NiaDB approves (see below).
+
+Two tests enforce this on every build:
+- `NetworkIsolationTests` fails if any other file uses networking APIs.
+- `NoGameInteractionTests` fails if any file uses input, process, memory, hook or window-message APIs
+  (`SendInput`, `PostMessage`, `OpenProcess`, `ReadProcessMemory`, `SetWindowsHookEx`, …).
+
+What it does: while the game window is in front, it copies the few small areas it reads (status bar, pickup log,
+minimap name, inventory mesos) from the screen, like a screenshot tool, about 4 times a second. It only reads
+the text in an area when it changed, and at least once a second. Everything is read on this PC: text with
+Windows' built-in OCR, the status-bar digits with its own glyph reader. `ChangeCheckIntervalMs` (250) and
+`ReadIntervalMs` (1000) in settings.json change these; exit the tracker before editing it.
+
+**Use at your own risk.** Nexon's rules forbid unauthorized third-party software, and Nexon does not say how its
+anti-cheat treats tools that only read the screen.
+
+## Running it
+
+Requires Windows 10/11, the .NET 10 SDK, and the game in **windowed** mode. An overlay cannot draw over
+exclusive fullscreen.
+
+```
+dotnet run --project src/MapleTracker.App
+```
+
+To build ready-to-run versions for another Windows PC:
+
+```
+powershell -ExecutionPolicy Bypass -File .\build.ps1
+```
+
+This makes `publish\MapleTracker\MapleTracker.exe` (one file, about 80 MB, needs nothing installed) and
+`publish\MapleTracker.zip` (about 6 MB, needs the .NET 10 Desktop Runtime).
+
+- While it starts, a notice in the middle of the screen says so, then whether the game was found. It fades out
+  after a few seconds and never takes focus from the game.
+- A tray icon (orange "M") appears. Right-click it for everything below, and *Settings*. Double-click it to open
+  the stats window.
+- **Show stats as** (tray menu or Settings → *Display*): *panels over the game*, a *stats window* (a normal window,
+  e.g. for a second screen, that stays visible when the game is not in front), or *both*. *Show these stats*
+  picks which sections (EXP, Mesos, Drops, Profit, Timers, Kills, Map) appear, in both the panels and the window.
+- **Reset session** (tray menu or stats window) saves the session to `sessions.jsonl` and starts a new one.
+- **Two timers** count EXP, kills, mesos, items and profit only while they run, e.g. one per training spot or buff.
+  Start, pause and reset them from the tray menu or the stats window; rename them in Settings → *Display*.
+  Resetting the session doesn't reset them.
+- **Kills**: every "You received EXP (+N)" message in the pickup log is one kill that gave you EXP (in a party
+  also your party's kills on the same map). Messages that faded before they were read are filled in from the
+  status bar, which is exact (shown as "~N missed"); big jumps no message explains (quests, events) are not
+  counted. Kills are listed per map. Mobs are only named once meowdb data is available: solo by the exact EXP
+  per kill (an EXP event multiplier is detected), in a party only when the share fits just one mob on the map
+  ("≈"). `sessions.jsonl` keeps the EXP per kill for each map, so earlier sessions can be named later too.
+- **Ctrl+Shift+F10** toggles arrange mode. In arrange mode, drag the panels; they then stay put relative to the
+  game window.
+- The panels are click-through, never take focus, hide when the game is not in front, and stay out of
+  screenshots and recordings. *HideFromCapture* in settings.json turns that last part off for streaming.
+- Settings → *Game window*: if the game isn't found, pick its window from the list. The Steam and Nexon
+  Launcher builds may use different program names.
+- Settings → *Prices*: NPC sell prices for drop value, and NPC buy prices for potion cost.
+- Your data (settings, prices, `sessions.jsonl` with one line per session) lives in
+  `%APPDATA%\maplestory-classic-tracker`.
+
+## Status
+
+| Part | State |
+|---|---|
+| Game window detection (process name or title, browsers excluded) | Works (tested with a stand-in window) |
+| Screen capture of the game window only, overlay excluded | Works |
+| **EXP, HP, MP from the status bar** | Works on all 4 usable screenshots. This includes 2 old-GMS screenshots the digit templates were *not* built from (one HP digit misread there, EXP exact) |
+| EXP/hour, time to level, level-ups, deaths | Works (unit tests). EXP needed per level is learned from the screen, so no EXP table is needed |
+| Overlay panels, arrange mode, tray, settings | Works (end-to-end run against a screenshot) |
+| Pickup log (mesos and items) | Reads old-GMS messages. **Needs live Classic screenshots**: the wording and the faded text are unverified |
+| Inventory meso count | **Unverified**: no readable Classic inventory screenshot yet |
+| Map name (minimap) | Finds the minimap, but reads "ibis" for "Orbis". **Needs a live screenshot** |
+| Potion use (quick slot counts) | Counting logic done, **reader not built**: needs controller-mode screenshots |
+| meowdb (mob info, NPC and Free Market prices) | Client done and **locked off until NiaDB approves**. Page parsing waits for NiaDB to say which pages or data to use |
+
+## Data sources
+
+| Source | Status |
+|---|---|
+| [NiaDB / meowdb.com](https://meowdb.com/msclassic) | **Off by default.** It cannot be switched on until you record NiaDB's approval in Settings ([reuse policy](https://meowdb.com/reuse)). When on, it makes one request at a time, at least 10 s apart, identifies itself in the User-Agent, caches pages locally (item pages with NPC prices for 90 days, monster and map pages for 7; *Re-check cached prices* in Settings refreshes them as they are next needed), and stops entirely on HTTP 429/403. Items are looked up one at a time as you loot them; the tracker never downloads the whole database. Data from NiaDB (meowdb.com) is credited wherever it is shown. |
+| henesys.gg | Not contacted (its terms prohibit scraping). |
+| meso.watch | Not contacted (its terms prohibit copying price data). |
+
+## Development
+
+```
+dotnet test
+```
+
+- `samples/` (git-ignored) holds screenshots for the reader tests. Those tests skip when a screenshot is missing.
+- `tools/MapleTracker.Calibrate` works offline on screenshots:
+  - `inspect <image> --glyphs` shows what the status-bar reader sees.
+  - `read <image>` runs every reader.
+  - `build <manifest> <out.json>` rebuilds the digit templates (`tools/MapleTracker.Calibrate/status-font.manifest.json`).
+- `tools/FakeGame` shows screenshots in a window titled "MapleStory (sample)", for end-to-end runs without the game.
+- **Diagnostics** (tray menu → *Diagnostics: save log and screenshots*, remembered between restarts; or start
+  with `--diag`): every 5 s the app writes what it reads, including the raw text, to `diag.log`. It also saves
+  screenshots of the game window to `diag-frames` at useful moments: unrecognized pickup messages, a potion
+  being used (HP/MP jumps), the open inventory, a new map, a level-up or death, an unreadable status bar, and
+  after 10 quiet minutes. Each kind backs off (1, 2, 4… minutes, up to 30), the file name says why it was
+  taken, and the newest 80 are kept. Both are local files in the data folder. Nothing is sent anywhere.
+
+See [docs/PLAN.md](docs/PLAN.md) for the design.
