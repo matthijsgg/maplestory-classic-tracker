@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <ProjectReference Include="..\MapleTracker.Core\MapleTracker.Core.csproj" />
+  </ItemGroup>
+
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="Glyphs\status-font.json" LogicalName="MapleTracker.Vision.Glyphs.status-font.json" Condition="Exists('Glyphs\status-font.json')" />
+    <InternalsVisibleTo Include="MapleTracker.Vision.Tests" />
+  </ItemGroup>
+
+</Project>
