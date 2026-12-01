@@ -32,11 +32,20 @@ internal sealed class TrayIcon : IDisposable
 {
     private readonly NotifyIcon _icon;
 
-    public TrayIcon(TrayActions a, string hotkeyText)
+    public TrayIcon(TrayActions a, string arrangeKey, string resetKey)
     {
         var menu = new ContextMenuStrip();
 
-        var arrange = new ToolStripMenuItem($"Arrange panels ({hotkeyText})", null, (_, _) => a.ToggleEdit());
+        // First in the menu: the action used most while playing.
+        menu.Items.Add(new ToolStripMenuItem("Reset session" + (resetKey.Length > 0 ? $" ({resetKey})" : ""), null,
+            (_, _) => a.ResetSession())
+        {
+            Font = new Font(menu.Font, System.Drawing.FontStyle.Bold),
+            ToolTipText = "Saves this session to sessions.jsonl and starts a new one. The timers are not affected.",
+        });
+        menu.Items.Add(new ToolStripSeparator());
+
+        var arrange = new ToolStripMenuItem($"Arrange panels ({arrangeKey})", null, (_, _) => a.ToggleEdit());
         menu.Items.Add(arrange);
 
         var display = new ToolStripMenuItem("Show stats as");
@@ -78,11 +87,6 @@ internal sealed class TrayIcon : IDisposable
             timerItems.Add((toggle, reset));
         }
         menu.Items.Add(timers);
-
-        menu.Items.Add(new ToolStripMenuItem("Reset session", null, (_, _) => a.ResetSession())
-        {
-            ToolTipText = "Saves this session to sessions.jsonl and starts a new one. The timers are not affected.",
-        });
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add(new ToolStripMenuItem("Settings…", null, (_, _) => a.OpenSettings()));
         menu.Items.Add(new ToolStripMenuItem("Open data folder", null, (_, _) => a.OpenDataFolder()));

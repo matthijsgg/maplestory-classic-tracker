@@ -89,14 +89,12 @@ internal sealed class TrackerApp : Application
         }
 
         _overlay = new OverlayManager(_settings, Save);
+        string arrangeKey = "tray only", resetKey = "";
         if (_settings.Overlay.HotkeyEnabled)
         {
-            _hotkey = new HotkeyListener(ToggleEdit);
-            if (!_hotkey.IsRegistered)
-            {
-                _hotkey.Dispose();
-                _hotkey = null;
-            }
+            _hotkey = new HotkeyListener();
+            if (_hotkey.Register(HotkeyListener.VK_F10, ToggleEdit)) arrangeKey = "Ctrl+Shift+F10";
+            if (_hotkey.Register(HotkeyListener.VK_F9, ResetSessionFromHotkey)) resetKey = "Ctrl+Shift+F9";
         }
 
         _tray = new TrayIcon(new TrayActions(
@@ -120,7 +118,7 @@ internal sealed class TrackerApp : Application
                 Save();
                 SetDiagnostics(on);
             },
-            Exit: () => Shutdown()), _hotkey is null ? "tray only" : "Ctrl+Shift+F10");
+            Exit: () => Shutdown()), arrangeKey, resetKey);
         SetDiagnostics(_diagnostics);
         ApplyDisplay(activateWindow: false);
 
@@ -139,7 +137,7 @@ internal sealed class TrackerApp : Application
             (_, _) => RefreshStats(), Dispatcher);
         _refresh.Start();
 
-        _notice?.ShowRunning(_hotkey is null ? "tray only" : "Ctrl+Shift+F10", _diagnostics);
+        _notice?.ShowRunning(arrangeKey, resetKey, _diagnostics);
         _ = Task.Run(() => _engine.RunAsync(_cts.Token));
     }
 
@@ -247,6 +245,15 @@ internal sealed class TrackerApp : Application
         _session = new TrackerSession(_prices, _settings.PickupPatterns);
         _timers.SessionReset();
         RefreshStats();
+    }
+
+    /// <summary>The reset hotkey works while playing, so show briefly that it happened.</summary>
+    private void ResetSessionFromHotkey()
+    {
+        ResetSession();
+        var notice = new StartupNotice(_settings.Overlay.HideFromCapture);
+        notice.ShowMessage("Session reset", "Saved to sessions.jsonl. A new session has started.");
+        notice.Show();
     }
 
     /// <summary>Once a second, and right after a button: fill the panels and the stats window.</summary>

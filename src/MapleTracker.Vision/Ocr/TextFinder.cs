@@ -46,10 +46,24 @@ public sealed class TextFinder
     {
         var r = (region ?? frame.Bounds).ClampTo(frame.Width, frame.Height);
         if (r.IsEmpty) return [];
+
+        // Windows OCR refuses images larger than MaxImageDimension (2600 px) on either side. A 1920-wide window
+        // enlarged ×2 is 3840 px wide, so read such areas in overlapping tiles instead of giving up.
+        var max = (int)OcrEngine.MaxImageDimension / scale;
+        if (r.Width > max || r.Height > max)
+        {
+            var overlap = Math.Min(max / 4, 300);
+            var merged = new List<TextLine>();
+            foreach (var tile in Tiles(r, max, overlap))
+            foreach (var line in await ReadAsync(frame, tile, scale, preprocess))
+                if (!merged.Any(l => l.Text == line.Text && Overlaps(l.Box, line.Box)))
+                    merged.Add(line);
+            return merged;
+        }
+
         var crop = r == frame.Bounds ? frame : frame.Crop(r);
         if (preprocess is not null) crop = preprocess(crop);
         if (scale > 1) crop = ImageOps.ScaleNearest(crop, scale);
-        if (crop.Width > OcrEngine.MaxImageDimension || crop.Height > OcrEngine.MaxImageDimension) return [];
 
         using var bitmap = crop.ToSoftwareBitmap();
         var result = await _engine.RecognizeAsync(bitmap);
@@ -60,4 +74,31 @@ public sealed class TextFinder
                 (int)Math.Ceiling(w.BoundingRect.Width / scale),
                 (int)Math.Ceiling(w.BoundingRect.Height / scale)))).ToList())).ToList();
     }
+
+    /// <summary>Splits <paramref name="r"/> into tiles at most <paramref name="max"/> px on each side, overlapping.</summary>
+    public static IEnumerable<PixelRect> Tiles(PixelRect r, int max, int overlap)
+    {
+        static IEnumerable<(int Start, int End)> Spans(int start, int length, int max, int overlap)
+        {
+            if (length <= max)
+            {
+                yield return (start, start + length);
+                yield break;
+            }
+            var step = max - overlap;
+            for (var s = start; ; s += step)
+            {
+                var e = Math.Min(s + max, start + length);
+                yield return (e - max, e); // the last tile ends at the edge and stays full size
+                if (e == start + length) yield break;
+            }
+        }
+
+        foreach (var (top, bottom) in Spans(r.Y, r.Height, max, overlap))
+        foreach (var (left, right) in Spans(r.X, r.Width, max, overlap))
+            yield return PixelRect.FromEdges(left, top, right, bottom);
+    }
+
+    private static bool Overlaps(PixelRect a, PixelRect b) =>
+        a.X < b.Right && b.X < a.Right && a.Y < b.Bottom && b.Y < a.Bottom;
 }

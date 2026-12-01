@@ -50,7 +50,8 @@ This makes `publish\MapleTracker\MapleTracker.exe` (one file, about 80 MB, needs
 - **Show stats as** (tray menu or Settings → *Display*): *panels over the game*, a *stats window* (a normal window,
   e.g. for a second screen, that stays visible when the game is not in front), or *both*. *Show these stats*
   picks which sections (EXP, Mesos, Drops, Profit, Timers, Kills, Map) appear, in both the panels and the window.
-- **Reset session** (tray menu or stats window) saves the session to `sessions.jsonl` and starts a new one.
+- **Reset session** (**Ctrl+Shift+F9**, the top of the tray menu, or the stats window) saves the session to
+  `sessions.jsonl` and starts a new one. A short notice confirms it when you use the hotkey.
 - **Two timers** count EXP, kills, mesos, items and profit only while they run, e.g. one per training spot or buff.
   Start, pause and reset them from the tray menu or the stats window; rename them in Settings → *Display*.
   Resetting the session doesn't reset them.
@@ -77,7 +78,7 @@ This makes `publish\MapleTracker\MapleTracker.exe` (one file, about 80 MB, needs
 | Game window detection (process name or title, browsers excluded) | Works (tested with a stand-in window) |
 | Screen capture of the game window only, overlay excluded | Works |
 | **EXP, HP, MP from the status bar** | Works on all 4 usable screenshots. This includes 2 old-GMS screenshots the digit templates were *not* built from (one HP digit misread there, EXP exact) |
-| EXP/hour, time to level, level-ups, deaths | Works (unit tests). EXP needed per level is learned from the screen, so no EXP table is needed |
+| EXP/hour, time to level, level-ups, deaths | Works (unit tests). EXP needed per level is learned from the screen, so no EXP table is needed. A reading whose EXP and % disagree (a misread digit) is never counted as a gain. No rate is shown for the first minute |
 | Overlay panels, arrange mode, tray, settings | Works (end-to-end run against a screenshot) |
 | Pickup log (mesos and items) | Reads old-GMS messages. **Needs live Classic screenshots**: the wording and the faded text are unverified |
 | Inventory meso count | **Unverified**: no readable Classic inventory screenshot yet |

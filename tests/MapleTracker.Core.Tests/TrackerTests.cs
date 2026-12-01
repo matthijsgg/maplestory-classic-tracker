@@ -118,6 +118,56 @@ public class ExpTrackerTests
         Feed(t, 1100, 11.00m);
         Assert.True(t.PlayTime < TimeSpan.FromMinutes(1));
     }
+
+    [Fact]
+    public void Misread_percentage_flipping_back_and_forth_counts_nothing()
+    {
+        var t = new ExpTracker(_time);
+        Feed(t, 23785, 69.30m);
+        // A dropped % digit read twice in a row ("6.93" for "69.30"), then the right value again, many times.
+        // This used to count as a level-up (and a whole level of EXP) every time.
+        for (var i = 0; i < 5; i++)
+        {
+            Feed(t, 23785, 6.93m);
+            Feed(t, 23785, 69.30m);
+        }
+        Assert.Equal(0, t.GainedSession);
+        Assert.Equal(0, t.LevelUps);
+        Assert.Equal(0, t.Deaths);
+
+        // Real gains still count afterwards.
+        Feed(t, 24128, 70.30m);
+        Feed(t, 24471, 71.30m);
+        Assert.Equal(686, t.GainedSession);
+    }
+
+    [Fact]
+    public void Misread_exp_digit_read_twice_counts_nothing()
+    {
+        var t = new ExpTracker(_time);
+        Feed(t, 23785, 69.30m);
+        Feed(t, 2378, 69.30m);  // lost a digit, read twice
+        Feed(t, 23785, 69.30m); // and back
+        Feed(t, 24128, 70.30m);
+        Assert.Equal(0, t.LevelUps);
+        Assert.Equal(0, t.Deaths);
+        Assert.InRange(t.GainedSession, 0, 343);
+    }
+
+    [Fact]
+    public void No_rate_in_the_first_minute()
+    {
+        var t = new ExpTracker(_time);
+        Feed(t, 23785, 69.30m);
+        Feed(t, 24128, 70.30m);
+        Assert.Equal(0, t.Stats().PerHourRecent);
+        Assert.Equal(0, t.Stats().PerHourSession);
+
+        for (var i = 1; i <= 30; i++) Feed(t, 24128 + 10 * i, Math.Round((24128 + 10 * i) * 100m / 34_320m, 2));
+        var s = t.Stats();
+        Assert.Equal(343 + 300, s.GainedSession);
+        Assert.InRange(s.PerHourRecent, 30_000, 40_000); // 643 EXP in 64 s
+    }
 }
 
 public class MesoAndProfitTests

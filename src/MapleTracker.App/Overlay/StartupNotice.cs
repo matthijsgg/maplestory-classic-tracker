@@ -94,12 +94,13 @@ internal sealed class StartupNotice : Window
     }
 
     /// <summary>Startup finished: say so, and how to reach the tracker.</summary>
-    public void ShowRunning(string hotkeyText, bool diagnostics)
+    public void ShowRunning(string arrangeKey, string resetKey, bool diagnostics)
     {
         _title.Text = "MapleTracker is running";
         _detail.Text = "Looking for the MapleStory window…";
         _hint.Text = "Right-click the orange \"M\" in the taskbar tray for settings and panels." +
-                     (hotkeyText.StartsWith("Ctrl", StringComparison.Ordinal) ? $"\n{hotkeyText} moves the panels." : "") +
+                     (arrangeKey.StartsWith("Ctrl", StringComparison.Ordinal) ? $"\n{arrangeKey} moves the panels." : "") +
+                     (resetKey.Length > 0 ? $"\n{resetKey} resets the session." : "") +
                      (diagnostics ? "\nDiagnostics are on: saving a log and screenshots on this PC." : "");
         _hint.Visibility = Visibility.Visible;
         CloseAfter(TimeSpan.FromSeconds(12)); // in case the game status never arrives
@@ -113,6 +114,15 @@ internal sealed class StartupNotice : Window
             ? "Found the game. The panels appear while MapleStory is in front."
             : $"{detail}. Start MapleStory (windowed), or pick its window in Settings → Game window.";
         CloseAfter(TimeSpan.FromSeconds(found ? 4 : 8));
+    }
+
+    /// <summary>A short message (e.g. "Session reset") that fades out after a moment.</summary>
+    public void ShowMessage(string title, string detail)
+    {
+        _title.Text = title;
+        _detail.Text = detail;
+        _hint.Visibility = Visibility.Collapsed;
+        CloseAfter(TimeSpan.FromSeconds(2.5));
     }
 
     public void ShowError(string message)
