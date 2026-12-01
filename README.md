@@ -90,8 +90,6 @@ This makes `publish\MapleTracker\MapleTracker.exe` (one file, about 80 MB, needs
 | Source | Status |
 |---|---|
 | [NiaDB / meowdb.com](https://meowdb.com/msclassic) | **Off by default.** It cannot be switched on until you record NiaDB's approval in Settings ([reuse policy](https://meowdb.com/reuse)). When on, it makes one request at a time, at least 10 s apart, identifies itself in the User-Agent, caches pages locally (item pages with NPC prices for 90 days, monster and map pages for 7; *Re-check cached prices* in Settings refreshes them as they are next needed), and stops entirely on HTTP 429/403. Items are looked up one at a time as you loot them; the tracker never downloads the whole database. Data from NiaDB (meowdb.com) is credited wherever it is shown. |
-| henesys.gg | Not contacted (its terms prohibit scraping). |
-| meso.watch | Not contacted (its terms prohibit copying price data). |
 
 ## Development
 
