@@ -1,0 +1,123 @@
+using System.Text.Json;
+using MapleTracker.Core.MeowDb;
+using MapleTracker.Core.Parsing;
+
+namespace MapleTracker.Core.Settings;
+
+public sealed class AppSettings
+{
+    public MeowDbSettings MeowDb { get; set; } = new();
+    public GameWindowSettings GameWindow { get; set; } = new();
+    public OverlaySettings Overlay { get; set; } = new();
+    public PickupPatterns PickupPatterns { get; set; } = new();
+
+    /// <summary>
+    /// How often the tracker copies the areas it reads and checks whether their text changed (cheap). Text is
+    /// only read (OCR, the expensive part) when it changed. 100–1000 ms. See PLAN.md.
+    /// </summary>
+    public int ChangeCheckIntervalMs { get; set; } = 250;
+
+    /// <summary>The longest time between two reads of the status bar and pickup log, even when nothing seems to change. 500–5000 ms.</summary>
+    public int ReadIntervalMs { get; set; } = 1000;
+
+    /// <summary>
+    /// Writes diag.log and saves screenshots of the game window at useful moments, in the data folder on this
+    /// PC. Off by default; switched on from the tray menu.
+    /// </summary>
+    public bool Diagnostics { get; set; }
+}
+
+/// <summary>
+/// How the game window is recognised. The Steam and Nexon Launcher builds may use different executables,
+/// so both lists can be edited. Browsers are never matched, so a MapleStory web page is never read.
+/// </summary>
+public sealed class GameWindowSettings
+{
+    public List<string> ProcessNames { get; set; } = ["MapleStory.exe"];
+    public List<string> TitlePrefixes { get; set; } = ["MapleStory"];
+}
+
+public sealed class PanelLayout
+{
+    public bool Visible { get; set; } = true;
+
+    /// <summary>Offset from the game window's client area, top-left, in screen pixels.</summary>
+    public double OffsetX { get; set; }
+
+    public double OffsetY { get; set; }
+}
+
+public sealed class OverlaySettings
+{
+    public Dictionary<string, PanelLayout> Panels { get; set; } = new();
+    public double Opacity { get; set; } = 0.85;
+    public double FontSize { get; set; } = 12;
+    public bool HotkeyEnabled { get; set; } = true;
+
+    /// <summary>
+    /// Keep panels out of screenshots, recordings and the tracker's own capture (default). Turning this off
+    /// lets OBS show the overlay, but panels placed over game UI can then block what the tracker reads.
+    /// </summary>
+    public bool HideFromCapture { get; set; } = true;
+
+    /// <summary>Where the stats are shown: panels over the game, a separate window (e.g. on a second screen), or both.</summary>
+    public StatsDisplay Display { get; set; } = StatsDisplay.Panels;
+
+    public StatsWindowLayout StatsWindow { get; set; } = new();
+
+    /// <summary>Names of the two pausable timers.</summary>
+    public List<string> TimerNames { get; set; } = ["Timer 1", "Timer 2"];
+}
+
+public enum StatsDisplay
+{
+    Panels,
+    Window,
+    Both,
+}
+
+/// <summary>Position and size of the stats window, in screen units. Null = not placed yet.</summary>
+public sealed class StatsWindowLayout
+{
+    public double? Left { get; set; }
+    public double? Top { get; set; }
+    public double Width { get; set; } = 320;
+    public double Height { get; set; } = 620;
+    public bool Topmost { get; set; }
+}
+
+/// <summary>Reads and writes settings.json on this PC (default: %APPDATA%\maplestory-classic-tracker).</summary>
+public sealed class SettingsStore(string path)
+{
+    private static readonly JsonSerializerOptions Options = new()
+    {
+        WriteIndented = true,
+        Converters = { new System.Text.Json.Serialization.JsonStringEnumConverter() },
+    };
+
+    public static SettingsStore Default() => new(Path.Combine(AppInfo.SettingsDirectory, "settings.json"));
+
+    public string FilePath => path;
+
+    public AppSettings Load()
+    {
+        if (!File.Exists(path)) return new AppSettings();
+        try
+        {
+            return JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(path), Options) ?? new AppSettings();
+        }
+        catch (JsonException)
+        {
+            // A broken file falls back to defaults, which means everything off.
+            return new AppSettings();
+        }
+    }
+
+    public void Save(AppSettings settings)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        var temp = path + ".tmp";
+        File.WriteAllText(temp, JsonSerializer.Serialize(settings, Options));
+        File.Move(temp, path, overwrite: true);
+    }
+}
