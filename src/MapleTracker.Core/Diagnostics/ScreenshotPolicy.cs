@@ -1,0 +1,90 @@
+namespace MapleTracker.Core.Diagnostics;
+
+/// <summary>What happened in one reading of the game window, as far as screenshots are concerned.</summary>
+public sealed record ScreenshotSignals(
+    bool StatusReadable,
+    bool PickupTextSeen,
+    bool PickupRecognized,
+    bool InventoryOpen,
+    bool HpOrMpJumped,
+    bool MapChanged,
+    bool LevelUp,
+    bool Death);
+
+/// <summary>
+/// Decides when a diagnostics screenshot of the game window is worth saving: at moments that show something
+/// the readers need to handle (pickup messages, the open inventory, a potion being used, a new map), plus one
+/// after a quiet spell. Each kind of moment backs off: after each screenshot it causes, it waits twice as long
+/// before the next (up to <see cref="MaxBackoff"/>), so a session starts with several examples of each and then
+/// slows down to a few an hour. No two screenshots are closer than <see cref="MinimumGap"/>, except level-ups
+/// and deaths, which are rare and always kept.
+/// </summary>
+public sealed class ScreenshotPolicy
+{
+    public static readonly TimeSpan MinimumGap = TimeSpan.FromSeconds(20);
+    public static readonly TimeSpan MaxBackoff = TimeSpan.FromMinutes(30);
+    public static readonly TimeSpan QuietPeriod = TimeSpan.FromMinutes(10);
+
+    // Most useful first: when several apply at once, the first one names the screenshot.
+    // The interval is the wait after the first screenshot of that kind; it doubles after each one.
+    private static readonly (string Reason, TimeSpan FirstInterval)[] Rules =
+    [
+        ("levelup", TimeSpan.Zero),
+        ("death", TimeSpan.Zero),
+        ("unreadable", TimeSpan.FromMinutes(1)),
+        ("pickup-unrecognized", TimeSpan.FromMinutes(1)),
+        ("potion", TimeSpan.FromMinutes(1)),
+        ("inventory", TimeSpan.FromMinutes(2)),
+        ("map", TimeSpan.FromSeconds(30)),
+        ("pickup", TimeSpan.FromMinutes(2)),
+    ];
+
+    private readonly Dictionary<string, (DateTimeOffset Last, int Count)> _history = new();
+    private DateTimeOffset _lastAny = DateTimeOffset.MinValue;
+
+    /// <summary>The reason to save a screenshot now (used in its file name), or null.</summary>
+    public string? Decide(DateTimeOffset now, ScreenshotSignals s)
+    {
+        var tooSoon = now - _lastAny < MinimumGap;
+        foreach (var (reason, first) in Rules)
+        {
+            if (!Applies(reason, s)) continue;
+            if (first > TimeSpan.Zero)
+            {
+                if (tooSoon) continue;
+                if (_history.TryGetValue(reason, out var h) && now - h.Last < Backoff(first, h.Count)) continue;
+            }
+            return Take(reason, now);
+        }
+
+        // Nothing special for a while: one screenshot to show what the screen looks like.
+        return now - _lastAny >= QuietPeriod ? Take("periodic", now) : null;
+    }
+
+    private string Take(string reason, DateTimeOffset now)
+    {
+        var count = _history.TryGetValue(reason, out var h) ? h.Count : 0;
+        _history[reason] = (now, count + 1);
+        _lastAny = now;
+        return reason;
+    }
+
+    private static TimeSpan Backoff(TimeSpan first, int count)
+    {
+        var wait = first * Math.Pow(2, Math.Min(count - 1, 10));
+        return wait < MaxBackoff ? wait : MaxBackoff;
+    }
+
+    private static bool Applies(string reason, ScreenshotSignals s) => reason switch
+    {
+        "levelup" => s.LevelUp,
+        "death" => s.Death,
+        "unreadable" => !s.StatusReadable,
+        "pickup-unrecognized" => s.PickupTextSeen && !s.PickupRecognized,
+        "potion" => s.HpOrMpJumped,
+        "inventory" => s.InventoryOpen,
+        "map" => s.MapChanged,
+        "pickup" => s.PickupRecognized,
+        _ => false,
+    };
+}
