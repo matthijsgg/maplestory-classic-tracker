@@ -22,22 +22,23 @@ public class KillTrackerTests
     }
 
     [Fact]
-    public void Each_exp_message_is_one_kill_without_grouping_when_there_is_no_mob_data()
+    public void Without_mob_data_kills_are_listed_per_exp_amount_over_all_maps()
     {
         var k = new KillTracker(_time);
         SeenKill(k, 19);
         SeenKill(k, 19);
         SeenKill(k, 10);
         SeenKill(k, 13, Pigs);
+        SeenKill(k, 10, Pigs);
 
         var s = k.Stats(TimeSpan.FromMinutes(30));
-        Assert.Equal(4, s.Total);
+        Assert.Equal(5, s.Total);
         Assert.Equal(0, s.EstimatedMissed);
         Assert.False(s.MobDataAvailable);
-        Assert.Equal(61, s.Exp);
-        Assert.Equal(8, s.KillsPerHour, 3);
-        // One line per map, no mob names, no grouping by amount.
-        Assert.Equal([(Rain, 3L), (Pigs, 1L)], s.Lines.Select(l => (l.Map, l.Kills)));
+        Assert.Equal(71, s.Exp);
+        Assert.Equal(10, s.KillsPerHour, 3);
+        // One line per EXP amount, not split by map; most kills first, then the bigger amount.
+        Assert.Equal([(19L, 2L), (10L, 2L), (13L, 1L)], s.Lines.Select(l => (l.ExpEach!.Value, l.Kills)));
         Assert.All(s.Lines, l => Assert.Null(l.Mob));
         // The amounts are still kept, so the kills can be named later.
         Assert.Equal(2, s.AmountsByMap[Rain][19]);
@@ -55,7 +56,7 @@ public class KillTrackerTests
         var s = k.Stats(TimeSpan.FromMinutes(5));
         Assert.Equal(2, s.Seen);
         Assert.Equal(2, s.EstimatedMissed);
-        Assert.Contains(s.Lines, l => l is { Estimated: true, Kills: 2 });
+        Assert.Equal(new KillLine(null, null, 2, 38, false, Estimated: true), s.Lines[^1]);
     }
 
     [Fact]
@@ -100,8 +101,8 @@ public class KillTrackerTests
         var s = k.Stats(TimeSpan.FromMinutes(5), map => map == Rain ? RainMobs : null);
         Assert.True(s.MobDataAvailable);
         Assert.Null(s.Multiplier);
-        Assert.Contains(new KillLine(Rain, "Ribbon Pig", 5, 95, false), s.Lines);
-        Assert.Contains(new KillLine(Rain, "Orange Mushroom", 3, 45, false), s.Lines);
+        Assert.Contains(new KillLine("Ribbon Pig", 19, 5, 95, false), s.Lines);
+        Assert.Contains(new KillLine("Orange Mushroom", 15, 3, 45, false), s.Lines);
     }
 
     [Fact]
@@ -113,8 +114,8 @@ public class KillTrackerTests
 
         var s = k.Stats(TimeSpan.FromMinutes(5), _ => RainMobs);
         Assert.Equal(2, s.Multiplier);
-        Assert.Contains(new KillLine(Rain, "Ribbon Pig", 4, 152, false), s.Lines);
-        Assert.Contains(new KillLine(Rain, "Slime", 1, 20, false), s.Lines);
+        Assert.Contains(new KillLine("Ribbon Pig", 38, 4, 152, false), s.Lines);
+        Assert.Contains(new KillLine("Slime", 20, 1, 20, false), s.Lines);
     }
 
     [Fact]
@@ -126,9 +127,9 @@ public class KillTrackerTests
         SeenKill(k, 6);  // a share that any of the three could give
 
         var s = k.Stats(TimeSpan.FromMinutes(5), _ => RainMobs);
-        Assert.Contains(new KillLine(Rain, "Ribbon Pig", 1, 19, false), s.Lines);
-        Assert.Contains(new KillLine(Rain, "Ribbon Pig", 1, 22, true), s.Lines);
-        Assert.Contains(new KillLine(Rain, null, 1, 6, false), s.Lines);
+        Assert.Contains(new KillLine("Ribbon Pig", 19, 1, 19, false), s.Lines);
+        Assert.Contains(new KillLine("Ribbon Pig", 22, 1, 22, true), s.Lines);
+        Assert.Contains(new KillLine(null, 6, 1, 6, false), s.Lines);
     }
 
     [Fact]
@@ -139,7 +140,7 @@ public class KillTrackerTests
         SeenKill(k, 9, Pigs);
 
         var s = k.Stats(TimeSpan.FromMinutes(5), _ => [new MobInfo("Ribbon Pig", 19)]);
-        Assert.Equal([new KillLine(Pigs, "Ribbon Pig", 2, 16, true)], s.Lines);
+        Assert.Equal([new KillLine("Ribbon Pig", null, 2, 16, true)], s.Lines);
     }
 
     [Fact]
@@ -161,6 +162,20 @@ public class KillTrackerTests
         var kills = s.Snapshot().Kills!;
         Assert.Equal(1, kills.Seen);
         Assert.Equal(0, kills.EstimatedMissed);
-        Assert.Equal(Rain, kills.Lines.Single().Map);
+        Assert.Equal(19, kills.Lines.Single().ExpEach);
+        Assert.Equal(1, kills.AmountsByMap[Rain][19]);
+    }
+
+    [Fact]
+    public void The_same_mob_on_two_maps_is_one_line()
+    {
+        var k = new KillTracker(_time);
+        SeenKill(k, 19);
+        SeenKill(k, 19, Pigs);
+        SeenKill(k, 19, Pigs);
+
+        var s = k.Stats(TimeSpan.FromMinutes(5), _ => RainMobs);
+        Assert.Equal([new KillLine("Ribbon Pig", 19, 3, 57, false)], s.Lines);
+        Assert.Equal(2, s.AmountsByMap[Pigs][19]); // still kept per map for sessions.jsonl
     }
 }

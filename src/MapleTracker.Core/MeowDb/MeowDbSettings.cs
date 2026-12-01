@@ -13,14 +13,11 @@ public sealed class MeowDbSettings
     /// <summary>Set by the user once NiaDB has replied with approval.</summary>
     public bool PermissionGranted { get; set; }
 
-    /// <summary>Free-text note, e.g. the date of NiaDB's approval email.</summary>
-    public string? PermissionNote { get; set; }
-
-    /// <summary>Contact address NiaDB requires in the User-Agent. Only ever sent to meowdb.com.</summary>
+    /// <summary>
+    /// Contact email NiaDB requires in the User-Agent, next to <see cref="AppInfo.ProjectUrl"/>. Only ever sent
+    /// to meowdb.com. Required: lookups can't be switched on without a valid address.
+    /// </summary>
     public string Contact { get; set; } = "";
-
-    /// <summary>Public project URL (e.g. the GitHub repo) NiaDB requires in the User-Agent.</summary>
-    public string ProjectUrl { get; set; } = "";
 
     /// <summary>Set automatically when meowdb answers 429 or 403. All requests stop until the user clears it.</summary>
     public DateTimeOffset? BlockedAt { get; set; }
@@ -33,7 +30,7 @@ public enum MeowDbStatus
     /// <summary>NiaDB has not approved access yet (the default). Nothing is ever fetched.</summary>
     NotApproved,
 
-    /// <summary>Approved, but the contact or project URL needed for the User-Agent is missing.</summary>
+    /// <summary>Approved, but the contact email needed for the User-Agent is missing or not an email address.</summary>
     MissingContactDetails,
 
     /// <summary>meowdb answered 429/403; stopped until the user clears it.</summary>
@@ -51,9 +48,12 @@ public static class MeowDbStatusRules
     public static MeowDbStatus Evaluate(MeowDbSettings s)
     {
         if (!s.PermissionGranted) return MeowDbStatus.NotApproved;
-        if (string.IsNullOrWhiteSpace(s.Contact) || string.IsNullOrWhiteSpace(s.ProjectUrl))
-            return MeowDbStatus.MissingContactDetails;
+        if (!IsEmail(s.Contact)) return MeowDbStatus.MissingContactDetails;
         if (s.BlockedAt is not null) return MeowDbStatus.Blocked;
         return s.Enabled ? MeowDbStatus.On : MeowDbStatus.Off;
     }
+
+    /// <summary>Looks like one email address: name@domain.tld, no spaces (and so nothing that could break the User-Agent).</summary>
+    public static bool IsEmail(string? s) =>
+        s is not null && System.Text.RegularExpressions.Regex.IsMatch(s.Trim(), @"^[^@\s;()]+@[^@\s;()]+\.[^@\s;()]{2,}$");
 }

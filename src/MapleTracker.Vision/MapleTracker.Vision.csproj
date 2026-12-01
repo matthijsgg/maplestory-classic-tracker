@@ -13,6 +13,7 @@
 
   <ItemGroup>
     <EmbeddedResource Include="Glyphs\status-font.json" LogicalName="MapleTracker.Vision.Glyphs.status-font.json" Condition="Exists('Glyphs\status-font.json')" />
+    <EmbeddedResource Include="Glyphs\pickup-font.json" LogicalName="MapleTracker.Vision.Glyphs.pickup-font.json" Condition="Exists('Glyphs\pickup-font.json')" />
     <InternalsVisibleTo Include="MapleTracker.Vision.Tests" />
   </ItemGroup>
 

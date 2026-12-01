@@ -15,6 +15,7 @@ using MapleTracker.Core.Pricing;
 using MapleTracker.Core.Settings;
 using MapleTracker.Core.Tracking;
 using MapleTracker.Vision;
+using MapleTracker.Vision.Ocr;
 
 namespace MapleTracker.App;
 
@@ -28,18 +29,19 @@ internal sealed class TrackerApp : Application
     private MeowDbClient _meowDb = null!;
     private GatedHttpClient _http = null!;
     private TrackerSession _session = null!;
-    private TrackerEngine _engine = null!;
+    private TrackerEngine? _engine; // created once the main window shows: setting up OCR takes a moment
     private OverlayManager _overlay = null!;
     private TrayIcon _tray = null!;
     private HotkeyListener? _hotkey;
-    private DispatcherTimer _refresh = null!;
-    private SettingsWindow? _settingsWindow;
+    private DispatcherTimer? _refresh;
+    private SettingsWindow _mainWindow = null!;
     private StatsWindow? _statsWindow;
     private StatTimers _timers = null!;
-    private StartupNotice? _notice;
     private EngineStatus? _lastStatus;
     private int _diagTick;
     private bool _diagnostics;
+    private bool _exiting;
+    private bool _mainWindowClosed;
 
     private static readonly string DiagPath = Path.Combine(AppInfo.SettingsDirectory, "diag.log");
     private static readonly string DiagFramesDirectory = Path.Combine(AppInfo.SettingsDirectory, "diag-frames");
@@ -54,17 +56,18 @@ internal sealed class TrackerApp : Application
         base.OnStartup(e);
         ShutdownMode = ShutdownMode.OnExplicitShutdown;
         DispatcherUnhandledException += OnUnhandled;
+        Theme.Install(this);
 
         _store = SettingsStore.Default();
         _settings = _store.Load();
         _diagnostics |= _settings.Diagnostics;
-
-        // Show that the tracker is starting before doing the slower setup (OCR engine, overlay).
-        _notice = new StartupNotice(_settings.Overlay.HideFromCapture);
-        _notice.Show();
-        Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(Start));
+        Start();
     }
 
+    /// <summary>
+    /// Shows the main window and the tray icon first, so something is visible right away, then starts the
+    /// screen reader (the slower part) once the window is up.
+    /// </summary>
     private void Start()
     {
         _pricesPath = Path.Combine(AppInfo.SettingsDirectory, "prices.json");
@@ -75,18 +78,6 @@ internal sealed class TrackerApp : Application
             saveSettings: _ => Save());
         _session = new TrackerSession(_prices, _settings.PickupPatterns);
         _timers = new StatTimers(_settings.Overlay.TimerNames);
-
-        try
-        {
-            _engine = new TrackerEngine(_settings, () => _session);
-        }
-        catch (InvalidOperationException ex)
-        {
-            _notice?.ShowError(ex.Message);
-            MessageBox.Show(ex.Message, "MapleTracker", MessageBoxButton.OK, MessageBoxImage.Error);
-            Shutdown(1);
-            return;
-        }
 
         _overlay = new OverlayManager(_settings, Save);
         if (_settings.Overlay.HotkeyEnabled)
@@ -108,10 +99,10 @@ internal sealed class TrackerApp : Application
             IsVisible: _overlay.IsVisible,
             SetVisible: SetSectionVisible,
             Timers: TimerSnapshots,
-            ToggleTimer: i => { _timers.Timers[i].Toggle(DateTimeOffset.UtcNow); RefreshStats(); },
-            ResetTimer: i => { _timers.Timers[i].Reset(DateTimeOffset.UtcNow); RefreshStats(); },
+            ToggleTimer: ToggleTimer,
+            ResetTimer: ResetTimer,
             ResetSession: ResetSession,
-            OpenSettings: OpenSettings,
+            OpenMainWindow: tab => _mainWindow.ShowAndActivate(tab),
             OpenDataFolder: OpenDataFolder,
             Diagnostics: () => _diagnostics,
             SetDiagnostics: on =>
@@ -120,27 +111,91 @@ internal sealed class TrackerApp : Application
                 Save();
                 SetDiagnostics(on);
             },
-            Exit: () => Shutdown()), _hotkey is null ? "tray only" : "Ctrl+Shift+F10");
-        SetDiagnostics(_diagnostics);
+            Recording: () => _engine?.PickupRecording is not null,
+            SetRecording: SetRecording,
+            Exit: RequestExit), HotkeyText);
+
+        // The main window: closing it exits MapleTracker.
+        _mainWindow = new SettingsWindow(_settings, new SettingsHost(
+            MeowDb: _meowDb,
+            Prices: _prices,
+            Session: () => _session,
+            Save: Save,
+            IsVisible: _overlay.IsVisible,
+            SetVisible: SetSectionVisible,
+            ApplyDisplay: () => ApplyDisplay(activateWindow: false),
+            Timers: TimerSnapshots,
+            ArrangeTimers: slots =>
+            {
+                _timers.Arrange(slots);
+                RefreshStats();
+            },
+            OpenStatsWindow: OpenStatsWindow,
+            ToggleArrange: ToggleEdit,
+            Arranging: () => _overlay.EditMode,
+            OpenDataFolder: OpenDataFolder,
+            HotkeyText: HotkeyText));
+        _mainWindow.Closed += (_, _) =>
+        {
+            _mainWindowClosed = true;
+            RequestExit();
+        };
+        MainWindow = _mainWindow;
+        _mainWindow.Show();
         ApplyDisplay(activateWindow: false);
 
-        _engine.StatusChanged += status => Dispatcher.BeginInvoke(() =>
+        Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(StartEngine));
+    }
+
+    private string HotkeyText => _hotkey is null ? "tray menu only" : "Ctrl+Shift+F10";
+
+    private void StartEngine()
+    {
+        if (_exiting) return;
+        TrackerEngine engine;
+        try
         {
-            if (_notice is { } notice)
-            {
-                notice.ShowGameStatus(status.Window is not null, status.Detail);
-                _notice = null;
-            }
+            engine = new TrackerEngine(_settings, () => _session);
+        }
+        catch (InvalidOperationException ex)
+        {
+            _exiting = true;
+            MessageBox.Show(_mainWindow, ex.Message, "MapleTracker could not start", MessageBoxButton.OK, MessageBoxImage.Error);
+            Shutdown(1);
+            return;
+        }
+        _engine = engine;
+        engine.Suspended = _overlay.EditMode;
+        engine.PickupRecordingStopped += r => Dispatcher.BeginInvoke(() => RecordingStopped(r));
+        SetDiagnostics(_diagnostics);
+
+        engine.StatusChanged += status => Dispatcher.BeginInvoke(() =>
+        {
             _lastStatus = status;
             _overlay.OnStatus(status);
             _tray.SetStatus(status.Detail);
+            _mainWindow.SetStatus(status);
         });
         _refresh = new DispatcherTimer(TimeSpan.FromSeconds(1), DispatcherPriority.Background,
             (_, _) => RefreshStats(), Dispatcher);
         _refresh.Start();
+        _ = Task.Run(() => engine.RunAsync(_cts.Token));
+    }
 
-        _notice?.ShowRunning(_hotkey is null ? "tray only" : "Ctrl+Shift+F10", _diagnostics);
-        _ = Task.Run(() => _engine.RunAsync(_cts.Token));
+    /// <summary>
+    /// Exit, from the tray menu or by closing the main window. The main window asks first when it has unsaved
+    /// changes, and the user can cancel there.
+    /// </summary>
+    private void RequestExit()
+    {
+        if (_exiting) return;
+        if (!_mainWindowClosed)
+        {
+            _mainWindow.Close(); // comes back here through Closed, unless cancelled
+            return;
+        }
+        _exiting = true;
+        Shutdown();
     }
 
     protected override void OnExit(ExitEventArgs e)
@@ -164,6 +219,7 @@ internal sealed class TrackerApp : Application
     private void SetDiagnostics(bool on)
     {
         _diagnostics = on;
+        if (_engine is null) return; // applied when the engine starts
         _engine.DiagnosticsDirectory = on ? DiagFramesDirectory : null;
         if (!on) return;
         AppendDiag(new
@@ -172,13 +228,47 @@ internal sealed class TrackerApp : Application
             version = AppInfo.Version,
             os = Environment.OSVersion.VersionString,
             ocr = _engine.OcrLanguage,
+            ocrInstalled = TextFinder.InstalledLanguages,
             gameWindow = _settings.GameWindow,
+            hideFromCapture = _settings.Overlay.HideFromCapture,
         });
+    }
+
+    /// <summary>
+    /// Records every read of the pickup log into recordings\&lt;start time&gt; (tray menu), for replaying and
+    /// measuring the reading. Stops by itself after 3 minutes (or 200 MB). Local files only.
+    /// </summary>
+    private void SetRecording(bool on)
+    {
+        if (_engine is null) return;
+        if (!on)
+        {
+            if (_engine.PickupRecording is { } running)
+            {
+                _engine.PickupRecording = null;
+                running.Stop();
+                RecordingStopped(running);
+            }
+            return;
+        }
+        if (_engine.PickupRecording is not null) return;
+        var now = DateTimeOffset.Now;
+        var dir = Path.Combine(AppInfo.SettingsDirectory, "recordings", $"{now:yyyyMMdd-HHmmss}");
+        _engine.PickupRecording = new Vision.Diagnostics.PickupRecorder(dir, now.ToUniversalTime());
+        if (_diagnostics) AppendDiag(new { at = now, recording = dir, state = "started" });
+    }
+
+    private void RecordingStopped(Vision.Diagnostics.PickupRecorder r)
+    {
+        if (!r.MarkReported()) return;
+        if (_diagnostics) AppendDiag(new { at = DateTimeOffset.Now, recording = r.Directory, state = "stopped", reads = r.Reads });
+        _tray.Notify("Pickup log recording stopped",
+            r.Reads == 0 ? "Nothing was recorded: the pickup log wasn't read." : $"{r.Reads} reads saved in {r.Directory}");
     }
 
     private void WriteDiagnostics(SessionSnapshot s)
     {
-        if (!_diagnostics || ++_diagTick % 5 != 0) return;
+        if (!_diagnostics || _engine is null || ++_diagTick % 5 != 0) return;
         var d = _engine.TakeDiagnostics();
         AppendDiag(new
         {
@@ -187,11 +277,13 @@ internal sealed class TrackerApp : Application
             detail = _lastStatus?.Detail,
             window = _lastStatus?.Window is { } w ? $"{w.Window.ProcessName} '{w.Window.Title}' {w.ClientOnScreen}" : null,
             ocr = _engine.OcrLanguage,
+            // Overlay windows that still show up in captures (and so can block what the tracker reads).
+            overlayInCapture = OverlayWindows.NotHiddenFromCapture,
             read = d,
             exp = s.Exp,
             mesos = s.Mesos,
             drops = s.Drops,
-            kills = s.Kills is { } k ? new { k.Seen, k.EstimatedMissed, k.Exp, k.OtherExp, k.Lines } : null,
+            kills = s.Kills is { } k ? new { k.Seen, k.EstimatedMissed, k.Exp, k.OtherExp, k.OverCountedExp, k.Lines } : null,
             map = s.MapName,
             hp = $"{s.Hp}/{s.HpMax}",
             mp = $"{s.Mp}/{s.MpMax}",
@@ -236,8 +328,23 @@ internal sealed class TrackerApp : Application
         // Arranging is for the panels; with only the stats window there is nothing to arrange.
         if (!_overlay.EditMode && _settings.Overlay.Display == StatsDisplay.Window) return;
         var on = !_overlay.EditMode;
-        _engine.Suspended = on;
+        if (_engine is not null) _engine.Suspended = on;
         _overlay.SetEditMode(on);
+        _mainWindow.SyncState();
+    }
+
+    private void ToggleTimer(int i)
+    {
+        if (i >= _timers.Timers.Count) return;
+        _timers.Timers[i].Toggle(DateTimeOffset.UtcNow);
+        RefreshStats();
+    }
+
+    private void ResetTimer(int i)
+    {
+        if (i >= _timers.Timers.Count) return;
+        _timers.Timers[i].Reset(DateTimeOffset.UtcNow);
+        RefreshStats();
     }
 
     /// <summary>Saves the session to sessions.jsonl and starts a new one. The timers keep running.</summary>
@@ -252,13 +359,14 @@ internal sealed class TrackerApp : Application
     /// <summary>Once a second, and right after a button: fill the panels and the stats window.</summary>
     private void RefreshStats()
     {
+        if (_engine?.PickupRecording is { } recording && recording.IsOver(DateTimeOffset.UtcNow)) SetRecording(false);
         var snapshot = _session.Snapshot();
         _timers.Observe(snapshot);
         var timers = TimerSnapshots();
         var meow = _meowDb.Status;
-        _overlay.Refresh(StatsContent.Build(snapshot, meow, _lastStatus, timers, maxDrops: 8));
+        _overlay.Refresh(StatsContent.Build(snapshot, meow, _lastStatus, timers, maxLines: 8));
         if (_statsWindow is { IsVisible: true } w)
-            w.Refresh(StatsContent.Build(snapshot, meow, _lastStatus, timers, maxDrops: 30), timers, _overlay.IsVisible);
+            w.Refresh(StatsContent.Build(snapshot, meow, _lastStatus, timers, maxLines: 30), timers, _overlay.IsVisible);
         WriteDiagnostics(snapshot);
     }
 
@@ -275,7 +383,7 @@ internal sealed class TrackerApp : Application
         ApplyDisplay(activateWindow: false);
     }
 
-    /// <summary>Panels, the stats window, or both, as chosen in the tray menu or Settings.</summary>
+    /// <summary>Panels, the stats window, or both, as chosen in the tray menu or the main window.</summary>
     private void ApplyDisplay(bool activateWindow)
     {
         var mode = _settings.Overlay.Display;
@@ -283,9 +391,9 @@ internal sealed class TrackerApp : Application
         _overlay.ShowPanels = mode != StatsDisplay.Window;
         if (mode == StatsDisplay.Panels) _statsWindow?.Hide();
         else ShowStatsWindow(activateWindow);
-        for (var i = 0; i < _timers.Timers.Count && i < _settings.Overlay.TimerNames.Count; i++)
-            _timers.Timers[i].Name = _settings.Overlay.TimerNames[i];
+        _overlay.ApplyAppearance();
         if (_statsWindow is not null) _statsWindow.Topmost = _settings.Overlay.StatsWindow.Topmost;
+        _mainWindow.SyncState();
         RefreshStats();
     }
 
@@ -294,9 +402,7 @@ internal sealed class TrackerApp : Application
     private void ShowStatsWindow(bool activate)
     {
         _statsWindow ??= new StatsWindow(_settings.Overlay.StatsWindow, _settings.Overlay.HideFromCapture,
-            ResetSession,
-            i => { _timers.Timers[i].Toggle(DateTimeOffset.UtcNow); RefreshStats(); },
-            i => { _timers.Timers[i].Reset(DateTimeOffset.UtcNow); RefreshStats(); });
+            ResetSession, ToggleTimer, ResetTimer);
         if (!_statsWindow.IsVisible)
         {
             _statsWindow.Show();
@@ -309,18 +415,6 @@ internal sealed class TrackerApp : Application
     {
         _overlay.SetVisible(id, visible);
         RefreshStats();
-    }
-
-    private void OpenSettings()
-    {
-        if (_settingsWindow is { IsLoaded: true })
-        {
-            _settingsWindow.Activate();
-            return;
-        }
-        _settingsWindow = new SettingsWindow(_settings, _meowDb, _prices, () => _session, Save,
-            _overlay.IsVisible, SetSectionVisible, () => ApplyDisplay(activateWindow: false));
-        _settingsWindow.Show();
     }
 
     private static void OpenDataFolder()

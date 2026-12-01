@@ -32,7 +32,7 @@ internal sealed class OverlayManager
             var panel = new PanelWindow(id, title, settings.Overlay.FontSize, settings.Overlay.Opacity,
                 settings.Overlay.HideFromCapture);
             panel.Moved += OnMoved;
-            panel.SetRows([("", "…")]);
+            panel.SetRows([StatRow.Note("…")]);
             _panels[id] = panel;
         }
     }
@@ -82,6 +82,12 @@ internal sealed class OverlayManager
     {
         foreach (var section in sections)
             if (_panels.TryGetValue(section.Id, out var panel)) panel.SetRows(section.Rows);
+    }
+
+    /// <summary>Text size and opacity changed in the settings.</summary>
+    public void ApplyAppearance()
+    {
+        foreach (var p in _panels.Values) p.SetAppearance(_settings.Overlay.FontSize, _settings.Overlay.Opacity);
     }
 
     public void CloseAll()

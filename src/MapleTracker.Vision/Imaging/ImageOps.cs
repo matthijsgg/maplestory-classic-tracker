@@ -34,6 +34,19 @@ public static class ImageOps
         return new Frame(src.Width, src.Height, data);
     }
 
+    /// <summary>Black text on white for OCR from dark text on a light field: dark pixels black, the rest white.</summary>
+    public static Frame DarkTextToBlackOnWhite(Frame src, int maxLuminance)
+    {
+        var data = new byte[src.Bgra.Length];
+        for (var i = 0; i < data.Length; i += 4)
+        {
+            var lum = (src.Bgra[i + 2] * 77 + src.Bgra[i + 1] * 150 + src.Bgra[i] * 29) >> 8;
+            data[i] = data[i + 1] = data[i + 2] = lum <= maxLuminance ? (byte)0 : (byte)255;
+            data[i + 3] = 255;
+        }
+        return new Frame(src.Width, src.Height, data);
+    }
+
     /// <summary>Adds a white border; OCR struggles with text touching the edge.</summary>
     public static Frame Pad(Frame src, int pad, byte value = 255)
     {

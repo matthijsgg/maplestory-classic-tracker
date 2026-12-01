@@ -62,6 +62,9 @@ public static class GlyphSegmenter
         return glyphs;
     }
 
+    /// <summary>Every 8-connected blob of ink, as a glyph (its box, in mask coordinates), in no particular order.</summary>
+    public static IReadOnlyList<Glyph> Components(InkMask mask) => FindBlobs(mask).Select(b => b.ToGlyph(mask)).ToList();
+
     private static int MedianHeight(List<Blob> blobs)
     {
         var heights = blobs.Select(b => b.Bottom - b.Top).Where(h => h >= 3).OrderBy(h => h).ToList();

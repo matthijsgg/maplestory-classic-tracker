@@ -1,4 +1,12 @@
 [
-  { "image": "samples/user/classic-playtest-pickups-2560x1600.png", "hp": "HP[332/562]", "mp": "MP[540/838]", "exp": "?P23,785[69.30%]" },
-  { "image": "samples/online/orbis-playtest-1366x768.jpg", "hp": "HP[4473/5834]", "mp": "MP[1067/1643]", "exp": "?P212,746[2.08%]" }
+  {"image": "samples/user/classic-playtest-pickups-2560x1600.png", "hp": "HP[332/562]", "mp": "MP[540/838]", "exp": "?P23,785[69.30%]"},
+  {"image": "samples/online/orbis-playtest-1366x768.jpg", "hp": "HP[4473/5834]", "mp": "MP[1067/1643]", "exp": "?P212,746[2.08%]"},
+  {"image": "samples/user/diag-frames/frame-20261201-123636-map.png", "hp": "HP[774/880]", "mp": "MP[50/407]", "exp": "?P10,373[35.79%]"},
+  {"image": "samples/user/diag-frames/frame-20261201-123657-unreadable.png", "hp": "HP[714/880]", "mp": "MP[146/407]", "exp": "?P10,470[36.13%]"},
+  {"image": "samples/user/diag-frames/frame-20261201-123718-inventory.png", "hp": "HP[722/880]", "mp": "MP[92/407]", "exp": "?P10,512[36.27%]"},
+  {"image": "samples/user/diag-frames/frame-20261201-123757-unreadable.png", "hp": "HP[625/880]", "mp": "MP[130/407]", "exp": "?P10,764[37.14%]"},
+  {"image": "samples/user/diag-frames/frame-20261201-123837-map.png", "hp": "HP[579/880]", "mp": "MP[136/407]", "exp": "?P10,998[37.95%]"},
+  {"image": "samples/user/diag-frames/frame-20261201-123928-potion.png", "hp": "HP[569/880]", "mp": "MP[115/407]", "exp": "?P11,129[38.40%]"},
+  {"image": "samples/user/diag-frames/frame-20261201-123948-inventory.png", "hp": "HP[575/880]", "mp": "MP[113/407]", "exp": "?P11,187[38.60%]"},
+  {"image": "samples/user/diag-frames/frame-20261201-124008-unreadable.png", "hp": "HP[495/880]", "mp": "MP[68/407]", "exp": "?P11,275[38.91%]"}
 ]

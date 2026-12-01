@@ -75,7 +75,7 @@ public sealed partial class MeowDbClient
 
     /// <summary>
     /// Switch meowdb lookups on or off. Switching on is refused (returns false) until permission
-    /// has been confirmed and the contact details are filled in.
+    /// has been confirmed and a valid contact email is filled in.
     /// </summary>
     public bool TrySetEnabled(bool enabled)
     {
@@ -87,12 +87,10 @@ public sealed partial class MeowDbClient
     }
 
     /// <summary>Record that NiaDB approved the request. Does not switch lookups on by itself.</summary>
-    public void ConfirmPermission(string contact, string projectUrl, string? note)
+    public void ConfirmPermission(string contactEmail)
     {
         _settings.PermissionGranted = true;
-        _settings.Contact = contact.Trim();
-        _settings.ProjectUrl = projectUrl.Trim();
-        _settings.PermissionNote = note;
+        _settings.Contact = contactEmail.Trim();
         Changed();
     }
 
@@ -139,7 +137,7 @@ public sealed partial class MeowDbClient
     }
 
     public string UserAgent =>
-        $"{AppInfo.Name}/{AppInfo.Version} (+{Sanitize(_settings.ProjectUrl)}; {Sanitize(_settings.Contact)})";
+        $"{AppInfo.Name}/{AppInfo.Version} (+{AppInfo.ProjectUrl}; {Sanitize(_settings.Contact)})";
 
     public async Task<MeowDbLookup> GetAsync(MeowDbPageKind kind, string id, CancellationToken ct = default)
     {

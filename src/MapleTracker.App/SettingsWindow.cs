@@ -1,15 +1,21 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.ComponentModel;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Data;
+using System.Windows.Media;
+using System.Windows.Shapes;
+using System.Windows.Threading;
 using MapleTracker.Core;
 using MapleTracker.Core.MeowDb;
 using MapleTracker.Core.Pricing;
 using MapleTracker.Core.Settings;
 using MapleTracker.Core.Tracking;
+using MapleTracker.Vision;
 using MapleTracker.Vision.Capture;
 
 namespace MapleTracker.App;
@@ -23,128 +29,337 @@ public sealed class PriceRow
     public long? FreeMarketPrice { get; set; }
 }
 
+/// <summary>What the main window can see and do. Supplied by <see cref="TrackerApp"/>.</summary>
+internal sealed record SettingsHost(
+    MeowDbClient MeowDb,
+    PriceBook Prices,
+    Func<TrackerSession> Session,
+    Action Save,
+    Func<string, bool> IsVisible,
+    Action<string, bool> SetVisible,
+    Action ApplyDisplay,
+    Func<IReadOnlyList<StatTimerSnapshot>> Timers,
+    Action<IReadOnlyList<TimerSlot>> ArrangeTimers,
+    Action OpenStatsWindow,
+    Action ToggleArrange,
+    Func<bool> Arranging,
+    Action OpenDataFolder,
+    string HotkeyText);
+
+/// <summary>
+/// The main window: opens when MapleTracker starts, shows whether the game is being read, and holds all
+/// settings. Closing it exits MapleTracker (the tray icon stays while it runs). Changes apply when saved;
+/// closing with unsaved changes asks first.
+/// </summary>
 internal sealed class SettingsWindow : Window
 {
     private readonly AppSettings _settings;
-    private readonly MeowDbClient _meowDb;
-    private readonly PriceBook _prices;
-    private readonly Func<TrackerSession> _session;
-    private readonly Action _save;
-    private readonly ObservableCollection<PriceRow> _priceRows;
+    private readonly SettingsHost _host;
+    private readonly ObservableCollection<PriceRow> _priceRows = new();
+    private readonly TabControl _tabs = new();
 
-    private readonly TextBox _processNames = new() { MinWidth = 320 };
-    private readonly TextBox _titlePrefixes = new() { MinWidth = 320 };
-    private readonly ListBox _windows = new() { Height = 140 };
+    // Header and footer.
+    private readonly Border _statusPill = new() { CornerRadius = new CornerRadius(12), Padding = new Thickness(10, 4, 12, 4), VerticalAlignment = VerticalAlignment.Center };
+    private readonly Ellipse _statusDot = new() { Width = 8, Height = 8, Margin = new Thickness(0, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center };
+    private readonly TextBlock _statusText = new() { VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 300 };
+    private readonly Button _arrangeButton = new();
+    private readonly TextBlock _footerText = new() { Foreground = Palette.TextMuted, VerticalAlignment = VerticalAlignment.Center };
+    private readonly Button _saveButton = new() { Content = "Save", MinWidth = 96, IsDefault = true };
+    private readonly Button _revertButton = new() { Content = "Revert", MinWidth = 86, Margin = new Thickness(0, 0, 8, 0) };
 
-    private readonly TextBlock _meowStatus = new() { FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 0, 8) };
-    private readonly TextBox _contact = new() { MinWidth = 320 };
-    private readonly TextBox _projectUrl = new() { MinWidth = 320 };
-    private readonly TextBox _note = new() { MinWidth = 320 };
+    // Display.
+    private readonly RadioButton _showPanels = new();
+    private readonly RadioButton _showWindow = new();
+    private readonly RadioButton _showBoth = new();
+    private readonly CheckBox _windowTopmost = new() { Content = "Keep the stats window on top of other windows" };
+    private readonly List<(string Id, CheckBox Box)> _sectionBoxes = new();
+    private readonly Slider _opacity = new() { Minimum = 0.2, Maximum = 1, SmallChange = 0.05, LargeChange = 0.1, IsSnapToTickEnabled = true, TickFrequency = 0.05 };
+    private readonly Slider _fontSize = new() { Minimum = 10, Maximum = 18, SmallChange = 1, LargeChange = 1, IsSnapToTickEnabled = true, TickFrequency = 1 };
+
+    // Timers.
+    private readonly StackPanel _timerRows = new();
+    private readonly List<TimerRow> _timerSlots = new();
+    private readonly Button _addTimer = new() { Content = "+  Add timer", HorizontalAlignment = HorizontalAlignment.Left };
+    private readonly TextBlock _timerCount = new() { Foreground = Palette.TextMuted, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 0, 0) };
+
+    // Game window.
+    private readonly TextBox _processNames = new();
+    private readonly TextBox _titlePrefixes = new();
+    private readonly ListBox _windows = new() { Height = 170 };
+
+    // Prices.
+    private readonly DataGrid _priceGrid = new();
+
+    // meowdb.
+    private readonly TextBlock _meowStatus = new() { FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap };
+    private readonly TextBox _contact = new();
+    private readonly TextBlock _contactError = new() { Foreground = Palette.Bad, Margin = new Thickness(0, -4, 0, 8), TextWrapping = TextWrapping.Wrap };
     private readonly CheckBox _approved = new() { Content = "NiaDB has approved my permission request (I have their reply)" };
     private readonly CheckBox _enabled = new() { Content = "Use meowdb lookups" };
 
-    private readonly Func<string, bool> _isVisible;
-    private readonly Action<string, bool> _setVisible;
-    private readonly Action _applyDisplay;
-    private readonly RadioButton _showPanels = new() { Content = "Panels over the game (hidden when the game is not in front)" };
-    private readonly RadioButton _showWindow = new() { Content = "Stats window: a normal window you can put on a second screen" };
-    private readonly RadioButton _showBoth = new() { Content = "Both" };
-    private readonly List<(string Id, CheckBox Box)> _sectionBoxes = new();
-    private readonly TextBox _timer1 = new() { MinWidth = 200 };
-    private readonly TextBox _timer2 = new() { MinWidth = 200 };
-    private readonly CheckBox _windowTopmost = new() { Content = "Keep the stats window on top of other windows" };
+    private readonly DispatcherTimer _watch;
+    private string _saved = "";
+    private DateTime _savedFlashUntil;
 
-    public SettingsWindow(AppSettings settings, MeowDbClient meowDb, PriceBook prices, Func<TrackerSession> session, Action save,
-        Func<string, bool> isVisible, Action<string, bool> setVisible, Action applyDisplay)
+    public SettingsWindow(AppSettings settings, SettingsHost host)
     {
-        _isVisible = isVisible;
-        _setVisible = setVisible;
-        _applyDisplay = applyDisplay;
         _settings = settings;
-        _meowDb = meowDb;
-        _prices = prices;
-        _session = session;
-        _save = save;
-        _priceRows = new ObservableCollection<PriceRow>(prices.All.Select(p => new PriceRow
-        {
-            Item = p.Item, NpcSellPrice = p.NpcSellPrice, NpcBuyPrice = p.NpcBuyPrice, FreeMarketPrice = p.FreeMarketPrice,
-        }));
+        _host = host;
 
-        Title = "MapleTracker settings";
-        Width = 640;
-        Height = 560;
+        Title = "MapleTracker";
+        Icon = Theme.AppIcon;
+        Width = 860;
+        Height = 640;
+        MinWidth = 720;
+        MinHeight = 480;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
+        Background = Palette.Window;
+        Foreground = Palette.Text;
+        FontFamily = new FontFamily("Segoe UI");
+        FontSize = 13;
+        UseLayoutRounding = true;
 
-        var tabs = new TabControl { Margin = new Thickness(8) };
-        tabs.Items.Add(new TabItem { Header = "Display", Content = DisplayTab() });
-        tabs.Items.Add(new TabItem { Header = "Game window", Content = GameTab() });
-        tabs.Items.Add(new TabItem { Header = "Prices", Content = PricesTab() });
-        tabs.Items.Add(new TabItem { Header = "meowdb", Content = MeowTab() });
-        tabs.Items.Add(new TabItem { Header = "Privacy", Content = PrivacyTab() });
-
-        var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(8) };
-        var saveButton = new Button { Content = "Save", Width = 90, IsDefault = true, Margin = new Thickness(0, 0, 8, 0) };
-        saveButton.Click += (_, _) => { Apply(); Close(); };
-        var cancel = new Button { Content = "Cancel", Width = 90, IsCancel = true };
-        buttons.Children.Add(saveButton);
-        buttons.Children.Add(cancel);
+        _tabs.Items.Add(new TabItem { Header = "Display", Content = DisplayPage() });
+        _tabs.Items.Add(new TabItem { Header = "Timers", Content = TimersPage() });
+        _tabs.Items.Add(new TabItem { Header = "Game window", Content = GamePage() });
+        _tabs.Items.Add(new TabItem { Header = "Prices", Content = PricesPage() });
+        _tabs.Items.Add(new TabItem { Header = "meowdb", Content = MeowPage() });
+        _tabs.Items.Add(new TabItem { Header = "Privacy", Content = PrivacyPage() });
 
         var root = new DockPanel();
-        DockPanel.SetDock(buttons, Dock.Bottom);
-        root.Children.Add(buttons);
-        root.Children.Add(tabs);
+        var header = Header();
+        var footer = Footer();
+        DockPanel.SetDock(header, Dock.Top);
+        DockPanel.SetDock(footer, Dock.Bottom);
+        root.Children.Add(header);
+        root.Children.Add(footer);
+        root.Children.Add(_tabs);
         Content = root;
 
+        LoadPrices();
         LoadValues();
+        SetStatus(null);
+
+        SourceInitialized += (_, _) => Theme.UseDarkTitleBar(this);
+        // The tray menu and the stats window change some of these too: pick that up when nothing here is unsaved.
+        Activated += (_, _) =>
+        {
+            if (!IsDirty(commitGridEdit: false)) LoadValues();
+            SyncState();
+        };
+        _watch = new DispatcherTimer(TimeSpan.FromMilliseconds(500), DispatcherPriority.Background, (_, _) => UpdateFooter(), Dispatcher);
+        _watch.Start();
+        Closed += (_, _) => _watch.Stop();
     }
 
-    private UIElement DisplayTab()
+    /// <summary>Bring the window to the front, also when minimized.</summary>
+    public void ShowAndActivate(string? tab = null)
     {
-        var p = Panel();
-        p.Children.Add(Label("Show the stats as"));
-        foreach (var r in new[] { _showPanels, _showWindow, _showBoth })
-        {
-            r.GroupName = "display";
-            r.Margin = new Thickness(0, 2, 0, 2);
-            p.Children.Add(r);
-        }
-        _windowTopmost.Margin = new Thickness(18, 4, 0, 0);
-        p.Children.Add(_windowTopmost);
+        if (!IsVisible) Show();
+        if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
+        if (tab is not null && _tabs.Items.OfType<TabItem>().FirstOrDefault(t => (string)t.Header == tab) is { } item)
+            _tabs.SelectedItem = item;
+        Activate();
+    }
 
-        p.Children.Add(Label("Show these stats (in the panels and the stats window)"));
+    /// <summary>What the tracker is doing; null while it starts.</summary>
+    public void SetStatus(EngineStatus? status)
+    {
+        var (brush, text) = status switch
+        {
+            null => (Palette.TextMuted, "Starting…"),
+            { State: EngineState.Reading } => (Palette.Good, "Tracking"),
+            { State: EngineState.Searching } => (Palette.Warn, status.Detail),
+            { State: EngineState.Paused } => (Palette.TextDim, status.Detail),
+            _ => (Palette.Bad, status.Detail),
+        };
+        _statusDot.Fill = brush;
+        _statusText.Text = text;
+        _statusText.Foreground = brush == Palette.TextMuted ? Palette.TextDim : Palette.Text;
+        _statusPill.Background = Palette.Input;
+        _statusPill.ToolTip = status is { Window: { } w } ? $"{w.Window.ProcessName} — {w.Window.Title}" : "Pick the game's window in Game window if it isn't found.";
+        SyncState();
+    }
+
+    /// <summary>Arrange mode can also be switched with the hotkey or the tray menu.</summary>
+    public void SyncState()
+    {
+        _arrangeButton.Content = _host.Arranging() ? "Done arranging" : "Arrange panels";
+        _arrangeButton.IsEnabled = _settings.Overlay.Display != StatsDisplay.Window;
+        if (_host.Arranging()) _arrangeButton.Style = Theme.Style("AccentButton");
+        else _arrangeButton.ClearValue(StyleProperty);
+    }
+
+    protected override void OnClosing(CancelEventArgs e)
+    {
+        if (IsDirty(commitGridEdit: true))
+        {
+            var answer = MessageBox.Show(this, "Save your changes before MapleTracker closes?", "MapleTracker",
+                MessageBoxButton.YesNoCancel, MessageBoxImage.Question);
+            if (answer == MessageBoxResult.Cancel) e.Cancel = true;
+            else if (answer == MessageBoxResult.Yes) Apply();
+        }
+        base.OnClosing(e);
+    }
+
+    // ── Layout ─────────────────────────────────────────────────────────────────────────────────────────────
+
+    private UIElement Header()
+    {
+        var brand = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+        brand.Children.Add(Theme.Logo(34));
+        var name = new StackPanel { Margin = new Thickness(12, 0, 22, 0), VerticalAlignment = VerticalAlignment.Center };
+        name.Children.Add(new TextBlock { Text = "MapleTracker", FontSize = 17, FontWeight = FontWeights.SemiBold });
+        name.Children.Add(new TextBlock { Text = $"Classic tracker · v{AppInfo.Version}", FontSize = 11.5, Foreground = Palette.TextMuted });
+        brand.Children.Add(name);
+
+        var pill = new StackPanel { Orientation = Orientation.Horizontal };
+        pill.Children.Add(_statusDot);
+        pill.Children.Add(_statusText);
+        _statusPill.Child = pill;
+
+        var stats = new Button { Content = "Stats window" };
+        stats.Click += (_, _) => _host.OpenStatsWindow();
+        _arrangeButton.Margin = new Thickness(8, 0, 0, 0);
+        _arrangeButton.ToolTip = $"Drag the panels over the game; they then stay put relative to the game window. Hotkey: {_host.HotkeyText}.";
+        _arrangeButton.Click += (_, _) =>
+        {
+            _host.ToggleArrange();
+            SyncState();
+        };
+        var actions = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+        actions.Children.Add(stats);
+        actions.Children.Add(_arrangeButton);
+
+        var row = new DockPanel();
+        DockPanel.SetDock(brand, Dock.Left);
+        DockPanel.SetDock(actions, Dock.Right);
+        row.Children.Add(brand);
+        row.Children.Add(actions);
+        row.Children.Add(new ContentControl { Content = _statusPill, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center });
+        return new Border
+        {
+            Background = Palette.Window,
+            BorderBrush = Palette.Line,
+            BorderThickness = new Thickness(0, 0, 0, 1),
+            Padding = new Thickness(18, 14, 18, 14),
+            Child = row,
+        };
+    }
+
+    private UIElement Footer()
+    {
+        _saveButton.Style = Theme.Style("AccentButton");
+        _saveButton.Click += (_, _) =>
+        {
+            Apply();
+            _savedFlashUntil = DateTime.UtcNow.AddSeconds(2.5);
+            UpdateFooter();
+        };
+        _revertButton.Click += (_, _) =>
+        {
+            LoadPrices();
+            LoadValues();
+            UpdateFooter();
+        };
+        var buttons = new StackPanel { Orientation = Orientation.Horizontal };
+        buttons.Children.Add(_revertButton);
+        buttons.Children.Add(_saveButton);
+
+        var row = new DockPanel();
+        DockPanel.SetDock(buttons, Dock.Right);
+        row.Children.Add(buttons);
+        row.Children.Add(_footerText);
+        return new Border
+        {
+            Background = Palette.Sidebar,
+            BorderBrush = Palette.Line,
+            BorderThickness = new Thickness(0, 1, 0, 0),
+            Padding = new Thickness(18, 10, 18, 10),
+            Child = row,
+        };
+    }
+
+    private void UpdateFooter()
+    {
+        var dirty = IsDirty(commitGridEdit: false);
+        _saveButton.IsEnabled = _revertButton.IsEnabled = dirty;
+        if (dirty)
+        {
+            _footerText.Text = "You have unsaved changes.";
+            _footerText.Foreground = Palette.Warn;
+        }
+        else if (DateTime.UtcNow < _savedFlashUntil)
+        {
+            _footerText.Text = "✓  Saved";
+            _footerText.Foreground = Palette.Good;
+        }
+        else
+        {
+            _footerText.Text = "Closing this window exits MapleTracker. Minimize it to keep tracking.";
+            _footerText.Foreground = Palette.TextMuted;
+        }
+    }
+
+    private UIElement DisplayPage()
+    {
+        RadioOption(_showPanels, "Panels over the game", "Small panels on top of the game window, shown only while the game is in front.");
+        RadioOption(_showWindow, "Stats window", "A normal window you can put on a second screen. It stays visible when the game isn't in front.");
+        RadioOption(_showBoth, "Both", "Panels over the game and the stats window.");
+        _windowTopmost.Margin = new Thickness(28, 6, 0, 0);
+        var mode = Card("Where to show the stats", null, _showPanels, _showWindow, _showBoth, _windowTopmost);
+
+        var sections = new UniformGrid { Columns = 2 };
         foreach (var (id, title) in Overlay.StatsContent.Sections)
         {
-            var box = new CheckBox { Content = title, Margin = new Thickness(0, 2, 0, 2) };
+            var label = new StackPanel { Orientation = Orientation.Horizontal };
+            label.Children.Add(new Ellipse { Width = 8, Height = 8, Fill = Palette.SectionAccent(id), Margin = new Thickness(0, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center });
+            label.Children.Add(new TextBlock { Text = title });
+            var box = new CheckBox { Content = label, Margin = new Thickness(0, 4, 12, 4) };
             _sectionBoxes.Add((id, box));
-            p.Children.Add(box);
+            sections.Children.Add(box);
         }
+        var shown = Card("Sections", "Which stats appear, in both the panels and the stats window.", sections);
 
-        p.Children.Add(Label("Timer names"));
-        var names = new StackPanel { Orientation = Orientation.Horizontal };
-        _timer2.Margin = new Thickness(8, 0, 0, 0);
-        names.Children.Add(_timer1);
-        names.Children.Add(_timer2);
-        p.Children.Add(names);
-        p.Children.Add(Text("\nThe two timers count EXP, mesos, items and profit only while they run. Start, pause and reset " +
-                            "them from the tray menu or the stats window. Resetting the session does not reset them."));
-        return p;
+        var look = Card("Panels over the game", null,
+            SliderField("Opacity", _opacity, v => $"{v * 100:0}%"),
+            SliderField("Text size", _fontSize, v => $"{v:0} px"),
+            Hint($"To move the panels, press \"Arrange panels\" at the top (or {_host.HotkeyText}), drag them, then press \"Done arranging\"."));
+
+        return Page("Display", "How and where MapleTracker shows what it tracks.", mode, shown, look);
     }
 
-    private UIElement GameTab()
+    private UIElement TimersPage()
     {
-        var p = Panel();
-        p.Children.Add(Text("The tracker reads only the window that matches below, and only while it is in front. " +
-                            "Steam and Nexon Launcher builds may use different program names; add yours here."));
-        p.Children.Add(Label("Program names (comma separated)"));
-        p.Children.Add(_processNames);
-        p.Children.Add(Label("…or window titles starting with (comma separated)"));
-        p.Children.Add(_titlePrefixes);
-        p.Children.Add(Label("Open windows (pick the game and press \"Use this window\")"));
-        p.Children.Add(_windows);
-        var row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 6, 0, 0) };
-        var refresh = new Button { Content = "Refresh list", Width = 110, Margin = new Thickness(0, 0, 8, 0) };
+        _addTimer.Click += (_, _) =>
+        {
+            AddTimerRow(null, $"Timer {_timerSlots.Count + 1}");
+            _timerSlots[^1].Name.Focus();
+            _timerSlots[^1].Name.SelectAll();
+        };
+        var add = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 6, 0, 0) };
+        add.Children.Add(_addTimer);
+        add.Children.Add(_timerCount);
+
+        var card = Card("Your timers",
+            "Each timer counts EXP, kills, mesos, items and profit only while it runs: time a training spot, a buff or a " +
+            "party quest separately from the session. Start, pause and reset them from the stats window or the tray menu. " +
+            "Resetting the session doesn't reset them.",
+            _timerRows, add);
+        return Page("Timers", $"Up to {StatTimers.Max} timers. There are none until you add one.", card);
+    }
+
+    private UIElement GamePage()
+    {
+        var match = Card("Recognise the game by",
+            "The tracker reads only the window that matches, and only while it is in front. Steam and Nexon Launcher " +
+            "builds may use different program names; add yours here.",
+            Field("Program names (comma separated)", _processNames),
+            Field("…or exact window titles (comma separated)", _titlePrefixes));
+
+        var refresh = new Button { Content = "Refresh list", Margin = new Thickness(0, 0, 8, 0) };
         refresh.Click += (_, _) => RefreshWindows();
-        var use = new Button { Content = "Use this window", Width = 130 };
+        var use = new Button { Content = "Use this window" };
         use.Click += (_, _) =>
         {
             if (_windows.SelectedItem is ListBoxItem { Tag: WindowInfo w } && w.ProcessName.Length > 0)
@@ -154,94 +369,103 @@ internal sealed class SettingsWindow : Window
                 _processNames.Text = string.Join(", ", names);
             }
         };
+        var row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 10, 0, 0) };
         row.Children.Add(refresh);
         row.Children.Add(use);
-        p.Children.Add(row);
+        var pick = Card("Pick from open windows", "Select the game and press \"Use this window\", then Save.", _windows, row);
         RefreshWindows();
-        return p;
+        return Page("Game window", null, match, pick);
     }
 
-    private UIElement PricesTab()
+    private UIElement PricesPage()
     {
-        var p = new DockPanel { Margin = new Thickness(10) };
-        var top = Panel();
-        top.Margin = new Thickness(0, 0, 0, 6);
-        top.Children.Add(Text("NPC sell price per item (for drop value) and NPC buy price for potions (for potion cost). " +
-                              "Free Market prices are only filled in from meowdb once access is approved."));
-        var add = new Button { Content = "Add items dropped this session", Width = 220, HorizontalAlignment = HorizontalAlignment.Left };
+        var add = new Button { Content = "Add items from this session", HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 4, 0, 0) };
         add.Click += (_, _) =>
         {
-            foreach (var d in _session().Drops.Entries)
+            foreach (var d in _host.Session().Drops.Entries)
                 if (!_priceRows.Any(r => string.Equals(r.Item, d.Item, StringComparison.OrdinalIgnoreCase)))
                     _priceRows.Add(new PriceRow { Item = d.Item });
-            foreach (var potion in _session().Potions.Used.Keys)
+            foreach (var potion in _host.Session().Potions.Used.Keys)
                 if (!_priceRows.Any(r => string.Equals(r.Item, potion, StringComparison.OrdinalIgnoreCase)))
                     _priceRows.Add(new PriceRow { Item = potion });
         };
-        top.Children.Add(add);
-        DockPanel.SetDock(top, Dock.Top);
-        p.Children.Add(top);
 
-        var grid = new DataGrid
-        {
-            ItemsSource = _priceRows,
-            AutoGenerateColumns = false,
-            CanUserAddRows = true,
-            CanUserDeleteRows = true,
-        };
-        grid.Columns.Add(new DataGridTextColumn { Header = "Item", Binding = new Binding(nameof(PriceRow.Item)), Width = new DataGridLength(1, DataGridLengthUnitType.Star) });
-        grid.Columns.Add(new DataGridTextColumn { Header = "NPC sell", Binding = new Binding(nameof(PriceRow.NpcSellPrice)) { TargetNullValue = "" } });
-        grid.Columns.Add(new DataGridTextColumn { Header = "NPC buy", Binding = new Binding(nameof(PriceRow.NpcBuyPrice)) { TargetNullValue = "" } });
-        grid.Columns.Add(new DataGridTextColumn { Header = "Free Market (meowdb)", Binding = new Binding(nameof(PriceRow.FreeMarketPrice)) { TargetNullValue = "" }, IsReadOnly = true });
-        p.Children.Add(grid);
-        return p;
+        _priceGrid.ItemsSource = _priceRows;
+        _priceGrid.AutoGenerateColumns = false;
+        _priceGrid.CanUserAddRows = true;
+        _priceGrid.CanUserDeleteRows = true;
+        var edit = Theme.Style("GridEditBox");
+        _priceGrid.Columns.Add(new DataGridTextColumn { Header = "Item", Binding = new Binding(nameof(PriceRow.Item)), Width = new DataGridLength(1, DataGridLengthUnitType.Star), EditingElementStyle = edit });
+        _priceGrid.Columns.Add(new DataGridTextColumn { Header = "NPC sell", Binding = new Binding(nameof(PriceRow.NpcSellPrice)) { TargetNullValue = "" }, Width = 100, EditingElementStyle = edit });
+        _priceGrid.Columns.Add(new DataGridTextColumn { Header = "NPC buy", Binding = new Binding(nameof(PriceRow.NpcBuyPrice)) { TargetNullValue = "" }, Width = 100, EditingElementStyle = edit });
+        _priceGrid.Columns.Add(new DataGridTextColumn { Header = "Free Market", Binding = new Binding(nameof(PriceRow.FreeMarketPrice)) { TargetNullValue = "" }, Width = 110, IsReadOnly = true });
+
+        var top = new StackPanel { Margin = new Thickness(0, 0, 0, 12) };
+        top.Children.Add(Hint("NPC sell price per item gives the drops' value; NPC buy price of potions gives what they cost. " +
+                              "Free Market prices are only filled in from meowdb once access is approved. Select a row and press Delete to remove it."));
+        top.Children.Add(add);
+
+        // The grid scrolls itself, so this page fills the window instead of scrolling.
+        var body = new DockPanel { Margin = new Thickness(28, 22, 28, 22) };
+        var title = PageTitle("Prices");
+        DockPanel.SetDock(title, Dock.Top);
+        DockPanel.SetDock(top, Dock.Top);
+        body.Children.Add(title);
+        body.Children.Add(top);
+        body.Children.Add(_priceGrid);
+        return body;
     }
 
-    private UIElement MeowTab()
+    private UIElement MeowPage()
     {
-        var p = Panel();
-        p.Children.Add(_meowStatus);
-        p.Children.Add(Text("meowdb.com (NiaDB) only allows automated lookups with their permission. Until you have " +
-                            "their approval, this program never contacts meowdb. When switched on, it makes at most one " +
-                            "request every 10 seconds, identifies itself with the details below, caches pages on this PC, " +
-                            "and stops by itself if meowdb answers 429 or 403. Data shown from meowdb is credited to NiaDB."));
-        p.Children.Add(Label("Your contact (sent only to meowdb.com, in the User-Agent, as NiaDB requires)"));
-        p.Children.Add(_contact);
-        p.Children.Add(Label("Public project URL (e.g. your GitHub repo)"));
-        p.Children.Add(_projectUrl);
-        p.Children.Add(Label("Approval note (e.g. date of NiaDB's reply)"));
-        p.Children.Add(_note);
-        _approved.Margin = new Thickness(0, 10, 0, 4);
-        _enabled.Margin = new Thickness(0, 4, 0, 4);
         _approved.Checked += (_, _) => UpdateMeowControls();
         _approved.Unchecked += (_, _) => UpdateMeowControls();
-        p.Children.Add(_approved);
-        p.Children.Add(_enabled);
-        var clear = new Button { Content = "Clear 429/403 block", Width = 160, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 6, 0, 0) };
-        clear.Click += (_, _) => { _meowDb.ClearBlock(); UpdateMeowControls(); };
-        p.Children.Add(clear);
-        var refresh = new Button { Content = "Re-check cached prices", Width = 160, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 6, 0, 0) };
-        refresh.Click += (_, _) => _meowDb.RefreshCachedPages();
-        p.Children.Add(refresh);
-        p.Children.Add(Text("Item pages (NPC prices) are kept on this PC for 90 days, monster and map pages for 7 days. " +
-                            "\"Re-check\" fetches nothing now: each page is looked up again the next time it is needed."));
-        p.Children.Add(Text($"\n{MeowDbClient.Attribution} — {MeowDbClient.AttributionUrl}"));
-        return p;
+        _contact.TextChanged += (_, _) => UpdateMeowControls();
+        _enabled.Margin = new Thickness(0, 8, 0, 0);
+
+        var status = Card(null, null, _meowStatus, Hint(
+            "meowdb.com (NiaDB) only allows automated lookups with their permission. Until you have their approval, " +
+            "this program never contacts meowdb. When switched on, it makes at most one request every 10 seconds, " +
+            "identifies itself with the details below, caches pages on this PC, and stops by itself if meowdb answers " +
+            "429 or 403. Data shown from meowdb is credited to NiaDB."));
+        var details = Card("Your details", null,
+            Field("Your email address (required; sent only to meowdb.com, in the User-Agent, as NiaDB requires)", _contact),
+            _contactError,
+            Field("Project URL (sent with it; fixed)", new TextBox { Text = AppInfo.ProjectUrl, IsReadOnly = true, Foreground = Palette.TextDim }));
+        var permission = Card("Permission", null, _approved, _enabled);
+
+        var clear = new Button { Content = "Clear 429/403 block", Margin = new Thickness(0, 0, 8, 0) };
+        clear.Click += (_, _) => { _host.MeowDb.ClearBlock(); UpdateMeowControls(); };
+        var recheck = new Button { Content = "Re-check cached prices" };
+        recheck.Click += (_, _) => _host.MeowDb.RefreshCachedPages();
+        var buttons = new StackPanel { Orientation = Orientation.Horizontal };
+        buttons.Children.Add(clear);
+        buttons.Children.Add(recheck);
+        var cache = Card("Cache",
+            "Item pages (NPC prices) are kept on this PC for 90 days, monster and map pages for 7 days. \"Re-check\" " +
+            "fetches nothing now: each page is looked up again the next time it is needed.", buttons);
+
+        return Page("meowdb", null, status, details, permission, cache,
+            Hint($"{MeowDbClient.Attribution} — {MeowDbClient.AttributionUrl}"));
     }
 
-    private UIElement PrivacyTab()
+    private UIElement PrivacyPage()
     {
-        var p = Panel();
-        p.Children.Add(Text(
-            "What this program never does:\n" +
-            "• read or change game memory or files, or inject anything into the game\n" +
-            "• send keystrokes, clicks or any other input to the game\n" +
-            "• upload anything: the only network access is the meowdb lookup above, off until NiaDB approves\n\n" +
-            "What it does: copies the game window's pixels from the screen about once a second while the game is " +
-            "in front, and reads text from them with Windows' built-in OCR, on this PC.\n\n" +
-            $"Your data (settings, prices, session log) stays in:\n{AppInfo.SettingsDirectory}"));
-        return p;
+        var never = Card("What MapleTracker never does", null, Bullets(
+            "read or change game memory or files, or inject anything into the game",
+            "send keystrokes, clicks or any other input to the game",
+            "upload anything: the only network access is the meowdb lookup, off until NiaDB approves"));
+        var does = Card("What it does", null, Hint(
+            "It copies the game window's pixels from the screen about once a second while the game is in front, and " +
+            "reads text from them with Windows' built-in OCR, on this PC."));
+        var open = new Button { Content = "Open data folder", HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 6, 0, 0) };
+        open.Click += (_, _) => _host.OpenDataFolder();
+        var data = Card("Your data", "Settings, prices and the session log stay on this PC, in:",
+            new TextBox { Text = AppInfo.SettingsDirectory, IsReadOnly = true }, open);
+        return Page("Privacy", null, never, does, data);
     }
+
+    // ── Values ─────────────────────────────────────────────────────────────────────────────────────────────
 
     private void LoadValues()
     {
@@ -250,30 +474,154 @@ internal sealed class SettingsWindow : Window
         _showWindow.IsChecked = o.Display == StatsDisplay.Window;
         _showBoth.IsChecked = o.Display == StatsDisplay.Both;
         _windowTopmost.IsChecked = o.StatsWindow.Topmost;
-        foreach (var (id, box) in _sectionBoxes) box.IsChecked = _isVisible(id);
-        _timer1.Text = o.TimerNames.ElementAtOrDefault(0) ?? "Timer 1";
-        _timer2.Text = o.TimerNames.ElementAtOrDefault(1) ?? "Timer 2";
+        foreach (var (id, box) in _sectionBoxes) box.IsChecked = _host.IsVisible(id);
+        _opacity.Value = o.Opacity;
+        _fontSize.Value = o.FontSize;
+
+        _timerRows.Children.Clear();
+        _timerSlots.Clear();
+        var timers = _host.Timers();
+        for (var i = 0; i < timers.Count; i++) AddTimerRow(i, timers[i].Name);
+        UpdateTimerControls();
 
         _processNames.Text = string.Join(", ", _settings.GameWindow.ProcessNames);
         _titlePrefixes.Text = string.Join(", ", _settings.GameWindow.TitlePrefixes);
         var m = _settings.MeowDb;
         _contact.Text = m.Contact;
-        _projectUrl.Text = m.ProjectUrl;
-        _note.Text = m.PermissionNote ?? "";
         _approved.IsChecked = m.PermissionGranted;
         _enabled.IsChecked = m.Enabled && m.PermissionGranted;
         UpdateMeowControls();
+        _saved = Fingerprint();
+    }
+
+    private void LoadPrices()
+    {
+        _priceGrid.CancelEdit();
+        _priceRows.Clear();
+        foreach (var p in _host.Prices.All)
+            _priceRows.Add(new PriceRow { Item = p.Item, NpcSellPrice = p.NpcSellPrice, NpcBuyPrice = p.NpcBuyPrice, FreeMarketPrice = p.FreeMarketPrice });
+    }
+
+    private void Apply()
+    {
+        _priceGrid.CommitEdit(DataGridEditingUnit.Row, true);
+        var o = _settings.Overlay;
+        o.Display = _showWindow.IsChecked == true ? StatsDisplay.Window
+            : _showBoth.IsChecked == true ? StatsDisplay.Both
+            : StatsDisplay.Panels;
+        o.StatsWindow.Topmost = _windowTopmost.IsChecked == true;
+        o.Opacity = Math.Round(_opacity.Value, 2);
+        o.FontSize = Math.Round(_fontSize.Value);
+        foreach (var (id, box) in _sectionBoxes)
+            if (_host.IsVisible(id) != (box.IsChecked == true)) _host.SetVisible(id, box.IsChecked == true);
+
+        var slots = _timerSlots.Select((s, i) => new TimerSlot(s.From, s.Name.Text.Trim() is { Length: > 0 } n ? n : $"Timer {i + 1}")).ToList();
+        o.TimerNames = slots.Select(s => s.Name).ToList();
+        _host.ArrangeTimers(slots);
+
+        _settings.GameWindow.ProcessNames = Split(_processNames.Text).ToList();
+        _settings.GameWindow.TitlePrefixes = Split(_titlePrefixes.Text).ToList();
+
+        var meow = _host.MeowDb;
+        if (_approved.IsChecked == true)
+            meow.ConfirmPermission(_contact.Text);
+        else
+            meow.RevokePermission();
+        meow.TrySetEnabled(_enabled.IsChecked == true);
+
+        var prices = _host.Prices;
+        foreach (var existing in prices.All.ToList()) prices.Remove(existing.Item);
+        foreach (var row in _priceRows.Where(r => !string.IsNullOrWhiteSpace(r.Item)))
+            prices.Set(new ItemPrice(row.Item.Trim(), row.NpcSellPrice, row.NpcBuyPrice, row.FreeMarketPrice,
+                row.FreeMarketPrice is null ? PriceSource.Manual : PriceSource.MeowDb));
+        _host.Save();
+        _host.ApplyDisplay();
+        LoadPrices();
+        LoadValues(); // the timers now have their new positions
+        SyncState();
+    }
+
+    /// <summary>Everything editable as one string, to tell whether anything changed since the last load or save.</summary>
+    private string Fingerprint() => string.Join("\u001f", new object?[]
+        {
+            _showPanels.IsChecked, _showWindow.IsChecked, _showBoth.IsChecked, _windowTopmost.IsChecked,
+            Math.Round(_opacity.Value, 2), Math.Round(_fontSize.Value),
+            string.Join(",", _sectionBoxes.Select(b => b.Box.IsChecked)),
+            string.Join("\u001e", _timerSlots.Select(s => $"{s.From}:{s.Name.Text}")),
+            _processNames.Text, _titlePrefixes.Text, _contact.Text,
+            _approved.IsChecked, _enabled.IsChecked,
+            string.Join("\u001e", _priceRows.Select(r => $"{r.Item}|{r.NpcSellPrice}|{r.NpcBuyPrice}|{r.FreeMarketPrice}")),
+        });
+
+    private bool IsDirty(bool commitGridEdit)
+    {
+        if (commitGridEdit) _priceGrid.CommitEdit(DataGridEditingUnit.Row, true);
+        return Fingerprint() != _saved;
+    }
+
+    /// <summary>One timer in the list being edited. <see cref="From"/>: its position before editing, null when new.</summary>
+    private sealed record TimerRow(int? From, TextBox Name, TextBlock Number, UIElement Row);
+
+    private void AddTimerRow(int? from, string name)
+    {
+        if (_timerSlots.Count >= StatTimers.Max) return;
+        var box = new TextBox { Text = name, VerticalAlignment = VerticalAlignment.Center };
+        var number = new TextBlock
+        {
+            Foreground = Palette.SectionAccent("timers"),
+            FontWeight = FontWeights.SemiBold,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        var badge = new Border
+        {
+            Width = 26,
+            Height = 26,
+            CornerRadius = new CornerRadius(13),
+            Background = Palette.Input,
+            Margin = new Thickness(0, 0, 10, 0),
+            Child = number,
+        };
+        var remove = new Button { Content = "Remove", Style = Theme.Style("QuietButton"), Margin = new Thickness(8, 0, 0, 0) };
+        var row = new DockPanel { Margin = new Thickness(0, 0, 0, 8) };
+        DockPanel.SetDock(badge, Dock.Left);
+        DockPanel.SetDock(remove, Dock.Right);
+        row.Children.Add(badge);
+        row.Children.Add(remove);
+        row.Children.Add(box);
+        var slot = new TimerRow(from, box, number, row);
+        remove.Click += (_, _) =>
+        {
+            _timerSlots.Remove(slot);
+            _timerRows.Children.Remove(row);
+            UpdateTimerControls();
+        };
+        _timerSlots.Add(slot);
+        _timerRows.Children.Add(row);
+        UpdateTimerControls();
+    }
+
+    private void UpdateTimerControls()
+    {
+        for (var i = 0; i < _timerSlots.Count; i++) _timerSlots[i].Number.Text = (i + 1).ToString();
+        _addTimer.IsEnabled = _timerSlots.Count < StatTimers.Max;
+        _timerCount.Text = _timerSlots.Count == 0 ? "No timers yet." : $"{_timerSlots.Count} of {StatTimers.Max}";
     }
 
     private void UpdateMeowControls()
     {
         var approved = _approved.IsChecked == true;
-        _enabled.IsEnabled = approved && _contact.Text.Trim().Length > 0 && _projectUrl.Text.Trim().Length > 0;
+        var email = MeowDbStatusRules.IsEmail(_contact.Text);
+        _enabled.IsEnabled = approved && email;
+        _contactError.Text = email ? "" : _contact.Text.Trim().Length == 0
+            ? "An email address is required before meowdb lookups can be switched on."
+            : "This doesn't look like an email address.";
+        _contactError.Visibility = email ? Visibility.Collapsed : Visibility.Visible;
         if (!_enabled.IsEnabled) _enabled.IsChecked = false;
-        _meowStatus.Text = "Status: " + _meowDb.Status switch
+        _meowStatus.Text = "Status: " + _host.MeowDb.Status switch
         {
             MeowDbStatus.NotApproved => "off — waiting for NiaDB's approval",
-            MeowDbStatus.MissingContactDetails => "approved, but contact or project URL is missing",
+            MeowDbStatus.MissingContactDetails => "approved, but your email address is missing",
             MeowDbStatus.Blocked => $"paused — meowdb answered {_settings.MeowDb.BlockedStatusCode}",
             MeowDbStatus.Off => "approved, switched off",
             MeowDbStatus.On => "on",
@@ -281,51 +629,110 @@ internal sealed class SettingsWindow : Window
         };
     }
 
-    private void Apply()
-    {
-        var o = _settings.Overlay;
-        o.Display = _showWindow.IsChecked == true ? StatsDisplay.Window
-            : _showBoth.IsChecked == true ? StatsDisplay.Both
-            : StatsDisplay.Panels;
-        o.StatsWindow.Topmost = _windowTopmost.IsChecked == true;
-        o.TimerNames =
-        [
-            _timer1.Text.Trim() is { Length: > 0 } t1 ? t1 : "Timer 1",
-            _timer2.Text.Trim() is { Length: > 0 } t2 ? t2 : "Timer 2",
-        ];
-        foreach (var (id, box) in _sectionBoxes)
-            if (_isVisible(id) != (box.IsChecked == true)) _setVisible(id, box.IsChecked == true);
-
-        _settings.GameWindow.ProcessNames = Split(_processNames.Text).ToList();
-        _settings.GameWindow.TitlePrefixes = Split(_titlePrefixes.Text).ToList();
-
-        if (_approved.IsChecked == true)
-            _meowDb.ConfirmPermission(_contact.Text, _projectUrl.Text, _note.Text.Trim().Length > 0 ? _note.Text.Trim() : null);
-        else
-            _meowDb.RevokePermission();
-        _meowDb.TrySetEnabled(_enabled.IsChecked == true);
-
-        foreach (var existing in _prices.All.ToList()) _prices.Remove(existing.Item);
-        foreach (var row in _priceRows.Where(r => !string.IsNullOrWhiteSpace(r.Item)))
-            _prices.Set(new ItemPrice(row.Item.Trim(), row.NpcSellPrice, row.NpcBuyPrice, row.FreeMarketPrice,
-                row.FreeMarketPrice is null ? PriceSource.Manual : PriceSource.MeowDb));
-        _save();
-        _applyDisplay();
-    }
-
     private void RefreshWindows()
     {
         _windows.Items.Clear();
         foreach (var w in GameWindowLocator.ListWindows().OrderBy(w => w.ProcessName))
-            _windows.Items.Add(new ListBoxItem { Content = $"{w.ProcessName} — {w.Title}", Tag = w });
+        {
+            var text = new TextBlock { TextTrimming = TextTrimming.CharacterEllipsis };
+            text.Inlines.Add(new System.Windows.Documents.Run(w.ProcessName) { FontWeight = FontWeights.SemiBold });
+            text.Inlines.Add(new System.Windows.Documents.Run("   " + w.Title) { Foreground = Palette.TextDim });
+            _windows.Items.Add(new ListBoxItem { Content = text, Tag = w });
+        }
     }
+
+    // ── Building blocks ────────────────────────────────────────────────────────────────────────────────────
 
     private static string[] Split(string s) =>
         s.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 
-    private static StackPanel Panel() => new() { Margin = new Thickness(10) };
+    private static TextBlock PageTitle(string title) =>
+        new() { Text = title, FontSize = 22, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 0, 4) };
 
-    private static TextBlock Label(string s) => new() { Text = s, Margin = new Thickness(0, 10, 0, 3), FontWeight = FontWeights.SemiBold };
+    private static UIElement Page(string title, string? intro, params UIElement[] children)
+    {
+        var stack = new StackPanel { Margin = new Thickness(28, 22, 28, 28), MaxWidth = 760, HorizontalAlignment = HorizontalAlignment.Left };
+        stack.Children.Add(PageTitle(title));
+        if (intro is not null) stack.Children.Add(Hint(intro));
+        stack.Children.Add(new Border { Height = 10 });
+        foreach (var c in children) stack.Children.Add(c);
+        return new ScrollViewer { Content = stack, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+    }
 
-    private static TextBlock Text(string s) => new() { Text = s, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 6) };
+    private static Border Card(string? heading, string? description, params UIElement[] children)
+    {
+        var stack = new StackPanel();
+        if (heading is not null)
+            stack.Children.Add(new TextBlock { Text = heading, FontSize = 14.5, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 0, 4) });
+        if (description is not null) stack.Children.Add(Hint(description));
+        if (heading is not null || description is not null) stack.Children.Add(new Border { Height = 8 });
+        foreach (var c in children) stack.Children.Add(c);
+        return new Border
+        {
+            Background = Palette.Surface,
+            BorderBrush = Palette.Line,
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(10),
+            Padding = new Thickness(18, 16, 18, 16),
+            Margin = new Thickness(0, 0, 0, 14),
+            Child = stack,
+        };
+    }
+
+    private static TextBlock Hint(string text) => new()
+    {
+        Text = text,
+        Foreground = Palette.TextDim,
+        TextWrapping = TextWrapping.Wrap,
+        LineHeight = 19,
+        Margin = new Thickness(0, 0, 0, 4),
+    };
+
+    private static UIElement Field(string label, Control input)
+    {
+        var stack = new StackPanel { Margin = new Thickness(0, 4, 0, 10) };
+        stack.Children.Add(new TextBlock { Text = label, Foreground = Palette.TextDim, Margin = new Thickness(0, 0, 0, 6) });
+        stack.Children.Add(input);
+        return stack;
+    }
+
+    private static UIElement SliderField(string label, Slider slider, Func<double, string> format)
+    {
+        var value = new TextBlock { Foreground = Palette.Text, FontWeight = FontWeights.SemiBold, Width = 54, TextAlignment = TextAlignment.Right, VerticalAlignment = VerticalAlignment.Center };
+        slider.ValueChanged += (_, e) => value.Text = format(e.NewValue);
+        value.Text = format(slider.Value);
+        var name = new TextBlock { Text = label, Foreground = Palette.TextDim, Width = 90, VerticalAlignment = VerticalAlignment.Center };
+        var row = new DockPanel { Margin = new Thickness(0, 4, 0, 8) };
+        DockPanel.SetDock(name, Dock.Left);
+        DockPanel.SetDock(value, Dock.Right);
+        row.Children.Add(name);
+        row.Children.Add(value);
+        row.Children.Add(slider);
+        return row;
+    }
+
+    private static void RadioOption(RadioButton radio, string title, string description)
+    {
+        var content = new StackPanel();
+        content.Children.Add(new TextBlock { Text = title, FontWeight = FontWeights.SemiBold });
+        content.Children.Add(new TextBlock { Text = description, Foreground = Palette.TextDim, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 0, 0) });
+        radio.Content = content;
+        radio.GroupName = "display";
+        radio.Margin = new Thickness(0, 4, 0, 8);
+    }
+
+    private static UIElement Bullets(params string[] lines)
+    {
+        var stack = new StackPanel();
+        foreach (var line in lines)
+        {
+            var row = new DockPanel { Margin = new Thickness(0, 2, 0, 4) };
+            var dot = new Ellipse { Width = 6, Height = 6, Fill = Palette.Accent, Margin = new Thickness(2, 7, 12, 0), VerticalAlignment = VerticalAlignment.Top };
+            DockPanel.SetDock(dot, Dock.Left);
+            row.Children.Add(dot);
+            row.Children.Add(new TextBlock { Text = line, TextWrapping = TextWrapping.Wrap, Foreground = Palette.Text });
+            stack.Children.Add(row);
+        }
+        return stack;
+    }
 }

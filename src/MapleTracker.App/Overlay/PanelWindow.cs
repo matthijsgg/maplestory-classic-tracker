@@ -8,68 +8,78 @@ using System.Windows.Media;
 
 namespace MapleTracker.App.Overlay;
 
-/// <summary>One overlay panel. Normally click-through, never focused, and hidden from screen capture.</summary>
+/// <summary>
+/// One overlay panel. Normally click-through, never focused, and hidden from screen capture. The whole panel,
+/// text included, is drawn at the overlay opacity (see <see cref="OverlayWindows"/> for why), so it uses solid
+/// colours only: a coloured dot and title per section, quiet labels, bright values.
+/// </summary>
 internal sealed class PanelWindow : Window
 {
-    private static readonly Brush LabelBrush = new SolidColorBrush(Color.FromRgb(0xA9, 0xB1, 0xC2));
-    private static readonly Brush ValueBrush = new SolidColorBrush(Color.FromRgb(0xF2, 0xF4, 0xF8));
-    private static readonly Brush TitleBrush = new SolidColorBrush(Color.FromRgb(0xF5, 0xB9, 0x42));
-    private static readonly Brush EditBorderBrush = new SolidColorBrush(Color.FromRgb(0xF5, 0xB9, 0x42));
-
     private readonly Border _border;
-    private readonly Grid _rows;
-    private readonly double _fontSize;
+    private readonly Grid _rows = new();
+    private readonly ContentControl _header = new();
+    private readonly TextBlock _dragHint;
+    private readonly Border _rule;
+    private readonly SolidColorBrush _accent;
+    private readonly string _title;
+    private IReadOnlyList<StatRow> _lastRows = [];
+    private double _fontSize;
+    private double _opacity;
     private IntPtr _hwnd;
     private bool _editMode;
 
     public PanelWindow(string id, string title, double fontSize, double opacity, bool hideFromCapture = true)
     {
         Id = id;
-        _fontSize = fontSize;
+        _title = title;
+        _accent = Palette.SectionAccent(id);
         Title = $"MapleTracker {title}";
         WindowStyle = WindowStyle.None;
-        AllowsTransparency = true;
-        Background = Brushes.Transparent;
+        Background = new SolidColorBrush(OverlayWindows.KeyColor); // see-through around the rounded corners
         Topmost = true;
         ShowInTaskbar = false;
         ShowActivated = false;
         ResizeMode = ResizeMode.NoResize;
         SizeToContent = SizeToContent.WidthAndHeight;
         FontFamily = new FontFamily("Segoe UI");
-        FontSize = fontSize;
+        TextOptions.SetTextFormattingMode(this, TextFormattingMode.Display); // crisper small text over the game
 
-        _rows = new Grid();
-        _rows.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        _rows.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        _dragHint = new TextBlock
+        {
+            Text = "drag to move",
+            Foreground = Palette.TextMuted,
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(12, 0, 0, 0),
+            Visibility = Visibility.Collapsed,
+        };
+        var head = new DockPanel();
+        DockPanel.SetDock(_dragHint, Dock.Right);
+        head.Children.Add(_dragHint);
+        head.Children.Add(_header);
+
+        _rule = new Border { Height = 1, Background = Palette.PanelLine };
 
         var stack = new StackPanel();
-        stack.Children.Add(new TextBlock
-        {
-            Text = title.ToUpperInvariant(),
-            Foreground = TitleBrush,
-            FontWeight = FontWeights.SemiBold,
-            FontSize = fontSize * 0.8,
-            Margin = new Thickness(0, 0, 0, 2),
-        });
+        stack.Children.Add(head);
+        stack.Children.Add(_rule);
         stack.Children.Add(_rows);
 
         _border = new Border
         {
-            Background = new SolidColorBrush(Color.FromArgb((byte)(Math.Clamp(opacity, 0.2, 1) * 255), 0x14, 0x16, 0x1E)),
-            CornerRadius = new CornerRadius(5),
-            Padding = new Thickness(8, 5, 10, 6),
+            Background = Palette.PanelBack,
+            BorderBrush = Palette.PanelLine,
             BorderThickness = new Thickness(1.5),
-            BorderBrush = Brushes.Transparent,
+            CornerRadius = new CornerRadius(8),
             Child = stack,
-            MinWidth = 150,
         };
         Content = _border;
+        SetAppearance(fontSize, opacity);
 
         SourceInitialized += (_, _) =>
         {
             _hwnd = new WindowInteropHelper(this).Handle;
             // Keep the overlay out of every screen capture, including our own reader's.
-            if (hideFromCapture) Win32.SetWindowDisplayAffinity(_hwnd, Win32.WDA_EXCLUDEFROMCAPTURE);
+            OverlayWindows.Prepare(this, _hwnd, _opacity, hideFromCapture);
             ApplyStyles();
         };
         MouseLeftButtonDown += (_, e) =>
@@ -84,29 +94,33 @@ internal sealed class PanelWindow : Window
 
     public event Action<PanelWindow>? Moved;
 
-    public void SetRows(IReadOnlyList<(string Label, string Value)> rows)
+    public void SetRows(IReadOnlyList<StatRow> rows)
     {
-        _rows.Children.Clear();
-        _rows.RowDefinitions.Clear();
-        for (var i = 0; i < rows.Count; i++)
-        {
-            _rows.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-            var (label, value) = rows[i];
-            var l = new TextBlock { Text = label, Foreground = LabelBrush, Margin = new Thickness(0, 0, 10, 0) };
-            var v = new TextBlock { Text = value, Foreground = ValueBrush, FontWeight = FontWeights.SemiBold };
-            Grid.SetRow(l, i);
-            Grid.SetRow(v, i);
-            Grid.SetColumn(v, 1);
-            if (label.Length == 0) Grid.SetColumnSpan(v, 2);
-            if (label.Length > 0) _rows.Children.Add(l);
-            _rows.Children.Add(v);
-        }
+        _lastRows = rows;
+        StatRowsView.Fill(_rows, rows, _fontSize, _accent);
+    }
+
+    /// <summary>Text size and opacity from the settings; applied right away.</summary>
+    public void SetAppearance(double fontSize, double opacity)
+    {
+        _fontSize = Math.Clamp(fontSize, 10, 18);
+        _opacity = Math.Clamp(opacity, 0.2, 1);
+        FontSize = _fontSize;
+        _header.Content = Theme.SectionHeader(_title, _accent, _fontSize);
+        _dragHint.FontSize = _fontSize * 0.78;
+        _rule.Margin = new Thickness(0, _fontSize * 0.4, 0, _fontSize * 0.45);
+        _border.Padding = new Thickness(_fontSize * 0.95, _fontSize * 0.65, _fontSize * 1.05, _fontSize * 0.75);
+        _border.MinWidth = _fontSize * 15;
+        _border.MaxWidth = _fontSize * 28;
+        if (_hwnd != IntPtr.Zero) OverlayWindows.SetOpacity(_hwnd, _opacity);
+        SetRows(_lastRows);
     }
 
     public void SetEditMode(bool on)
     {
         _editMode = on;
-        _border.BorderBrush = on ? EditBorderBrush : Brushes.Transparent;
+        _border.BorderBrush = on ? _accent : Palette.PanelLine;
+        _dragHint.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
         Cursor = on ? Cursors.SizeAll : null;
         ApplyStyles();
     }

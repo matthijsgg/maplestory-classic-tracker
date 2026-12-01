@@ -4,6 +4,7 @@ using MapleTracker.Core.Parsing;
 using MapleTracker.Core.Settings;
 using MapleTracker.Core.Tracking;
 using MapleTracker.Vision.Capture;
+using MapleTracker.Vision.Diagnostics;
 using MapleTracker.Vision.Glyphs;
 using MapleTracker.Vision.Imaging;
 using MapleTracker.Vision.Ocr;
@@ -42,7 +43,10 @@ public sealed record EngineDiagnostics(
     long? InventoryMesos,
     IReadOnlyList<string> PickupText,
     IReadOnlyList<string> FramesSaved,
-    IReadOnlyList<RegionStats>? Regions = null);
+    IReadOnlyList<RegionStats>? Regions = null,
+    IReadOnlyList<string>? PickupCounted = null,
+    IReadOnlyList<string>? QuickSlots = null,
+    IReadOnlyDictionary<string, long>? QuickSlotsUsed = null);
 
 /// <summary>
 /// The read loop: locate the game window → find UI elements (every few seconds, or when readings fail) →
@@ -68,7 +72,13 @@ public sealed class TrackerEngine
 
     // When to read each area. Status bar and inventory are read once more after a change, because their
     // trackers only accept a new value once it has been read twice.
-    private readonly ChangeGate _statusGate, _pickupGate, _minimapGate, _inventoryGate;
+    private readonly ChangeGate _statusGate, _pickupGate, _minimapGate, _inventoryGate, _quickSlotGate;
+
+    // Quick slot counts per slot ("r0c3"), confirmed when read the same twice; a slot whose icon changes starts
+    // over. Only logged for now: potion use is tracked once items can be named (meowdb).
+    private readonly ConsumableTracker _slotCounts = new();
+    private readonly Dictionary<string, int> _slotIcons = new();
+    private QuickSlotPanel? _quickSlots;
 
     private StatusBarLayout? _layout;
     private TextLine? _minimapTitle;
@@ -80,11 +90,12 @@ public sealed class TrackerEngine
     private readonly object _diagLock = new();
     private EngineDiagnostics? _diag;
     private readonly List<string> _diagPickupText = new();
+    private readonly List<string> _diagPickupCounted = new();
     private readonly List<string> _diagFramesSaved = new();
     private readonly ScreenshotPolicy _screenshots = new();
     private TrackerSession? _shotSession;
     private int? _prevHp, _prevMp;
-    private string? _prevMap;
+    private string? _prevMap, _mapCandidate;
     private int _prevLevelUps, _prevDeaths;
 
     public TrackerEngine(AppSettings settings, Func<TrackerSession> session, TimeProvider? time = null)
@@ -106,6 +117,8 @@ public sealed class TrackerEngine
             readAgainAfterChange: true);
         _inventoryGate = new ChangeGate("inventory mesos", _checkEvery, TimeSpan.FromSeconds(5), threshold: 3,
             readAgainAfterChange: true);
+        _quickSlotGate = new ChangeGate("quick slots", TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(10), threshold: 3,
+            readAgainAfterChange: true);
     }
 
     public event Action<EngineStatus>? StatusChanged;
@@ -121,15 +134,28 @@ public sealed class TrackerEngine
     /// </summary>
     public volatile string? DiagnosticsDirectory;
 
+    /// <summary>
+    /// While set, every read of the pickup log is saved (crop and result) for replaying later. The engine
+    /// clears it and raises <see cref="PickupRecordingStopped"/> when the recorder reaches its limit.
+    /// </summary>
+    public volatile PickupRecorder? PickupRecording;
+
+    public event Action<PickupRecorder>? PickupRecordingStopped;
+
     /// <summary>The latest diagnostics, plus the pickup text, screenshots and read counts since the previous call.</summary>
     public EngineDiagnostics? TakeDiagnostics()
     {
-        var regions = new[] { _statusGate, _pickupGate, _minimapGate, _inventoryGate }.Select(g => g.TakeStats()).ToArray();
+        var regions = new[] { _statusGate, _pickupGate, _minimapGate, _inventoryGate, _quickSlotGate }.Select(g => g.TakeStats()).ToArray();
         lock (_diagLock)
         {
             if (_diag is null) return null;
-            var d = _diag with { PickupText = _diagPickupText.ToArray(), FramesSaved = _diagFramesSaved.ToArray(), Regions = regions };
+            var d = _diag with
+            {
+                PickupText = _diagPickupText.ToArray(), PickupCounted = _diagPickupCounted.ToArray(),
+                FramesSaved = _diagFramesSaved.ToArray(), Regions = regions,
+            };
             _diagPickupText.Clear();
+            _diagPickupCounted.Clear();
             _diagFramesSaved.Clear();
             return d;
         }
@@ -195,15 +221,26 @@ public sealed class TrackerEngine
         }
 
         // Pickup log.
-        IReadOnlyList<string> pickupText = [];
-        var pickupsRecognized = 0;
+        IReadOnlyList<string> pickupSeen = [];
+        IReadOnlyList<PickupEvent> pickupsCounted = [];
+        int pickupsUnread = 0;
         var pickupArea = _pickups.SearchArea(w, h, _layout, now);
         if (Copy(client, full, pickupArea) is { } pickupCopy && _pickupGate.ShouldRead(pickupCopy, now))
         {
             var sw = Stopwatch.StartNew();
-            pickupText = await _pickups.ReadAreaAsync(pickupCopy, pickupArea, w, h, now);
-            pickupsRecognized = session.FeedPickupLog(pickupText).Count;
-            _pickupGate.ReadDone(sw.Elapsed, foundSomething: pickupsRecognized > 0);
+            var pickupLines = await _pickups.ReadAreaAsync(pickupCopy, pickupArea, w, h, now);
+            pickupSeen = _pickups.LastSeen;
+            pickupsUnread = _pickups.LastUnread;
+            pickupsCounted = session.FeedPickupLog(pickupLines);
+            // Lines on screen (counted now or before) mean the log is there: keep reading it closely.
+            _pickupGate.ReadDone(sw.Elapsed, foundSomething: pickupLines.Count > 0);
+
+            if (PickupRecording is { } recorder &&
+                !await recorder.AddAsync(now, pickupArea, w, h, pickupCopy, pickupLines, pickupsCounted))
+            {
+                if (ReferenceEquals(PickupRecording, recorder)) PickupRecording = null;
+                PickupRecordingStopped?.Invoke(recorder);
+            }
         }
 
         // Minimap name.
@@ -214,10 +251,12 @@ public sealed class TrackerEngine
             if (Copy(client, full, area) is { } copy && _minimapGate.ShouldRead(copy, now))
             {
                 var sw = Stopwatch.StartNew();
-                if (await _minimap.ReadAreaAsync(copy) is { } map)
+                if (await _minimap.ReadAreaAsync(copy, area, _minimapTitle) is { } map)
                 {
                     mapRead = map.Region == map.Map ? map.Map : $"{map.Region}: {map.Map}";
-                    session.FeedMapName(mapRead);
+                    // A new name counts once it is read twice in a row (OCR now and then drops an "I").
+                    if (mapRead == _mapCandidate) session.FeedMapName(mapRead);
+                    _mapCandidate = mapRead;
                 }
                 _minimapGate.ReadDone(sw.Elapsed);
             }
@@ -237,12 +276,44 @@ public sealed class TrackerEngine
             }
         }
 
+        // Quick slot counts.
+        IReadOnlyList<QuickSlotReading> slotReads = [];
+        if (_quickSlots is { } panel && Copy(client, full, panel.Bounds) is { } slotCopy &&
+            _quickSlotGate.ShouldRead(slotCopy, now))
+        {
+            var sw = Stopwatch.StartNew();
+            slotReads = QuickSlotReader.Read(slotCopy, panel);
+            FeedQuickSlots(slotReads);
+            _quickSlotGate.ReadDone(sw.Elapsed);
+        }
+
         if (DiagnosticsDirectory is { } diagDir)
-            await RecordDiagnosticsAsync(diagDir, client, full, now, session, reading, pickupText, pickupsRecognized,
-                mapRead, inventoryMesos);
+            await RecordDiagnosticsAsync(diagDir, client, full, now, session, reading, pickupSeen, pickupsCounted,
+                pickupsUnread, mapRead, inventoryMesos, slotReads);
 
         var readable = _lastReading?.HasExp == true;
         return new EngineStatus(EngineState.Reading, window, readable ? "Reading" : "Status bar unreadable");
+    }
+
+    private void FeedQuickSlots(IReadOnlyList<QuickSlotReading> reads)
+    {
+        foreach (var r in reads)
+        {
+            var key = r.Slot.Key;
+            var icon = IconHash(r);
+            if (_slotIcons.TryGetValue(key, out var before) && before != icon) _slotCounts.Forget(key);
+            _slotIcons[key] = icon;
+            if (r.Count is { } count) _slotCounts.Feed(key, count);
+        }
+    }
+
+    private static int IconHash(QuickSlotReading r)
+    {
+        var hash = new HashCode();
+        var px = r.Icon.Bgra;
+        for (var i = 0; i < r.IconMask.Length && i * 4 + 2 < px.Length; i++)
+            if (r.IconMask[i]) hash.Add(px[i * 4] | px[i * 4 + 1] << 8 | px[i * 4 + 2] << 16);
+        return hash.ToHashCode();
     }
 
     /// <summary>A copy of one area of the game window: cut from the full copy if there is one, else copied on its own.</summary>
@@ -255,8 +326,9 @@ public sealed class TrackerEngine
     }
 
     private async Task RecordDiagnosticsAsync(string directory, PixelRect client, Frame? full, DateTimeOffset now,
-        TrackerSession session, StatusBarReading? reading, IReadOnlyList<string> pickupText, int pickupsRecognized,
-        string? mapRead, long? inventoryMesos)
+        TrackerSession session, StatusBarReading? reading, IReadOnlyList<string> pickupSeen,
+        IReadOnlyList<PickupEvent> pickupsCounted, int pickupsUnread, string? mapRead, long? inventoryMesos,
+        IReadOnlyList<QuickSlotReading> slotReads)
     {
         if (!ReferenceEquals(session, _shotSession))
         {
@@ -267,14 +339,15 @@ public sealed class TrackerEngine
         }
         var signals = new ScreenshotSignals(
             StatusReadable: _lastReading?.HasExp == true,
-            PickupTextSeen: pickupText.Count > 0,
-            PickupRecognized: pickupsRecognized > 0,
+            PickupLineUnread: pickupsUnread > 0,
+            PickupRecognized: pickupsCounted.Count > 0,
             InventoryOpen: _mesoLabel is not null,
             HpOrMpJumped: reading is not null &&
                           (Jumped(_prevHp, reading.Hp, reading.HpMax) || Jumped(_prevMp, reading.Mp, reading.MpMax)),
             MapChanged: mapRead is not null && mapRead != _prevMap,
             LevelUp: session.Exp.LevelUps > _prevLevelUps,
-            Death: session.Exp.Deaths > _prevDeaths);
+            Death: session.Exp.Deaths > _prevDeaths,
+            QuickSlotUnknownDigit: slotReads.Any(r => r.HasUnknownDigit));
         if (reading?.Hp is not null) _prevHp = reading.Hp;
         if (reading?.Mp is not null) _prevMp = reading.Mp;
         if (mapRead is not null) _prevMap = mapRead;
@@ -303,13 +376,25 @@ public sealed class TrackerEngine
 
         lock (_diagLock)
         {
-            foreach (var line in pickupText)
+            // Every line read, recognised or not: lines with '?' show which characters still need templates.
+            foreach (var line in pickupSeen)
                 if (!_diagPickupText.Contains(line) && _diagPickupText.Count < 200) _diagPickupText.Add(line);
+            // What was counted, to compare with what was read.
+            foreach (var e in pickupsCounted)
+                if (_diagPickupCounted.Count < 200) _diagPickupCounted.Add(PickupScore.Describe(e));
             if (saved is not null) _diagFramesSaved.Add(saved);
+            // Per slot: the confirmed count, and the reading when it differs ("r0c3 150 (read 15?)").
+            var slotsNow = (_quickSlots?.Slots ?? []).Select(slot =>
+            {
+                var confirmed = _slotCounts.Counts.TryGetValue(slot.Key, out var c) ? c.ToString() : "-";
+                var read = slotReads.FirstOrDefault(r => r.Slot == slot)?.CountText;
+                return read is not null && read != confirmed ? $"{slot.Key} {confirmed} (read '{read}')" : $"{slot.Key} {confirmed}";
+            }).ToList();
             var r = _lastReading;
             _diag = new EngineDiagnostics(now, _frameSize.W, _frameSize.H, _layout, r?.RawExp, r?.RawHp, r?.RawMp,
                 _minimapTitle is not null, mapRead ?? _diag?.MinimapRead, _mesoLabel is not null,
-                inventoryMesos ?? _diag?.InventoryMesos, [], []);
+                inventoryMesos ?? _diag?.InventoryMesos, [], [],
+                QuickSlots: slotsNow, QuickSlotsUsed: new Dictionary<string, long>(_slotCounts.Used));
         }
     }
 
@@ -322,13 +407,20 @@ public sealed class TrackerEngine
         _lastFind = now;
         var lines = await _ocr.ReadAsync(frame);
         var layout = await StatusBarReader.FindAsync(_ocr, frame, lines) ?? _layout;
+        // Keep a layout that still reads over a new one that doesn't (e.g. "EXP" in other text was picked).
+        if (layout != _layout && _layout is not null && layout is not null &&
+            !_status.Read(frame, layout).HasExp && _status.Read(frame, _layout).HasExp)
+            layout = _layout;
         var title = await MinimapReader.FindTitleAsync(_ocr, frame, lines);
-        var label = InventoryMesoReader.FindLabel(lines);
+        var label = await InventoryMesoReader.FindLabelAsync(_ocr, frame, lines);
+        var quickSlots = QuickSlotReader.Find(frame);
 
         // Something moved: compare its area afresh instead of against the old position.
         if (layout != _layout) _statusGate.Reset();
         if (title?.Box != _minimapTitle?.Box) _minimapGate.Reset();
         if (label?.Box != _mesoLabel?.Box) _inventoryGate.Reset();
+        if (quickSlots?.Bounds != _quickSlots?.Bounds) _quickSlotGate.Reset();
+        _quickSlots = quickSlots;
         _layout = layout;
         _minimapTitle = title;
         _mesoLabel = label;
