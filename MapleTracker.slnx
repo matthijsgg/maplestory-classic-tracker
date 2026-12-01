@@ -1,5 +1,6 @@
 <Solution>
   <Folder Name="/src/">
+    <Project Path="src/MapleTracker.App/MapleTracker.App.csproj" />
     <Project Path="src/MapleTracker.Core/MapleTracker.Core.csproj" />
     <Project Path="src/MapleTracker.Vision/MapleTracker.Vision.csproj" />
   </Folder>

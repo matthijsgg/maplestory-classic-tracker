@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
+    <!-- WPF and WinForms both define Application, MessageBox, etc.: usings are explicit in this project. -->
+    <ImplicitUsings>disable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AssemblyName>MapleTracker</AssemblyName>
+    <RootNamespace>MapleTracker.App</RootNamespace>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <StartupObject>MapleTracker.App.Program</StartupObject>
+    <!-- WFO0003 is a WinForms-only suggestion; this is a WPF app that declares per-monitor DPI in its manifest. -->
+    <NoWarn>$(NoWarn);WFO0003</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\MapleTracker.Core\MapleTracker.Core.csproj" />
+    <ProjectReference Include="..\MapleTracker.Vision\MapleTracker.Vision.csproj" />
+  </ItemGroup>
+
+</Project>
