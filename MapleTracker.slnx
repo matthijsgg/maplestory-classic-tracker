@@ -8,4 +8,7 @@
     <Project Path="tests/MapleTracker.Core.Tests/MapleTracker.Core.Tests.csproj" />
     <Project Path="tests/MapleTracker.Vision.Tests/MapleTracker.Vision.Tests.csproj" />
   </Folder>
+  <Folder Name="/tools/">
+    <Project Path="tools/FakeGame/FakeGame.csproj" />
+  </Folder>
 </Solution>
