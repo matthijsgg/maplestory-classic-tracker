@@ -1,0 +1,337 @@
+using System.Diagnostics;
+using MapleTracker.Core.Diagnostics;
+using MapleTracker.Core.Parsing;
+using MapleTracker.Core.Settings;
+using MapleTracker.Core.Tracking;
+using MapleTracker.Vision.Capture;
+using MapleTracker.Vision.Glyphs;
+using MapleTracker.Vision.Imaging;
+using MapleTracker.Vision.Ocr;
+using MapleTracker.Vision.Readers;
+
+namespace MapleTracker.Vision;
+
+public enum EngineState
+{
+    /// <summary>No game window found.</summary>
+    NoGame,
+
+    /// <summary>The game is minimized or another window is in front: nothing is read.</summary>
+    Paused,
+
+    /// <summary>The game is in front but the status bar hasn't been found yet.</summary>
+    Searching,
+
+    Reading,
+}
+
+public sealed record EngineStatus(EngineState State, GameWindowState? Window, string Detail);
+
+/// <summary>What the readers saw, for the local diagnostics log. Only produced while diagnostics are on.</summary>
+public sealed record EngineDiagnostics(
+    DateTimeOffset At,
+    int FrameWidth,
+    int FrameHeight,
+    StatusBarLayout? StatusBar,
+    string? RawExp,
+    string? RawHp,
+    string? RawMp,
+    bool MinimapFound,
+    string? MinimapRead,
+    bool MesoLabelFound,
+    long? InventoryMesos,
+    IReadOnlyList<string> PickupText,
+    IReadOnlyList<string> FramesSaved,
+    IReadOnlyList<RegionStats>? Regions = null);
+
+/// <summary>
+/// The read loop: locate the game window → find UI elements (every few seconds, or when readings fail) →
+/// every check, copy only the small areas that are read, and read each one only when its text changed (or
+/// when it hasn't been read for a while) → feed the session. Reads only while the game is in front.
+/// </summary>
+public sealed class TrackerEngine
+{
+    private static readonly TimeSpan FindEvery = TimeSpan.FromSeconds(10);
+    private static readonly TimeSpan FindAfterFailing = TimeSpan.FromSeconds(3);
+    private const int MaxFramesKept = 80;
+
+    private readonly AppSettings _settings;
+    private readonly Func<TrackerSession> _session;
+    private readonly TimeProvider _time;
+    private readonly GameWindowLocator _locator;
+    private readonly TextFinder _ocr = new();
+    private readonly StatusBarReader _status = new(GlyphClassifier.LoadDefault());
+    private readonly PickupLogReader _pickups;
+    private readonly MinimapReader _minimap;
+    private readonly InventoryMesoReader _inventory;
+    private readonly TimeSpan _checkEvery;
+
+    // When to read each area. Status bar and inventory are read once more after a change, because their
+    // trackers only accept a new value once it has been read twice.
+    private readonly ChangeGate _statusGate, _pickupGate, _minimapGate, _inventoryGate;
+
+    private StatusBarLayout? _layout;
+    private TextLine? _minimapTitle;
+    private TextWord? _mesoLabel;
+    private DateTimeOffset _lastFind = DateTimeOffset.MinValue, _lastStatusOk;
+    private (int W, int H) _frameSize;
+    private StatusBarReading? _lastReading;
+
+    private readonly object _diagLock = new();
+    private EngineDiagnostics? _diag;
+    private readonly List<string> _diagPickupText = new();
+    private readonly List<string> _diagFramesSaved = new();
+    private readonly ScreenshotPolicy _screenshots = new();
+    private TrackerSession? _shotSession;
+    private int? _prevHp, _prevMp;
+    private string? _prevMap;
+    private int _prevLevelUps, _prevDeaths;
+
+    public TrackerEngine(AppSettings settings, Func<TrackerSession> session, TimeProvider? time = null)
+    {
+        _settings = settings;
+        _session = session;
+        _time = time ?? TimeProvider.System;
+        _locator = new GameWindowLocator(settings.GameWindow);
+        _pickups = new PickupLogReader(_ocr, new PickupLogParser(settings.PickupPatterns));
+        _minimap = new MinimapReader(_ocr);
+        _inventory = new InventoryMesoReader(_ocr);
+
+        _checkEvery = TimeSpan.FromMilliseconds(Math.Clamp(settings.ChangeCheckIntervalMs, 100, 1000));
+        var readAtLeast = TimeSpan.FromMilliseconds(Math.Clamp(settings.ReadIntervalMs, 500, 5000));
+        _statusGate = new ChangeGate("status bar", _checkEvery, readAtLeast, threshold: 3, readAgainAfterChange: true);
+        _pickupGate = new ChangeGate("pickup log", _checkEvery, readAtLeast, threshold: 30, gainsOnly: true,
+            backoffInterval: TimeSpan.FromMilliseconds(750)); // busy scenery: don't OCR every check for nothing
+        _minimapGate = new ChangeGate("minimap", TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(10), threshold: 10,
+            readAgainAfterChange: true);
+        _inventoryGate = new ChangeGate("inventory mesos", _checkEvery, TimeSpan.FromSeconds(5), threshold: 3,
+            readAgainAfterChange: true);
+    }
+
+    public event Action<EngineStatus>? StatusChanged;
+
+    /// <summary>Set while the user is arranging panels: reading pauses.</summary>
+    public volatile bool Suspended;
+
+    public string OcrLanguage => _ocr.Language;
+
+    /// <summary>
+    /// While set, the engine records what it reads and saves screenshots of the game window into this folder
+    /// at useful moments (see <see cref="ScreenshotPolicy"/>). Local files only. Null = off.
+    /// </summary>
+    public volatile string? DiagnosticsDirectory;
+
+    /// <summary>The latest diagnostics, plus the pickup text, screenshots and read counts since the previous call.</summary>
+    public EngineDiagnostics? TakeDiagnostics()
+    {
+        var regions = new[] { _statusGate, _pickupGate, _minimapGate, _inventoryGate }.Select(g => g.TakeStats()).ToArray();
+        lock (_diagLock)
+        {
+            if (_diag is null) return null;
+            var d = _diag with { PickupText = _diagPickupText.ToArray(), FramesSaved = _diagFramesSaved.ToArray(), Regions = regions };
+            _diagPickupText.Clear();
+            _diagFramesSaved.Clear();
+            return d;
+        }
+    }
+
+    public async Task RunAsync(CancellationToken ct)
+    {
+        using var timer = new PeriodicTimer(_checkEvery);
+        do
+        {
+            try
+            {
+                StatusChanged?.Invoke(await TickAsync());
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                StatusChanged?.Invoke(new EngineStatus(EngineState.Searching, null, "Read error: " + ex.Message));
+            }
+        } while (await timer.WaitForNextTickAsync(ct));
+    }
+
+    private async Task<EngineStatus> TickAsync()
+    {
+        var window = _locator.Locate();
+        if (window is null) return new EngineStatus(EngineState.NoGame, null, "Game window not found");
+        if (Suspended || window.IsMinimized || !window.IsForeground)
+            return new EngineStatus(EngineState.Paused, window, "Game not in front");
+
+        var client = window.ClientOnScreen;
+        if (client.IsEmpty) return new EngineStatus(EngineState.Searching, window, "Capture failed");
+        var now = _time.GetUtcNow();
+        var session = _session();
+        if ((client.Width, client.Height) != _frameSize)
+        {
+            _frameSize = (client.Width, client.Height);
+            _layout = null; // resized: find everything again
+        }
+        var (w, h) = _frameSize;
+
+        // Finding needs the whole window; reading only needs the small areas found here.
+        Frame? full = null;
+        if (_layout is null || now - _lastFind > FindEvery ||
+            (now - _lastStatusOk > FindAfterFailing && now - _lastFind > FindAfterFailing))
+        {
+            full = ScreenCapture.Capture(client);
+            if (full is null) return new EngineStatus(EngineState.Searching, window, "Capture failed");
+            await FindAsync(full, now);
+        }
+        if (_layout is null)
+            return new EngineStatus(EngineState.Searching, window, "Looking for the status bar");
+
+        // Status bar.
+        StatusBarReading? reading = null;
+        var statusArea = _layout.Bounds;
+        if (Copy(client, full, statusArea) is { } statusCopy && _statusGate.ShouldRead(statusCopy, now))
+        {
+            var sw = Stopwatch.StartNew();
+            reading = _status.Read(statusCopy, _layout.RelativeTo(statusArea));
+            _statusGate.ReadDone(sw.Elapsed);
+            if (reading.HasExp) _lastStatusOk = now;
+            _lastReading = reading;
+            session.FeedStatus(reading.Exp, reading.ExpPercent, reading.Hp, reading.HpMax, reading.Mp, reading.MpMax);
+        }
+
+        // Pickup log.
+        IReadOnlyList<string> pickupText = [];
+        var pickupsRecognized = 0;
+        var pickupArea = _pickups.SearchArea(w, h, _layout, now);
+        if (Copy(client, full, pickupArea) is { } pickupCopy && _pickupGate.ShouldRead(pickupCopy, now))
+        {
+            var sw = Stopwatch.StartNew();
+            pickupText = await _pickups.ReadAreaAsync(pickupCopy, pickupArea, w, h, now);
+            pickupsRecognized = session.FeedPickupLog(pickupText).Count;
+            _pickupGate.ReadDone(sw.Elapsed, foundSomething: pickupsRecognized > 0);
+        }
+
+        // Minimap name.
+        string? mapRead = null;
+        if (_minimapTitle is not null)
+        {
+            var area = MinimapReader.NameArea(_minimapTitle, w, h);
+            if (Copy(client, full, area) is { } copy && _minimapGate.ShouldRead(copy, now))
+            {
+                var sw = Stopwatch.StartNew();
+                if (await _minimap.ReadAreaAsync(copy) is { } map)
+                {
+                    mapRead = map.Region == map.Map ? map.Map : $"{map.Region}: {map.Map}";
+                    session.FeedMapName(mapRead);
+                }
+                _minimapGate.ReadDone(sw.Elapsed);
+            }
+        }
+
+        // Inventory mesos (only while the inventory is open).
+        long? inventoryMesos = null;
+        if (_mesoLabel is not null)
+        {
+            var area = InventoryMesoReader.NumberArea(_mesoLabel, w, h);
+            if (Copy(client, full, area) is { } copy && _inventoryGate.ShouldRead(copy, now))
+            {
+                var sw = Stopwatch.StartNew();
+                inventoryMesos = await _inventory.ReadAreaAsync(copy);
+                if (inventoryMesos is { } mesos) session.FeedInventoryMesos(mesos);
+                _inventoryGate.ReadDone(sw.Elapsed);
+            }
+        }
+
+        if (DiagnosticsDirectory is { } diagDir)
+            await RecordDiagnosticsAsync(diagDir, client, full, now, session, reading, pickupText, pickupsRecognized,
+                mapRead, inventoryMesos);
+
+        var readable = _lastReading?.HasExp == true;
+        return new EngineStatus(EngineState.Reading, window, readable ? "Reading" : "Status bar unreadable");
+    }
+
+    /// <summary>A copy of one area of the game window: cut from the full copy if there is one, else copied on its own.</summary>
+    private static Frame? Copy(PixelRect client, Frame? full, PixelRect area)
+    {
+        if (area.IsEmpty) return null;
+        return full is not null
+            ? full.Crop(area)
+            : ScreenCapture.Capture(new PixelRect(client.X + area.X, client.Y + area.Y, area.Width, area.Height));
+    }
+
+    private async Task RecordDiagnosticsAsync(string directory, PixelRect client, Frame? full, DateTimeOffset now,
+        TrackerSession session, StatusBarReading? reading, IReadOnlyList<string> pickupText, int pickupsRecognized,
+        string? mapRead, long? inventoryMesos)
+    {
+        if (!ReferenceEquals(session, _shotSession))
+        {
+            // New session: its counters start again from zero.
+            _shotSession = session;
+            _prevLevelUps = session.Exp.LevelUps;
+            _prevDeaths = session.Exp.Deaths;
+        }
+        var signals = new ScreenshotSignals(
+            StatusReadable: _lastReading?.HasExp == true,
+            PickupTextSeen: pickupText.Count > 0,
+            PickupRecognized: pickupsRecognized > 0,
+            InventoryOpen: _mesoLabel is not null,
+            HpOrMpJumped: reading is not null &&
+                          (Jumped(_prevHp, reading.Hp, reading.HpMax) || Jumped(_prevMp, reading.Mp, reading.MpMax)),
+            MapChanged: mapRead is not null && mapRead != _prevMap,
+            LevelUp: session.Exp.LevelUps > _prevLevelUps,
+            Death: session.Exp.Deaths > _prevDeaths);
+        if (reading?.Hp is not null) _prevHp = reading.Hp;
+        if (reading?.Mp is not null) _prevMp = reading.Mp;
+        if (mapRead is not null) _prevMap = mapRead;
+        _prevLevelUps = session.Exp.LevelUps;
+        _prevDeaths = session.Exp.Deaths;
+
+        string? saved = null;
+        if (_screenshots.Decide(now, signals) is { } reason && (full ?? ScreenCapture.Capture(client)) is { } shot)
+        {
+            try
+            {
+                Directory.CreateDirectory(directory);
+                var path = Path.Combine(directory, $"frame-{now.ToLocalTime():yyyyMMdd-HHmmss}-{reason}.png");
+                await shot.SavePngAsync(path);
+                saved = Path.GetFileName(path);
+                foreach (var old in Directory.GetFiles(directory, "frame-*.png").OrderByDescending(f => f).Skip(MaxFramesKept))
+                    File.Delete(old);
+            }
+            catch (IOException)
+            {
+            }
+            catch (UnauthorizedAccessException)
+            {
+            }
+        }
+
+        lock (_diagLock)
+        {
+            foreach (var line in pickupText)
+                if (!_diagPickupText.Contains(line) && _diagPickupText.Count < 200) _diagPickupText.Add(line);
+            if (saved is not null) _diagFramesSaved.Add(saved);
+            var r = _lastReading;
+            _diag = new EngineDiagnostics(now, _frameSize.W, _frameSize.H, _layout, r?.RawExp, r?.RawHp, r?.RawMp,
+                _minimapTitle is not null, mapRead ?? _diag?.MinimapRead, _mesoLabel is not null,
+                inventoryMesos ?? _diag?.InventoryMesos, [], []);
+        }
+    }
+
+    /// <summary>A rise larger than natural regeneration: a potion (or a heal).</summary>
+    private static bool Jumped(int? before, int? now, int? max) =>
+        before is { } b && now is { } n && max is { } m && m > 0 && n - b >= Math.Max(30, m * 0.04);
+
+    private async Task FindAsync(Frame frame, DateTimeOffset now)
+    {
+        _lastFind = now;
+        var lines = await _ocr.ReadAsync(frame);
+        var layout = await StatusBarReader.FindAsync(_ocr, frame, lines) ?? _layout;
+        var title = await MinimapReader.FindTitleAsync(_ocr, frame, lines);
+        var label = InventoryMesoReader.FindLabel(lines);
+
+        // Something moved: compare its area afresh instead of against the old position.
+        if (layout != _layout) _statusGate.Reset();
+        if (title?.Box != _minimapTitle?.Box) _minimapGate.Reset();
+        if (label?.Box != _mesoLabel?.Box) _inventoryGate.Reset();
+        _layout = layout;
+        _minimapTitle = title;
+        _mesoLabel = label;
+        _lastStatusOk = now; // give the (new) layout a few seconds before searching again
+    }
+}
