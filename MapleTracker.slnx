@@ -1,0 +1,8 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/MapleTracker.Core/MapleTracker.Core.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/MapleTracker.Core.Tests/MapleTracker.Core.Tests.csproj" />
+  </Folder>
+</Solution>
