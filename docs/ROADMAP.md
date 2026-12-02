@@ -134,6 +134,28 @@ A global setting plus its own hotkey (see 3) to switch every panel between **ful
 - Show "–" while idle or before the rate is known (the first minute), not a huge number.
 - Add "≈ 1,240 kills to level" when the EXP per kill on this map is known.
 
+**Sparklines.** A sparkline is a tiny line chart with no axes, about as tall as the text, drawn next to a number
+to show which way it is heading:
+
+```
+EXP/h    1.24M  ▁▂▂▃▅▆▇▇
+Mesos/h    86k  ▇▆▆▅▃▃▂▂
+```
+
+- **What:** the 5-minute EXP/h and the 5-minute mesos/h (picked up), plus profit/h in the dashboard header.
+- **Data:** a `RateHistory` in Core keeps one sample per minute for the last 60 minutes (a ring buffer of 60
+  values per rate). It samples the rates that are already worked out every second, so no new reading is needed.
+  - Idle minutes (2) are stored as gaps, not zeros, so the line breaks instead of diving to the bottom.
+  - A session reset clears it. A change of map adds a small tick mark on the line, so you can see when you
+    moved.
+- **Where:** EXP and Mesos panels (full mode) and the dashboard header. Hidden in compact mode, where there is
+  no room. *Show trend lines* in Settings → *Display* turns them off (on by default).
+- **Drawing:** a WPF `Polyline` scaled to the values shown: from the lowest to the highest value in the
+  window, with at least ±10 % around the average, so small wobbles don't look like big swings. Same colour as
+  the panel's values; no legend, axes or labels. Hovering one in the stats window shows the value and time of
+  that minute (panels are click-through, so hover works only in the stats window).
+- **Tests:** sampling once a minute, the 60-sample limit, idle gaps, reset, the scaling with a flat line.
+
 ## 6. Map tier list (Maps tab)
 
 Two lists side by side or switched: **EXP/h** and **mesos/h**, one row per map, built from `byMap` in the
