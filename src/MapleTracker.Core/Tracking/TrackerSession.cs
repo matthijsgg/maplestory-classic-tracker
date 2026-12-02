@@ -28,7 +28,9 @@ public sealed record SessionSnapshot(
     IReadOnlyDictionary<string, long> PotionsUsed,
     string? MapName,
     int? Hp, int? HpMax, int? Mp, int? MpMax,
-    KillStats? Kills = null);
+    KillStats? Kills = null,
+    IReadOnlyList<MapLine>? ByMap = null,
+    int? Level = null);
 
 /// <summary>Everything tracked in one play session. Fed by the screen readers, read by the overlay.</summary>
 public sealed class TrackerSession
@@ -38,8 +40,11 @@ public sealed class TrackerSession
     private readonly PickupLogTracker _pickupLog;
     private readonly object _lock = new();
 
-    public TrackerSession(PriceBook prices, PickupPatterns? patterns = null, TimeProvider? time = null)
+    /// <param name="level">The character's level, shared by all sessions; null to not track levels.</param>
+    public TrackerSession(PriceBook prices, PickupPatterns? patterns = null, TimeProvider? time = null,
+        CharacterLevel? level = null)
     {
+        Level = level;
         _time = time ?? TimeProvider.System;
         _prices = prices;
         _pickupLog = new PickupLogTracker(new PickupLogParser(patterns), _time);
@@ -48,6 +53,7 @@ public sealed class TrackerSession
         Mesos = new MesoTracker(_time);
         Drops = new DropTracker(_time);
         Kills = new KillTracker(_time);
+        Maps = new MapStats(_time);
     }
 
     public DateTimeOffset StartedAt { get; }
@@ -56,6 +62,8 @@ public sealed class TrackerSession
     public DropTracker Drops { get; }
     public ConsumableTracker Potions { get; } = new();
     public KillTracker Kills { get; }
+    public MapStats Maps { get; }
+    public CharacterLevel? Level { get; }
 
     /// <summary>The mobs on a map with their EXP, to name kills. Null until mob data (meowdb) is available.</summary>
     public Func<string, IReadOnlyList<MobInfo>?>? MobsForMap { get; set; }
@@ -69,9 +77,22 @@ public sealed class TrackerSession
         {
             if (exp is { } e && percent is { } p)
             {
-                var before = Exp.GainedSession;
+                var (gained, played, levelUps) = (Exp.GainedSession, Exp.PlayTime, Exp.LevelUps);
                 Exp.Feed(e, p);
-                Kills.BarGain(Exp.GainedSession - before, MapName);
+                var gain = Exp.GainedSession - gained;
+                Kills.BarGain(gain, MapName);
+
+                // A level-up's gain still belongs to the level it finished.
+                var map = CurrentMap;
+                map.PlayTime += Exp.PlayTime - played;
+                map.Exp += gain;
+                for (var i = levelUps; i < Exp.LevelUps; i++) Level?.LevelUp();
+                if (Exp.SettledRequirement is { } req)
+                {
+                    // An unsplit line keeps the requirement of the level it started at.
+                    if (CurrentMap is var current && current.Level == Level?.Level) current.ExpRequirement = req;
+                    Level?.Learned(req);
+                }
             }
             if (hp is not null) _vitals = (hp, hpMax, _vitals.Mp, _vitals.MpMax);
             if (mp is not null) _vitals = (_vitals.Hp, _vitals.HpMax, mp, mpMax);
@@ -97,13 +118,16 @@ public sealed class TrackerSession
                 {
                     case PickupKind.Mesos:
                         Mesos.AddPickup(ev.Amount);
+                        if (ev.Amount > 0) CurrentMap.Mesos += ev.Amount;
                         break;
                     case PickupKind.Item:
                         Drops.Add(ev.ItemName!, ev.Amount, ev.Tab);
+                        CurrentMap.Drops.Add(ev.ItemName!, ev.Amount, ev.Tab);
                         break;
                     case PickupKind.Exp:
                         // One message per kill. The EXP total itself comes from the status bar, which is exact.
                         Kills.Kill(ev.Amount, MapName);
+                        if (ev.Amount > 0) CurrentMap.Kills++;
                         break;
                 }
             }
@@ -118,8 +142,21 @@ public sealed class TrackerSession
 
     public void FeedPotionCount(string item, int count)
     {
-        lock (_lock) Potions.Feed(item, count);
+        lock (_lock)
+        {
+            var before = Potions.Used.GetValueOrDefault(item);
+            Potions.Feed(item, count);
+            var used = Potions.Used.GetValueOrDefault(item) - before;
+            if (used > 0)
+            {
+                var potions = CurrentMap.Potions;
+                potions[item] = potions.GetValueOrDefault(item) + used;
+            }
+        }
     }
+
+    /// <summary>Where gains go now: the current map at the current level.</summary>
+    private MapStats.Entry CurrentMap => Maps.For(MapName, Level?.Level, Level?.Settings.SplitMapsByLevel ?? true);
 
     /// <summary>The map name as read. Another reading of the same map ("Groundl" for "Ground I") keeps the better spelling.</summary>
     public void FeedMapName(string? name)
@@ -154,7 +191,8 @@ public sealed class TrackerSession
                 new ProfitStats(mesos.PickedUp, npcValue, fmValue, potionCost, profit, profit / hours, unpriced),
                 new Dictionary<string, long>(Potions.Used), MapName,
                 _vitals.Hp, _vitals.HpMax, _vitals.Mp, _vitals.MpMax,
-                Kills.Stats(Exp.PlayTime, MobsForMap));
+                Kills.Stats(Exp.PlayTime, MobsForMap),
+                Maps.Lines(_prices), Level?.Level);
         }
     }
 }

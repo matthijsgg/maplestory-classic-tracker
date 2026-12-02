@@ -53,6 +53,12 @@ This makes `publish\MapleTracker\MapleTracker.exe` (one file, about 80 MB, needs
   picks which sections (EXP, Mesos, Drops, Profit, Timers, Kills, Map) appear, in both the panels and the window.
 - **Reset session** (**Ctrl+Shift+F9**, the main window's header, the tray menu, or the stats window) saves
   the session to `sessions.jsonl` and starts a new one. With the hotkey, a tray notification confirms it.
+  The running session is also saved every 5 minutes, so a crash or shutdown loses little: it is added (marked
+  `recovered`) the next time MapleTracker starts. Each session line has what was gained on each map.
+- **Your level** (main window → *Display*): type it once; MapleTracker adds one at every level-up it sees and
+  saves sessions with it. *Keep each map's stats per level* (on by default) gives a map a separate line for each
+  level played there; off, one line per map per session. If the EXP needed for your level doesn't match what it
+  saw before (you levelled while it wasn't running), it asks you to check it.
 - **Timers** count EXP, kills, mesos, items and profit only while they run, e.g. one per training spot or buff.
   There are none at first: add up to five, rename or remove them in main window → *Timers*. Start, pause and
   reset them from the stats window or the tray menu. Resetting the session doesn't reset them.
@@ -74,7 +80,7 @@ This makes `publish\MapleTracker\MapleTracker.exe` (one file, about 80 MB, needs
 - Main window → *Game window*: if the game isn't found, pick its window from the list. The Steam and Nexon
   Launcher builds may use different program names.
 - Main window → *Prices*: NPC sell prices for drop value, and NPC buy prices for potion cost.
-- Your data (settings, prices, `sessions.jsonl` with one line per session) lives in
+- Your data (settings, prices, `sessions.jsonl` with one line per session, `current-session.json` for the autosave) lives in
   `%APPDATA%\maplestory-classic-tracker`.
 
 ## Status

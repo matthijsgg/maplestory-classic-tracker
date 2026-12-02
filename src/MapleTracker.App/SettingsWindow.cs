@@ -46,7 +46,8 @@ internal sealed record SettingsHost(
     Action OpenDataFolder,
     string HotkeyText,
     Action ResetSession,
-    string ResetHotkeyText);
+    string ResetHotkeyText,
+    CharacterLevel Level);
 
 /// <summary>
 /// The main window: opens when MapleTracker starts, shows whether the game is being read, and holds all
@@ -77,6 +78,13 @@ internal sealed class SettingsWindow : Window
     private readonly List<(string Id, CheckBox Box)> _sectionBoxes = new();
     private readonly Slider _opacity = new() { Minimum = 0.2, Maximum = 1, SmallChange = 0.05, LargeChange = 0.1, IsSnapToTickEnabled = true, TickFrequency = 0.05 };
     private readonly Slider _fontSize = new() { Minimum = 10, Maximum = 18, SmallChange = 1, LargeChange = 1, IsSnapToTickEnabled = true, TickFrequency = 1 };
+
+    // Character.
+    private readonly TextBox _level = new() { Width = 90, HorizontalAlignment = HorizontalAlignment.Left };
+    private readonly TextBlock _levelNote = new() { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, -4, 0, 8) };
+    private readonly CheckBox _splitByLevel = new() { Content = "Keep each map's stats per level", Margin = new Thickness(0, 4, 0, 4) };
+    private int? _loadedLevel; // as shown when loaded: a level-up since then must not be undone by saving
+    private readonly Button _levelConfirm = new() { Content = "My level is right", HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 0, 0, 8) };
 
     // Timers.
     private readonly StackPanel _timerRows = new();
@@ -339,7 +347,22 @@ internal sealed class SettingsWindow : Window
                  "\"Done arranging\". They snap to each other and to a grid (hold Alt to place freely). A panel dropped " +
                  "under another one stays right below it, and panels move down when one above them grows."));
 
-        return Page("Display", "How and where MapleTracker shows what it tracks.", mode, shown, look);
+        _level.TextChanged += (_, _) => UpdateLevelNote();
+        _levelConfirm.Click += (_, _) =>
+        {
+            _host.Level.Set(_host.Level.Level);
+            _host.Save();
+            UpdateLevelNote();
+        };
+        var character = Card("Character", null,
+            Field("Your level", _level), _levelNote, _levelConfirm,
+            Hint("Type it once: MapleTracker adds one at every level-up it sees. Sessions are saved with the level, " +
+                 "so maps can be compared at your level."),
+            _splitByLevel,
+            Hint("On: a level-up starts a new line for the map you're on, so each line is one level. Off: one line per " +
+                 "map per session, at the level you had when you got there."));
+
+        return Page("Display", "How and where MapleTracker shows what it tracks.", mode, shown, look, character);
     }
 
     private UIElement TimersPage()
@@ -490,6 +513,10 @@ internal sealed class SettingsWindow : Window
         foreach (var (id, box) in _sectionBoxes) box.IsChecked = _host.IsVisible(id);
         _opacity.Value = o.Opacity;
         _fontSize.Value = o.FontSize;
+        _splitByLevel.IsChecked = _settings.Character.SplitMapsByLevel;
+        _loadedLevel = _host.Level.Level;
+        _level.Text = _loadedLevel?.ToString() ?? "";
+        UpdateLevelNote();
 
         _timerRows.Children.Clear();
         _timerSlots.Clear();
@@ -532,6 +559,10 @@ internal sealed class SettingsWindow : Window
         o.TimerNames = slots.Select(s => s.Name).ToList();
         _host.ArrangeTimers(slots);
 
+        if (ParseLevel(_level.Text) is { Valid: true, Level: var level } && level != _loadedLevel)
+            _host.Level.Set(level);
+        _settings.Character.SplitMapsByLevel = _splitByLevel.IsChecked == true;
+
         _settings.GameWindow.ProcessNames = Split(_processNames.Text).ToList();
         _settings.GameWindow.TitlePrefixes = Split(_titlePrefixes.Text).ToList();
 
@@ -558,7 +589,7 @@ internal sealed class SettingsWindow : Window
     private string Fingerprint() => string.Join("\u001f", new object?[]
         {
             _showPanels.IsChecked, _showWindow.IsChecked, _showBoth.IsChecked, _windowTopmost.IsChecked,
-            Math.Round(_opacity.Value, 2), Math.Round(_fontSize.Value),
+            Math.Round(_opacity.Value, 2), Math.Round(_fontSize.Value), _level.Text.Trim(), _splitByLevel.IsChecked,
             string.Join(",", _sectionBoxes.Select(b => b.Box.IsChecked)),
             string.Join("\u001e", _timerSlots.Select(s => $"{s.From}:{s.Name.Text}")),
             _processNames.Text, _titlePrefixes.Text, _contact.Text,
@@ -570,6 +601,29 @@ internal sealed class SettingsWindow : Window
     {
         if (commitGridEdit) _priceGrid.CommitEdit(DataGridEditingUnit.Row, true);
         return Fingerprint() != _saved;
+    }
+
+    /// <summary>The level box: empty is "not set" (valid), otherwise a whole number from 1 to 250.</summary>
+    private static (bool Valid, int? Level) ParseLevel(string text)
+    {
+        var t = text.Trim();
+        if (t.Length == 0) return (true, null);
+        return int.TryParse(t, out var n) && n is >= 1 and <= 250 ? (true, n) : (false, null);
+    }
+
+    private void UpdateLevelNote()
+    {
+        var (valid, typed) = ParseLevel(_level.Text);
+        var unchanged = valid && typed == _loadedLevel;
+        _levelConfirm.Visibility = unchanged && _host.Level.NeedsCheck ? Visibility.Visible : Visibility.Collapsed;
+        (_levelNote.Text, _levelNote.Foreground) =
+            !valid ? ("Enter a level from 1 to 250, or leave it empty.", Palette.Bad)
+            : unchanged && _host.Level.NeedsCheck
+                ? ("Check your level: the EXP needed for it doesn't match what MapleTracker saw before, so a level-up " +
+                   "may have happened while it wasn't running. Correct it and save, or confirm it.", Palette.Bad)
+            : typed is null ? ("Not set: sessions are saved without a level.", Palette.TextMuted)
+            : ("", Palette.TextMuted);
+        _levelNote.Visibility = _levelNote.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
     }
 
     /// <summary>One timer in the list being edited. <see cref="From"/>: its position before editing, null when new.</summary>

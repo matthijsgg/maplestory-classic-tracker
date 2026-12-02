@@ -51,6 +51,12 @@ public sealed class ExpTracker(TimeProvider? time = null)
         ? null
         : (long)Math.Round((_requirementLow + _requirementHigh) / 2);
 
+    /// <summary>
+    /// The requirement once known to within 1%, else null: precise enough to compare with another level's
+    /// (see <see cref="CharacterLevel"/>).
+    /// </summary>
+    public long? SettledRequirement => Requirement is { } req && _requirementHigh / _requirementLow <= 1.01 ? req : null;
+
     /// <summary>Feed one reading. Returns false if it was rejected (or held back for confirmation).</summary>
     public bool Feed(long exp, decimal percent)
     {

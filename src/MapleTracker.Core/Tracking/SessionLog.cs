@@ -1,46 +1,214 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace MapleTracker.Core.Tracking;
 
-/// <summary>Appends a one-line summary per session to sessions.jsonl on this PC (never uploaded).</summary>
+/// <summary>
+/// One line of sessions.jsonl: a session's summary. Written by <see cref="SessionLog"/>, read back by
+/// <see cref="SessionHistory"/>. Lines written by older versions lack the newer fields (null).
+/// </summary>
+public sealed record SessionRecord
+{
+    public DateTimeOffset Started { get; init; }
+    public DateTimeOffset Ended { get; init; }
+    public double PlayMinutes { get; init; }
+
+    /// <summary>The map at the end of the session. See <see cref="ByMap"/> for where the gains came from.</summary>
+    public string? Map { get; init; }
+
+    public long ExpGained { get; init; }
+    public double ExpPerHour { get; init; }
+    public int LevelUps { get; init; }
+    public int Deaths { get; init; }
+    public long MesosPickedUp { get; init; }
+    public long? MesosNet { get; init; }
+    public long Profit { get; init; }
+    public Dictionary<string, long>? Drops { get; init; }
+    public Dictionary<string, long>? PotionsUsed { get; init; }
+    public SessionKills? Kills { get; init; }
+
+    /// <summary>The character level at the end of the session, when set.</summary>
+    public int? Level { get; init; }
+
+    /// <summary>Gains per map and level. Null in lines from older versions.</summary>
+    public List<SessionMapRecord>? ByMap { get; init; }
+
+    /// <summary>Saved by the autosave and added after a crash or shutdown, so it may miss up to 5 minutes.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Recovered { get; init; }
+
+    public static SessionRecord From(DateTimeOffset startedAt, SessionSnapshot s, bool recovered = false) => new()
+    {
+        Started = startedAt,
+        Ended = s.At,
+        PlayMinutes = Math.Round(s.PlayTime.TotalMinutes, 1),
+        Map = s.MapName,
+        ExpGained = s.Exp.GainedSession,
+        ExpPerHour = Math.Round(s.Exp.PerHourSession),
+        LevelUps = s.Exp.LevelUps,
+        Deaths = s.Exp.Deaths,
+        MesosPickedUp = s.Mesos.PickedUp,
+        MesosNet = s.Mesos.NetChange,
+        Profit = s.Profit.Profit,
+        Drops = s.Drops.GroupBy(d => d.Item).ToDictionary(g => g.Key, g => g.Sum(d => d.Count)),
+        PotionsUsed = new Dictionary<string, long>(s.PotionsUsed),
+        Kills = s.Kills is { } k
+            ? new SessionKills
+            {
+                Seen = k.Seen,
+                EstimatedMissed = k.EstimatedMissed,
+                ExpFromKills = k.Exp,
+                OtherExp = k.OtherExp,
+                ByMob = k.Lines.Select(l => new SessionKillLine
+                {
+                    Mob = l.Mob, ExpEach = l.ExpEach, Kills = l.Kills, Exp = l.Exp, Probable = l.Probable, Estimated = l.Estimated,
+                }).ToList(),
+                // EXP per kill → how many, per map: lets the mobs be named later, once mob data is available.
+                ExpAmountsByMap = k.AmountsByMap.ToDictionary(m => m.Key, m => m.Value.ToDictionary(a => a.Key.ToString(), a => a.Value)),
+            }
+            : null,
+        Level = s.Level,
+        ByMap = s.ByMap?.Select(m => new SessionMapRecord
+        {
+            Map = m.Map,
+            Level = m.Level,
+            ExpRequirement = m.ExpRequirement,
+            PlayMinutes = Math.Round(m.PlayTime.TotalMinutes, 2),
+            ExpGained = m.Exp,
+            MesosPickedUp = m.Mesos,
+            ItemsNpcValue = m.ItemsNpcValue,
+            ItemsFmValue = m.ItemsFreeMarketValue,
+            PotionCost = m.PotionCost,
+            Kills = m.Kills,
+        }).ToList(),
+        Recovered = recovered,
+    };
+}
+
+/// <summary>A session's gains on one map at one level (<see cref="MapLine"/>).</summary>
+public sealed record SessionMapRecord
+{
+    public string Map { get; init; } = "";
+    public int? Level { get; init; }
+    public long? ExpRequirement { get; init; }
+    public double PlayMinutes { get; init; }
+    public long ExpGained { get; init; }
+    public long MesosPickedUp { get; init; }
+
+    /// <summary>Items looted, at NPC sell prices as known when the session was saved.</summary>
+    public long ItemsNpcValue { get; init; }
+
+    /// <summary>Items looted at Free Market prices, null when none was known.</summary>
+    public long? ItemsFmValue { get; init; }
+
+    public long PotionCost { get; init; }
+    public long Kills { get; init; }
+
+    /// <summary>
+    /// Worked out from an older line without per-map data: the whole session counted as its last map, at no
+    /// known level. Never written.
+    /// </summary>
+    [JsonIgnore]
+    public bool Approximate { get; init; }
+}
+
+public sealed record SessionKills
+{
+    public long Seen { get; init; }
+    public long EstimatedMissed { get; init; }
+    public long ExpFromKills { get; init; }
+    public long OtherExp { get; init; }
+    public List<SessionKillLine>? ByMob { get; init; }
+    public Dictionary<string, Dictionary<string, long>>? ExpAmountsByMap { get; init; }
+}
+
+public sealed record SessionKillLine
+{
+    public string? Mob { get; init; }
+    public long? ExpEach { get; init; }
+    public long Kills { get; init; }
+    public long Exp { get; init; }
+    public bool Probable { get; init; }
+    public bool Estimated { get; init; }
+}
+
+/// <summary>
+/// Appends a one-line summary per session to sessions.jsonl on this PC (never uploaded). Every few minutes the
+/// running session is also saved to current-session.json (<see cref="SaveCurrent"/>), so a crash or shutdown
+/// loses little: on the next start <see cref="RecoverCurrent"/> appends it, marked recovered.
+/// </summary>
 public sealed class SessionLog(string path)
 {
+    /// <summary>How often the running session is saved.</summary>
+    public static readonly TimeSpan AutosaveInterval = TimeSpan.FromMinutes(5);
+
+    /// <summary>Sessions shorter than this aren't written.</summary>
+    public static readonly TimeSpan MinPlayTime = TimeSpan.FromMinutes(1);
+
+    internal static readonly JsonSerializerOptions Json = new()
+    {
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+        PropertyNameCaseInsensitive = true,
+    };
+
     public static SessionLog Default() => new(Path.Combine(AppInfo.SettingsDirectory, "sessions.jsonl"));
 
     public string FilePath => path;
 
+    /// <summary>Where the running session is saved between autosaves: next to sessions.jsonl.</summary>
+    public string CurrentPath => Path.Combine(Path.GetDirectoryName(Path.GetFullPath(path))!, "current-session.json");
+
+    /// <summary>The session ended (reset or exit): adds its line and drops the autosave, which it replaces.</summary>
     public void Append(DateTimeOffset startedAt, SessionSnapshot s)
     {
-        if (s.PlayTime < TimeSpan.FromMinutes(1)) return;
-        var entry = new
+        if (s.PlayTime >= MinPlayTime) AppendRecord(SessionRecord.From(startedAt, s));
+        DeleteCurrent();
+    }
+
+    /// <summary>Saves the running session, replacing the last autosave.</summary>
+    public void SaveCurrent(DateTimeOffset startedAt, SessionSnapshot s)
+    {
+        if (s.PlayTime < MinPlayTime) return;
+        Directory.CreateDirectory(Path.GetDirectoryName(CurrentPath)!);
+        var temp = CurrentPath + ".tmp";
+        File.WriteAllText(temp, JsonSerializer.Serialize(SessionRecord.From(startedAt, s, recovered: true), Json));
+        File.Move(temp, CurrentPath, overwrite: true);
+    }
+
+    /// <summary>
+    /// At start-up: a session left in current-session.json didn't end normally. Adds it to sessions.jsonl
+    /// (marked recovered) and deletes the file. Returns it, or null when there was none (or it was unreadable).
+    /// </summary>
+    public SessionRecord? RecoverCurrent()
+    {
+        if (!File.Exists(CurrentPath)) return null;
+        SessionRecord? record = null;
+        try
         {
-            started = startedAt,
-            ended = s.At,
-            playMinutes = Math.Round(s.PlayTime.TotalMinutes, 1),
-            map = s.MapName,
-            expGained = s.Exp.GainedSession,
-            expPerHour = Math.Round(s.Exp.PerHourSession),
-            levelUps = s.Exp.LevelUps,
-            deaths = s.Exp.Deaths,
-            mesosPickedUp = s.Mesos.PickedUp,
-            mesosNet = s.Mesos.NetChange,
-            profit = s.Profit.Profit,
-            drops = s.Drops.ToDictionary(d => d.Item, d => d.Count),
-            potionsUsed = s.PotionsUsed,
-            kills = s.Kills is { } k
-                ? new
-                {
-                    seen = k.Seen,
-                    estimatedMissed = k.EstimatedMissed,
-                    expFromKills = k.Exp,
-                    otherExp = k.OtherExp,
-                    byMob = k.Lines.Select(l => new { mob = l.Mob, expEach = l.ExpEach, kills = l.Kills, exp = l.Exp, probable = l.Probable, estimated = l.Estimated }),
-                    // EXP per kill → how many, per map: lets the mobs be named later, once mob data is available.
-                    expAmountsByMap = k.AmountsByMap.ToDictionary(m => m.Key, m => m.Value.ToDictionary(a => a.Key.ToString(), a => a.Value)),
-                }
-                : null,
-        };
-        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        File.AppendAllText(path, JsonSerializer.Serialize(entry) + Environment.NewLine);
+            record = JsonSerializer.Deserialize<SessionRecord>(File.ReadAllText(CurrentPath), Json);
+        }
+        catch (JsonException)
+        {
+        }
+        if (record is not null) AppendRecord(record with { Recovered = true });
+        DeleteCurrent();
+        return record;
+    }
+
+    private void AppendRecord(SessionRecord record)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path))!);
+        File.AppendAllText(path, JsonSerializer.Serialize(record, Json) + Environment.NewLine);
+    }
+
+    private void DeleteCurrent()
+    {
+        try
+        {
+            File.Delete(CurrentPath);
+        }
+        catch (IOException)
+        {
+        }
     }
 }
