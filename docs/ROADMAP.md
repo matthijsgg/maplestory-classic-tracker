@@ -1,11 +1,11 @@
 # Roadmap: next features
 
-The features in the order they should be built, because later ones depend on earlier ones. Steps 1 and 2 are
+The features in the order they should be built, because later ones depend on earlier ones. Steps 1, 2 and 3 are
 built; the rest is plan only.
 
 1. Data groundwork (per-map stats, session autosave, history reader): **built**
 2. Auto-pause: **built**
-3. Rebindable hotkeys
+3. Rebindable hotkeys: **built**
 4. Compact panels
 5. Main screen: headline stats and time to next level
 6. Map tier list
@@ -119,7 +119,22 @@ AFK with the game in front still counts. The two timers count wall-clock time.
 
 ## 3. Rebindable hotkeys
 
-**Today:** one fixed hotkey, Ctrl+Shift+F10 for arrange mode.
+**Built** (2026-12-02). Where it differs from the plan below:
+
+- The code already had a second fixed hotkey, Ctrl+Shift+F9 for *Reset session*. It stays the default for that action,
+  so existing users keep it; the old `HotkeyEnabled: false` unbinds both.
+- `Hotkey` and `HotkeyActions` (Core/Hotkeys). Timer actions exist for all five timers (`timer1`…`timer5`,
+  `resetTimer1`…), not only two. Settings store `Hotkeys` as action id → text. Text that isn't a usable hotkey
+  (hand-edited) is dropped when loaded.
+- `HotkeyManager` (App) replaces `HotkeyListener`. While a hotkey box has focus, all hotkeys are unregistered, so a
+  combination that is already bound can be recorded instead of firing. Save waits while two actions share one.
+- *Show/hide panels* hides the panels until pressed again; it isn't saved. *Auto-pause on/off* by hotkey confirms with
+  a tray notification, since nothing on screen may show it.
+- The tray menu shows the current hotkey of each item it has one for. At start, a tray notification lists hotkeys
+  another program already has.
+- Tests: `HotkeyTests.cs`.
+
+**Plan (before it was built):** one fixed hotkey, Ctrl+Shift+F10 for arrange mode.
 
 **Actions that can get a hotkey:**
 

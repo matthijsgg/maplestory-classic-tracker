@@ -19,7 +19,7 @@ internal static class Win32
     public const uint SWP_NOACTIVATE = 0x0010;
 
     public const int WM_HOTKEY = 0x0312;
-    public const uint MOD_ALT = 0x0001, MOD_CONTROL = 0x0002, MOD_SHIFT = 0x0004, MOD_NOREPEAT = 0x4000;
+    public const uint MOD_NOREPEAT = 0x4000; // the other MOD_* flags are HotkeyModifiers
 
     [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")]
     public static extern IntPtr GetWindowLongPtr(IntPtr hWnd, int index);
