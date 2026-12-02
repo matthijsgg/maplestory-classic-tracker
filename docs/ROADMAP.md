@@ -70,8 +70,15 @@ AFK with the game in front still counts. The two timers count wall-clock time.
 - Shown as "Idle, paused" on the EXP panel, the Overview tab and in compact mode. The idle minutes are
   logged per session (`idleMinutes`).
 - Settings → *Display*: *Auto-pause after [3] minutes idle* (on by default) and *Also pause timers*.
+- **Turning auto-pause off:** untick *Auto-pause*, or use its hotkey (*Auto-pause on/off*, unbound by default,
+  see 3) or the tray menu item of the same name. When off:
+  - Nothing is paused for being idle: AFK time counts as play time, as it does today. Only the existing rule
+    stays, that gaps of over 60 s with no readings (game not in front) don't count.
+  - The idle badge isn't shown, and `idleMinutes` is logged as 0, with `autoPause: false` in the session line,
+    so the tier list and history know those rates include AFK time.
+  - Switching it off while idle resumes at once; the idle time already taken off stays off.
 - Tests with a fake `TimeProvider`: idle start, back-dating, resume, a manual pause staying put, the 60 s gap
-  rule still working.
+  rule still working, and auto-pause off (no pausing, switching off while idle).
 
 ## 3. Rebindable hotkeys
 
@@ -87,6 +94,7 @@ AFK with the game in front still counts. The two timers count wall-clock time.
 | Reset session | none |
 | Show/hide panels | none |
 | Compact panels on/off | none |
+| Auto-pause on/off | none |
 | Show/hide stats window | none |
 
 New actions start unbound so they never steal a key the game or other apps already use.
