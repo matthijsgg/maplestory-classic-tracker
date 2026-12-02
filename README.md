@@ -47,19 +47,21 @@ powershell -ExecutionPolicy Bypass -File .\build.ps1
 This makes `publish\MapleTracker\MapleTracker.exe` (one file, about 80 MB, needs nothing installed) and
 `publish\MapleTracker.zip` (about 6 MB, needs the .NET 10 Desktop Runtime).
 
-- The **main window** opens at start. Its header shows whether the game is being read, with buttons for the
-  stats window and arranging the panels; the pages on the left hold all settings (changes apply when you press
-  *Save*). **Closing it exits MapleTracker**: minimize it to keep tracking.
+- The **main window** opens at start. Its header shows whether the game is being read. The first pages on the left
+  show what is tracked and update live: **Overview** (everything the tray menu does, the session's big numbers with
+  trend lines, time to next level, goals and timers), **Maps** (a tier list of your maps), **History** (a bar chart
+  per day or session) and **Goals**. The other pages hold the settings (changes apply when you press *Save*).
+  **Closing it exits MapleTracker**: minimize it to keep tracking.
 - While MapleTracker runs, a tray icon (orange "M") is there too. Right-click it for everything below;
   double-click it to bring back the main window.
 - **Show stats as** (tray menu or main window → *Display*): *panels over the game*, a *stats window* (a normal window,
   e.g. for a second screen, that stays visible when the game is not in front), or *both*. *Show these stats*
   picks which sections (EXP, Mesos, Drops, Profit, Timers, Kills, Map) appear, in both the panels and the window.
-- **Reset session** (**Ctrl+Shift+F9**, the main window's header, the tray menu, or the stats window) saves
+- **Reset session** (**Ctrl+Shift+F9**, the Overview page, the tray menu, or the stats window) saves
   the session to `sessions.jsonl` and starts a new one. With the hotkey, a tray notification confirms it.
   The running session is also saved every 5 minutes, so a crash or shutdown loses little: it is added (marked
   `recovered`) the next time MapleTracker starts. Each session line has what was gained on each map.
-- **Auto-pause** (on by default; main window → *Display*, or the tray menu): when nothing happens in the game for
+- **Auto-pause** (on by default; the Overview or *Display* page, the tray menu, or a hotkey): when nothing happens in the game for
   3 minutes (no EXP, pickup or map change; HP/MP regen doesn't count), play time, the /h rates and running timers
   stop, back to the last thing that happened, and the EXP panel says "Idle, paused". The next kill, pickup or map
   change starts them again. The minutes (1–30) and whether timers pause are on the Display page. Off, AFK time
@@ -70,7 +72,7 @@ This makes `publish\MapleTracker\MapleTracker.exe` (one file, about 80 MB, needs
   saw before (you levelled while it wasn't running), it asks you to check it.
 - **Timers** count EXP, kills, mesos, items and profit only while they run, e.g. one per training spot or buff.
   There are none at first: add up to five, rename or remove them in main window → *Timers*. Start, pause and
-  reset them from the stats window or the tray menu. Resetting the session doesn't reset them.
+  reset them on the Overview page, in the stats window, the tray menu, or with hotkeys. Resetting the session doesn't reset them.
 - **Kills**: every "You received EXP (+N)" message in the pickup log is one kill that gave you EXP (in a party
   also your party's kills on the same map). Messages that faded before they were read are filled in from the
   status bar, which is exact (shown as "~N missed"); big jumps no message explains (quests, events) are not
@@ -78,18 +80,40 @@ This makes `publish\MapleTracker\MapleTracker.exe` (one file, about 80 MB, needs
   is available each line becomes a mob ("5× Mob X"). Mobs are named solo by the exact EXP
   per kill (an EXP event multiplier is detected), in a party only when the share fits just one mob on the map
   ("≈"). `sessions.jsonl` keeps the EXP per kill for each map, so earlier sessions can be named later too.
-- **Ctrl+Shift+F10** (or *Arrange panels* in the main window) toggles arrange mode. In arrange mode, drag the
+- **Ctrl+Shift+F10** (or *Arrange panels* on the Overview or *Display* page) toggles arrange mode. In arrange mode, drag the
   panels; they then stay put relative to the game window. They snap to the edges of nearby panels and of the
   game window, otherwise to a grid (hold Alt to place freely). A panel dropped just under another one hangs
   under it: it stays right below it however tall it gets, and moves along when you drag the top one. Panels never
   overlap: when one grows during play, the panels below it move down, and come back when it shrinks.
   Opacity and text size are in main window → *Display*.
+- **Compact panels** (tray menu, Overview, *Display*, or a hotkey): each panel becomes one short line with its main
+  number (`1.24M/h · Lv 42m`), or with *all in one strip* (*Display*) a single panel. Compact panels keep their own
+  places, so arrange them separately; the first time they start where the full panels are.
+- **Hotkeys** (main window → *Hotkeys*): click a box and press a combination, for arranging, resetting the session,
+  showing/hiding the panels, compact on/off, auto-pause on/off, the stats window, and starting/pausing or resetting
+  each timer. Only the first two have a key at first. A combination needs Ctrl, Alt, Shift or Win (F1–F12 may go
+  without), two actions can't share one, and one another program already has is marked "in use by another program".
+  They use Windows' RegisterHotKey: no keyboard hook, no keys sent anywhere.
+- **Time to next level** shows the clock time it will be (`42m (~21:40)`), and the kills it takes once the EXP per kill
+  on the map is known. *Display* chooses the rate it uses: the last 5 minutes, the session, or a timer. While idle or
+  in the first minute it shows "–".
+- **Trend lines**: the last hour of EXP/h and mesos/h (and profit/h on the Overview), one point a minute, as a small
+  line under the number. Idle minutes are gaps; a map change is a tick. Off in *Display*.
+- **Maps**: EXP/h or mesos/h per map, from all saved sessions plus the running one, ranked S–D relative to your own
+  best map. Only data from your level and the 5 below counts (change it, or *All levels*); maps with under 10
+  minutes are listed apart. Mesos/h can include item value minus potions.
+- **History**: EXP, EXP/h, mesos, mesos/h, profit, play time or levels per day or per session, over 7/30/90 days or
+  all. The running session is the last, lighter bar. Click a session's bar for its maps, drops and deaths.
+- **Goals** (kept in `goals.json`): gain *X* EXP, finish this level, reach *X*% of it, reach level *N*, or a meso
+  "worth" (mesos + items looted at NPC, FM or the better price − potions; items can be left out). They add up over
+  sessions and restarts unless *Count only this session*, show progress and an ETA (paused while idle) on the
+  Overview, the panels and compact lines, and the panels flash once when one is reached.
 - The panels are click-through, never take focus, hide when the game is not in front, and stay out of
   screenshots and recordings. *HideFromCapture* in settings.json turns that last part off for streaming.
 - Main window → *Game window*: if the game isn't found, pick its window from the list. The Steam and Nexon
   Launcher builds may use different program names.
 - Main window → *Prices*: NPC sell prices for drop value, and NPC buy prices for potion cost.
-- Your data (settings, prices, `sessions.jsonl` with one line per session, `current-session.json` for the autosave) lives in
+- Your data (settings, prices, goals, `sessions.jsonl` with one line per session, `current-session.json` for the autosave) lives in
   `%APPDATA%\maplestory-classic-tracker`.
 
 ## Status

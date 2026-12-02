@@ -1,7 +1,7 @@
 # Roadmap: next features
 
-The features in the order they should be built, because later ones depend on earlier ones. Steps 1, 2 and 3 are
-built; the rest is plan only.
+The features in the order they should be built, because later ones depend on earlier ones. All eight are built;
+each step says where the result differs from its plan.
 
 1. Data groundwork (per-map stats, session autosave, history reader): **built**
 2. Auto-pause: **built**
@@ -10,7 +10,7 @@ built; the rest is plan only.
 5. Main screen: headline stats and time to next level: **built**
 6. Map tier list: **built**
 7. Session history graph: **built**
-8. EXP and meso goals
+8. EXP and meso goals: **built**
 
 All of it still follows "What it never does" in the README: new data comes only from what the readers already
 see, and stays in the data folder.
@@ -361,7 +361,20 @@ history (1) plus the current session.
 
 ## 8. EXP and meso goals (Goals tab)
 
-Goals are kept in `goals.json` and add up **across sessions and restarts** until reached or removed. Each goal
+**Built** (2026-12-02). Where it differs from the plan below:
+
+- `GoalBook` (Core). Each goal keeps what earlier sessions added (`carried`) and what the running session has added
+  so far; a new session (reset, or MapleTracker starting again, also after a crash) moves the second into the first.
+  goals.json is saved with the 5-minute autosave, on changes and at exit, so a crash loses as little as the session.
+- *Finish this level* is "reach 100%": done at the next level-up. *Reach X%* is for 1–99%. Both follow the level they
+  were set at. *Reach level N* needs your level set and has an ETA only for the next level.
+- ETAs: EXP goals use the rate time to next level uses; meso goals the session's worth per hour played.
+- Excluded items are one list for all meso goals (`excludedItems` in goals.json), on the Goals tab.
+- Potion use isn't read yet, so meso goals say "potion use not tracked yet".
+- Shown in full panels too (a *Goal* row on the EXP or Profit panel), not only on the Overview and in compact mode.
+- Tests: `GoalTests.cs`; amounts like "5M" are read by `AmountText`.
+
+**Plan:** goals are kept in `goals.json` and add up **across sessions and restarts** until reached or removed. Each goal
 also has *Count only this session* for short targets.
 
 **EXP goal**, one of:
