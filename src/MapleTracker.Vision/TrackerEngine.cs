@@ -46,7 +46,8 @@ public sealed record EngineDiagnostics(
     IReadOnlyList<RegionStats>? Regions = null,
     IReadOnlyList<string>? PickupCounted = null,
     IReadOnlyList<string>? QuickSlots = null,
-    IReadOnlyDictionary<string, long>? QuickSlotsUsed = null);
+    IReadOnlyDictionary<string, long>? QuickSlotsUsed = null,
+    string? StretchedFrom = null); // the window's size when the game stretches its picture to fill it
 
 /// <summary>
 /// The read loop: locate the game window → find UI elements (every few seconds, or when readings fail) →
@@ -84,7 +85,7 @@ public sealed class TrackerEngine
     private TextLine? _minimapTitle;
     private TextWord? _mesoLabel;
     private DateTimeOffset _lastFind = DateTimeOffset.MinValue, _lastStatusOk;
-    private (int W, int H) _frameSize;
+    private (int W, int H) _frameSize, _windowSize; // the size the game draws at, and its window's size
     private StatusBarReading? _lastReading;
 
     private readonly object _diagLock = new();
@@ -188,9 +189,12 @@ public sealed class TrackerEngine
         if (client.IsEmpty) return new EngineStatus(EngineState.Searching, window, "Capture failed");
         var now = _time.GetUtcNow();
         var session = _session();
-        if ((client.Width, client.Height) != _frameSize)
+        // In the 1920×1080 mode the game stretches a 1366×768 picture: shrink every copy back to that.
+        var view = GameView.For(client);
+        if ((client.Width, client.Height) != _windowSize)
         {
-            _frameSize = (client.Width, client.Height);
+            _windowSize = (client.Width, client.Height);
+            _frameSize = (view.Width, view.Height);
             _layout = null; // resized: find everything again
         }
         var (w, h) = _frameSize;
@@ -200,7 +204,7 @@ public sealed class TrackerEngine
         if (_layout is null || now - _lastFind > FindEvery ||
             (now - _lastStatusOk > FindAfterFailing && now - _lastFind > FindAfterFailing))
         {
-            full = ScreenCapture.Capture(client);
+            full = view.CaptureAll();
             if (full is null) return new EngineStatus(EngineState.Searching, window, "Capture failed");
             await FindAsync(full, now);
         }
@@ -210,7 +214,7 @@ public sealed class TrackerEngine
         // Status bar.
         StatusBarReading? reading = null;
         var statusArea = _layout.Bounds;
-        if (Copy(client, full, statusArea) is { } statusCopy && _statusGate.ShouldRead(statusCopy, now))
+        if (Copy(view, full, statusArea) is { } statusCopy && _statusGate.ShouldRead(statusCopy, now))
         {
             var sw = Stopwatch.StartNew();
             reading = _status.Read(statusCopy, _layout.RelativeTo(statusArea));
@@ -225,7 +229,7 @@ public sealed class TrackerEngine
         IReadOnlyList<PickupEvent> pickupsCounted = [];
         int pickupsUnread = 0;
         var pickupArea = _pickups.SearchArea(w, h, _layout, now);
-        if (Copy(client, full, pickupArea) is { } pickupCopy && _pickupGate.ShouldRead(pickupCopy, now))
+        if (Copy(view, full, pickupArea) is { } pickupCopy && _pickupGate.ShouldRead(pickupCopy, now))
         {
             var sw = Stopwatch.StartNew();
             var pickupLines = await _pickups.ReadAreaAsync(pickupCopy, pickupArea, w, h, now);
@@ -248,7 +252,7 @@ public sealed class TrackerEngine
         if (_minimapTitle is not null)
         {
             var area = MinimapReader.NameArea(_minimapTitle, w, h);
-            if (Copy(client, full, area) is { } copy && _minimapGate.ShouldRead(copy, now))
+            if (Copy(view, full, area) is { } copy && _minimapGate.ShouldRead(copy, now))
             {
                 var sw = Stopwatch.StartNew();
                 if (await _minimap.ReadAreaAsync(copy, area, _minimapTitle) is { } map)
@@ -267,7 +271,7 @@ public sealed class TrackerEngine
         if (_mesoLabel is not null)
         {
             var area = InventoryMesoReader.NumberArea(_mesoLabel, w, h);
-            if (Copy(client, full, area) is { } copy && _inventoryGate.ShouldRead(copy, now))
+            if (Copy(view, full, area) is { } copy && _inventoryGate.ShouldRead(copy, now))
             {
                 var sw = Stopwatch.StartNew();
                 inventoryMesos = await _inventory.ReadAreaAsync(copy);
@@ -278,7 +282,7 @@ public sealed class TrackerEngine
 
         // Quick slot counts.
         IReadOnlyList<QuickSlotReading> slotReads = [];
-        if (_quickSlots is { } panel && Copy(client, full, panel.Bounds) is { } slotCopy &&
+        if (_quickSlots is { } panel && Copy(view, full, panel.Bounds) is { } slotCopy &&
             _quickSlotGate.ShouldRead(slotCopy, now))
         {
             var sw = Stopwatch.StartNew();
@@ -288,7 +292,7 @@ public sealed class TrackerEngine
         }
 
         if (DiagnosticsDirectory is { } diagDir)
-            await RecordDiagnosticsAsync(diagDir, client, full, now, session, reading, pickupSeen, pickupsCounted,
+            await RecordDiagnosticsAsync(diagDir, view, full, now, session, reading, pickupSeen, pickupsCounted,
                 pickupsUnread, mapRead, inventoryMesos, slotReads);
 
         var readable = _lastReading?.HasExp == true;
@@ -317,15 +321,13 @@ public sealed class TrackerEngine
     }
 
     /// <summary>A copy of one area of the game window: cut from the full copy if there is one, else copied on its own.</summary>
-    private static Frame? Copy(PixelRect client, Frame? full, PixelRect area)
+    private static Frame? Copy(GameView view, Frame? full, PixelRect area)
     {
         if (area.IsEmpty) return null;
-        return full is not null
-            ? full.Crop(area)
-            : ScreenCapture.Capture(new PixelRect(client.X + area.X, client.Y + area.Y, area.Width, area.Height));
+        return full is not null ? full.Crop(area) : view.Capture(area);
     }
 
-    private async Task RecordDiagnosticsAsync(string directory, PixelRect client, Frame? full, DateTimeOffset now,
+    private async Task RecordDiagnosticsAsync(string directory, GameView view, Frame? full, DateTimeOffset now,
         TrackerSession session, StatusBarReading? reading, IReadOnlyList<string> pickupSeen,
         IReadOnlyList<PickupEvent> pickupsCounted, int pickupsUnread, string? mapRead, long? inventoryMesos,
         IReadOnlyList<QuickSlotReading> slotReads)
@@ -355,7 +357,7 @@ public sealed class TrackerEngine
         _prevDeaths = session.Exp.Deaths;
 
         string? saved = null;
-        if (_screenshots.Decide(now, signals) is { } reason && (full ?? ScreenCapture.Capture(client)) is { } shot)
+        if (_screenshots.Decide(now, signals) is { } reason && (full ?? view.CaptureAll()) is { } shot)
         {
             try
             {
@@ -394,7 +396,8 @@ public sealed class TrackerEngine
             _diag = new EngineDiagnostics(now, _frameSize.W, _frameSize.H, _layout, r?.RawExp, r?.RawHp, r?.RawMp,
                 _minimapTitle is not null, mapRead ?? _diag?.MinimapRead, _mesoLabel is not null,
                 inventoryMesos ?? _diag?.InventoryMesos, [], [],
-                QuickSlots: slotsNow, QuickSlotsUsed: new Dictionary<string, long>(_slotCounts.Used));
+                QuickSlots: slotsNow, QuickSlotsUsed: new Dictionary<string, long>(_slotCounts.Used),
+                StretchedFrom: _windowSize != _frameSize ? $"{_windowSize.W}x{_windowSize.H}" : null);
         }
     }
 

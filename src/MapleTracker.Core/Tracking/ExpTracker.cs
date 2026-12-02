@@ -37,6 +37,9 @@ public sealed class ExpTracker(TimeProvider? time = null)
     private readonly Queue<(TimeSpan At, long Gain)> _recentGains = new();
     private (long Exp, decimal Pct)? _current;
     private (long Exp, decimal Pct)? _pending;
+
+    /// <summary>The current value contradicted the one before it, so one of the two was a misread.</summary>
+    private bool _suspect;
     private double _requirementLow, _requirementHigh = double.PositiveInfinity;
     private DateTimeOffset? _lastReadingAt;
     private TimeSpan _playTime;
@@ -92,7 +95,17 @@ public sealed class ExpTracker(TimeProvider? time = null)
         }
 
         var consistent = IsConsistent(exp, percent);
-        if (exp > oldExp && percent >= oldPct && consistent != false)
+        var suspect = false;
+        if (_suspect && consistent != true)
+        {
+            // The current value was followed although it contradicted the one before it. Either could have been
+            // the misread, so a step from it proves nothing: follow this reading once it is read twice, but count
+            // nothing. (Counting from a misread "0" or "47" is what added a whole level's EXP in one go.)
+            if (!ConfirmedTwice(exp, percent)) return false;
+            _requirementLow = 0;
+            _requirementHigh = double.PositiveInfinity;
+        }
+        else if (exp > oldExp && percent >= oldPct && consistent != false)
         {
             // Normal gain. Must be seen twice if the requirement isn't known well enough to check it.
             if (consistent is null && !ConfirmedTwice(exp, percent)) return false;
@@ -123,8 +136,10 @@ public sealed class ExpTracker(TimeProvider? time = null)
             if (!ConfirmedTwice(exp, percent)) return false;
             _requirementLow = 0;
             _requirementHigh = double.PositiveInfinity;
+            suspect = true;
         }
 
+        _suspect = suspect;
         _current = (exp, percent);
         _pending = null;
         Narrow(exp, percent);

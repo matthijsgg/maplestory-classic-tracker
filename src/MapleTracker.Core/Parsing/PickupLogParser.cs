@@ -126,8 +126,43 @@ public sealed class PickupLogParser
 
     /// <summary>Undo the most common OCR slips in this font before matching.</summary>
     public static string Normalize(string line) =>
-        Regex.Replace(line, @"\s+", " ").Trim()
+        RepairWords(Regex.Replace(line, @"\s+", " ").Trim()
             .Replace("YOLI", "You", StringComparison.Ordinal)
             .Replace("Y0u", "You", StringComparison.Ordinal)
-            .Replace("rnesos", "mesos", StringComparison.Ordinal); // an m read as "rn"
+            .Replace("rnesos", "mesos", StringComparison.Ordinal)); // an m read as "rn"
+
+    /// <summary>The fixed words the message patterns need ("You have" is optional in all of them).</summary>
+    private static readonly string[] MessageWords = ["gained", "mesos", "received", "EXP", "earned"];
+
+    /// <summary>
+    /// Repairs the fixed words of the messages when the reader lost a letter or two ("?ceived", "ga?ned",
+    /// "EX?", "?nesos", "uained"), so the line still matches; one unreadable letter used to lose the whole line.
+    /// Only words with an unknown character ('?') are repaired, or long ones a single letter off, and short
+    /// ones ("EXP") only letter for letter, so item names ("Meso Sack", "?o?s") are left alone. Words with
+    /// digits (amounts, "x1") are never touched.
+    /// </summary>
+    private static string RepairWords(string line) =>
+        Regex.Replace(line, @"[^\s(]+", m => RepairWord(m.Value));
+
+    private static string RepairWord(string token)
+    {
+        if (token.Any(char.IsAsciiDigit)) return token;
+        var word = token.Trim('\'', '"', '`', '.');
+        if (word.Length == 0) return token;
+        var unknown = word.Contains('?');
+        foreach (var kw in MessageWords)
+        {
+            if (string.Equals(word, kw, StringComparison.OrdinalIgnoreCase)) return kw;
+            if (word.Count(char.IsLetter) < (kw.Length + 1) / 2) continue;
+            if (kw.Length < 5)
+            {
+                if (unknown && word.Length == kw.Length && FuzzyText.Distance(word.ToUpperInvariant(), kw) == 0) return kw;
+                continue;
+            }
+            var allowed = unknown ? (kw.Length >= 6 ? 2 : 1) : word.Length >= 6 && kw.Length >= 6 ? 1 : 0;
+            if (allowed == 0) continue;
+            if (FuzzyText.Distance(word.ToLowerInvariant(), kw.ToLowerInvariant()) <= allowed) return kw;
+        }
+        return token;
+    }
 }

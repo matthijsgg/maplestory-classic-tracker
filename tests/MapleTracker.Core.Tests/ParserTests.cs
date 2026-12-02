@@ -22,6 +22,10 @@ public class StatusTextParserTests
     [Theory]
     [InlineData("?P23.785")]           // no percentage
     [InlineData("?P23.785[169.30%]")]  // impossible percentage
+    [InlineData("?P3.?47[6.87%]")]     // a digit unreadable: not EXP 47 (seen at 1920×1080, where it counted as a gain)
+    [InlineData("?P2.8?0[5.98%]")]
+    [InlineData("?P?505[3.19%]")]
+    [InlineData("?P?.505[3.19%]")]
     [InlineData("")]
     public void Rejects_incomplete_exp(string text) => Assert.Null(StatusTextParser.ParseExp(text));
 
@@ -51,11 +55,34 @@ public class PickupLogParserTests
     [InlineData("You have gained mesos ( +7 )", 7)]
     [InlineData("YOLI have gained mesos (+19)", 19)]
     [InlineData("You have gained mesos (+21)", 21)] // live Classic, 2026-11
+    // A letter of a fixed word unreadable or misread (often at 1920×1080): the amount is intact, so it counts.
+    [InlineData("You have gained ?nesos (+15)", 15)]
+    [InlineData("Y?u h?v? gained ?nesos (+7)", 7)]
+    [InlineData("You ha?e uained rnesos (+14)", 14)]
+    [InlineData("'?ou have gained mesos'(+12)", 12)]
     public void Mesos(string line, long amount)
     {
         var e = _parser.Parse(line);
         Assert.Equal(new PickupEvent(PickupKind.Mesos, amount), e);
     }
+
+    [Theory]
+    [InlineData("You ?ceived EXP (+6)", 6)]
+    [InlineData("You received ?XP (+8)", 8)]
+    [InlineData("'?ou received EX? (+26)", 26)]
+    public void Exp_with_an_unreadable_letter(string line, long amount) =>
+        Assert.Equal(new PickupEvent(PickupKind.Exp, amount), _parser.Parse(line));
+
+    [Theory]
+    [InlineData("You re?eived EXP ?+?")]          // the amount itself unreadable: never guessed
+    [InlineData("You have gained ?nesos (+1?)")]
+    [InlineData("?? ?????? ??sos (+11)")]          // too little read to be sure it is mesos
+    public void Unreadable_amounts_or_words_count_nothing(string line) =>
+        Assert.True(_parser.Parse(line) is null or { Kind: PickupKind.Item });
+
+    [Fact]
+    public void Item_names_are_not_repaired_into_message_words() =>
+        Assert.Equal(new PickupEvent(PickupKind.Item, 1, "Meso Sack", "Etc"), _parser.Parse("Meso Sack x1 earned. (Etc)"));
 
     [Theory]
     [InlineData("Charm of the Undead (+1) earned (Etc)", "Charm of the Undead", 1, "Etc")]

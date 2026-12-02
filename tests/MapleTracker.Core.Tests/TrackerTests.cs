@@ -287,6 +287,31 @@ public class ExpTrackerTests
     }
 
     [Fact]
+    public void A_step_from_a_followed_misread_counts_nothing()
+    {
+        // From a 1920×1080 session (level 25, 47,200 EXP per level): a misread "0" was read twice and followed,
+        // and the next correct reading then counted all 2,822 EXP as gained.
+        static decimal Pct(long exp) => Math.Round(exp * 100m / 47_200m, 2);
+        var t = new ExpTracker(_time);
+        foreach (var e in new long[] { 2600, 2700, 2775 }) Feed(t, e, Pct(e));
+        var before = t.GainedSession;
+
+        Feed(t, 0, 5.88m);           // misread, read twice: followed
+        Feed(t, 2822, Pct(2822));    // correct again
+        Assert.Equal(before, t.GainedSession);
+
+        Feed(t, 47, 6.87m);          // "3.?47[6.87%]" before the parser rejected it
+        Feed(t, 3241, Pct(3241));
+        Assert.Equal(before, t.GainedSession);
+        Assert.Equal(0, t.LevelUps);
+        Assert.Equal(0, t.Deaths);
+
+        Feed(t, 3300, Pct(3300));    // normal gains count again
+        Feed(t, 3400, Pct(3400));
+        Assert.Equal(before + 159, t.GainedSession);
+    }
+
+    [Fact]
     public void No_rate_in_the_first_minute()
     {
         var t = new ExpTracker(_time);

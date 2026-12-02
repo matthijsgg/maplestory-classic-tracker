@@ -42,7 +42,8 @@ public static partial class StatusTextParser
 
     private static string Digits(string s) => new(s.Where(char.IsAsciiDigit).ToArray());
 
-    [GeneratedRegex(@"(?<exp>\d[\d.,]*)\[(?<pct>\d[\d.,]*)[%?]?\]")]
+    // The EXP number must be whole: "3.?47[6.87%]" (a digit unreadable) is not EXP 47.
+    [GeneratedRegex(@"(?<![\d?])(?<!\?[.,])(?<exp>\d[\d.,]*)\[(?<pct>\d[\d.,]*)[%?]?\]")]
     private static partial Regex ExpPattern();
 
     // The slash is tiny at low resolutions and is sometimes read as '%' or '?'; inside [a?b] it can only be a slash.
