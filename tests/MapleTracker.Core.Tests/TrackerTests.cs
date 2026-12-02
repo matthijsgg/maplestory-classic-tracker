@@ -1,38 +1,170 @@
+using MapleTracker.Core.Parsing;
 using MapleTracker.Core.Pricing;
 using MapleTracker.Core.Tracking;
 using Microsoft.Extensions.Time.Testing;
 
 namespace MapleTracker.Core.Tests;
 
-public class PickupLogDeduplicatorTests
+public class PickupLogTrackerTests
 {
-    [Fact]
-    public void Counts_each_line_once_as_the_log_scrolls()
+    private readonly FakeTimeProvider _time = new();
+    private readonly PickupLogTracker _log;
+
+    public PickupLogTrackerTests() => _log = new PickupLogTracker(new PickupLogParser(), _time);
+
+    /// <summary>One read of the log, 250 ms after the previous one. Lines are (row, text); the bottom row is 10.</summary>
+    private List<string> Read(params (int Row, string Text)[] lines)
     {
-        var d = new PickupLogDeduplicator();
-        Assert.Equal(["A (+7)"], d.Feed(["A (+7)"]));
-        Assert.Equal(["B (+16)"], d.Feed(["A (+7)", "B (+16)"]));
-        Assert.Empty(d.Feed(["A (+7)", "B (+16)"]));            // nothing new
-        Assert.Equal(["C (+3)"], d.Feed(["B (+16)", "C (+3)"])); // A faded out at the top
-        Assert.Empty(d.Feed(["C (+3)"]));                        // B faded too
+        _time.Advance(TimeSpan.FromMilliseconds(250));
+        return _log.Feed(lines.Select(l => new PickupLogLine(l.Row, l.Text)).ToList())
+            .Select(e => $"{e.Kind} {e.Amount}{(e.ItemName is null ? "" : " " + e.ItemName)}").ToList();
+    }
+
+    private const string Exp6 = "You received EXP (+6)", Exp4 = "You received EXP (+4)", Mesos14 = "You have gained mesos (+14)";
+
+    [Fact]
+    public void Counts_each_message_once_as_the_log_scrolls_and_fades()
+    {
+        Assert.Equal(["Exp 6"], Read((10, Exp6)));
+        Assert.Empty(Read((10, Exp6)));                                       // read again
+        Assert.Equal(["Mesos 14"], Read((9, Exp6), (10, Mesos14)));           // pushed up by a new message
+        Assert.Equal(["Exp 4"], Read((8, Exp6), (9, Mesos14), (10, Exp4)));
+        Assert.Empty(Read((9, Mesos14), (10, Exp4)));                         // the oldest faded out
+        Assert.Empty(Read((10, Exp4)));
     }
 
     [Fact]
     public void Identical_messages_in_a_row_are_counted_separately()
     {
-        var d = new PickupLogDeduplicator();
-        d.Feed(["mesos (+7)"]);
-        Assert.Equal(["mesos (+7)"], d.Feed(["mesos (+7)", "mesos (+7)"]));
-        Assert.Equal(["mesos (+7)"], d.Feed(["mesos (+7)", "mesos (+7)", "mesos (+7)"]));
+        Assert.Single(Read((10, Exp4)));
+        Assert.Single(Read((9, Exp4), (10, Exp4)));
+        Assert.Single(Read((8, Exp4), (9, Exp4), (10, Exp4)));
+        Assert.Empty(Read((8, Exp4), (9, Exp4), (10, Exp4)));
+        Assert.Equal(2, Read((6, Exp4), (7, Exp4), (8, Exp4), (9, Exp6), (10, Exp6)).Count);
     }
 
     [Fact]
-    public void Tolerates_small_ocr_differences_but_not_different_numbers()
+    public void Differently_misread_readings_of_one_line_count_once()
     {
-        var d = new PickupLogDeduplicator();
-        d.Feed(["You have gained mesos (+16)"]);
-        Assert.Empty(d.Feed(["You have gainad mesos (+16)"]));               // one letter misread
-        Assert.Single(d.Feed(["You have gainad mesos (+16)", "You have gained mesos (+18)"]));
+        // As in a real session: each read of a line comes out a little different, and lines go missing now and then.
+        Assert.Equal(["Exp 10"], Read((10, "You received EXP (+10)")));
+        Assert.Empty(Read((9, "You received EX? (+10?"), (10, "?ou have gained mesos (+14)"))); // not sure yet
+        Assert.Equal(["Mesos 14"], Read((9, ". '?ou received EXP (+10)"), (10, "You have gained rnesos (+14)")));
+        Assert.Equal(["Exp 12"], Read((8, "You received EXP (+10)"), (9, "You ?ave gained mesos (+14)"), (10, "You received EXP (+12)")));
+        Assert.Empty(Read((8, "'?ou received EXP (+1.0)"), (10, "?u received EXP.(+12)")));      // mesos line not read
+        Assert.Empty(Read((8, "You received EXP (+10)"), (9, "You have qained'meso? (+14)"), (10, "You recejved EXP (+12)")));
+    }
+
+    [Fact]
+    public void A_line_only_ever_half_read_counts_from_readings_that_agree()
+    {
+        Assert.Empty(Read((10, "Tree Bran? x1 earned. (Etc)")));
+        Assert.Equal(["Item 1 Tree Branch"], Read((10, "Tree Branch ?1 earned. (Etc)")));
+        Assert.Empty(Read((10, "Tree Bran?h x1 earned. (Et?)")));
+    }
+
+    [Fact]
+    public void A_line_that_fades_before_it_is_sure_counts_from_its_best_reading()
+    {
+        Assert.Empty(Read((10, "?ou have gained mesos (+8)")));
+        Assert.Empty(Read());
+        Assert.Empty(Read());
+        _time.Advance(TimeSpan.FromSeconds(1));
+        Assert.Equal(["Mesos 8"], Read());
+    }
+
+    [Fact]
+    public void The_same_message_again_after_the_log_emptied_counts_again()
+    {
+        Assert.Single(Read((10, Exp6)));
+        for (var i = 0; i < 6; i++) Read(); // faded out
+        Assert.Single(Read((10, Exp6)));
+    }
+
+    [Fact]
+    public void Different_numbers_are_different_messages()
+    {
+        Assert.Single(Read((10, Exp4)));
+        Assert.Equal(["Exp 6"], Read((9, Exp4), (10, Exp6)));
+        Assert.Empty(Read((9, "You received EXP (+4?"), (10, "You received EXP (+6?")));
+    }
+
+    [Fact]
+    public void Lines_that_are_not_pickups_keep_their_place_but_are_not_counted()
+    {
+        Assert.Single(Read((10, Exp6)));
+        Assert.Empty(Read((9, Exp6), (10, "You can't get anymore items.")));
+        Assert.Single(Read((8, Exp6), (9, "You can? get anyrnore iterns."), (10, Exp6)));
+    }
+}
+
+public class FuzzyTextTests
+{
+    [Theory]
+    [InlineData("Tree Bran?", "Tree Branch")]
+    [InlineData("??en Mushroo", "Green Mushroo")]
+    [InlineData("Bran??", "Tree Branch")]        // start of the line hidden
+    [InlineData("?guish? ?guid", "?guishy ?guid")]
+    public void Same_name(string a, string b)
+    {
+        Assert.True(FuzzyText.SameName(a, b, allowCutStart: true));
+        Assert.True(FuzzyText.SameName(b, a, allowCutStart: true));
+    }
+
+    [Theory]
+    [InlineData("Red Potion", "Blue Potion")]
+    [InlineData("?ed Potion", "Blue Potion")]
+    [InlineData("Tree Branch", "?ree ?ranches")]
+    [InlineData("tion", "Red Potion")]           // too little of it to tell
+    public void Not_the_same_name(string a, string b) => Assert.False(FuzzyText.SameName(a, b, allowCutStart: true));
+
+    [Theory]
+    [InlineData("Victoria Road: Henesys Hunting Ground I", "Victoria Road: Henesys Hunting Groundl", true)]
+    [InlineData("Victoria Road: Henesys Hunting Ground I", "Victoria Road: Henesys Hunting Ground 1", true)]
+    [InlineData("Victoria Road: Henesys Hunting Ground I", "Victoria Road: Henesys Hunting Ground II", false)]
+    public void Map_names(string a, string b, bool same) => Assert.Equal(same, MapNames.Same(a, b));
+}
+
+public class DropTrackerTests
+{
+    [Fact]
+    public void Names_with_unknown_characters_count_towards_the_same_item()
+    {
+        var drops = new DropTracker();
+        drops.Add("?guish? ?guid", 1, "Etc");
+        drops.Add("?guishy ?guid", 1, "Etc");
+        drops.Add("?guish? ?guid", 2, "Etc");
+        drops.Add("Tree Branch", 1, "Etc");
+        drops.Add("?ree ?ranch", 1, "Etc");
+        drops.Add("?ree ?ranches", 1, "Etc"); // more letters than '?' can stand for: another item
+
+        Assert.Equal(3, drops.Entries.Count);
+        Assert.Equal(4, drops.Entries.Single(e => e.Item == "?guishy ?guid").Count); // most complete spelling kept
+        Assert.Equal(2, drops.Entries.Single(e => e.Item == "Tree Branch").Count);
+    }
+
+    [Fact]
+    public void Misreadings_from_a_real_session_join_their_item()
+    {
+        var drops = new DropTracker();
+        foreach (var name in new[] { "Bran??", "Tree Bran?", "Tree Branch", "??en Mushroo", "Green Mushroo", "Pie Flour" })
+            drops.Add(name, 1, "Etc");
+
+        Assert.Equal(["Green Mushroo", "Pie Flour", "Tree Branch"], drops.Entries.Select(e => e.Item).Order());
+        Assert.Equal(3, drops.Entries.Single(e => e.Item == "Tree Branch").Count);
+        Assert.Equal(2, drops.Entries.Single(e => e.Item == "Green Mushroo").Count);
+    }
+
+    [Fact]
+    public void Known_characters_must_match()
+    {
+        var drops = new DropTracker();
+        drops.Add("Red Potion", 1, "Use");
+        drops.Add("Blue Potion", 1, "Use");
+        drops.Add("?ed Potion", 1, "?se");
+        Assert.Equal(2, drops.Entries.Single(e => e.Item == "Red Potion").Count);
+        Assert.Equal("Use", drops.Entries.Single(e => e.Item == "Red Potion").Tab);
+        Assert.Equal(1, drops.Entries.Single(e => e.Item == "Blue Potion").Count);
     }
 }
 

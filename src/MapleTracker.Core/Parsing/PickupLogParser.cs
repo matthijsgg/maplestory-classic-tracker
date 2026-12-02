@@ -25,16 +25,41 @@ public sealed class PickupPatterns
 
     public List<string> Items { get; set; } =
     [
-        // Classic playtest: "Charm of the Undead (+1) earned (Etc)" (exact live wording still to be confirmed)
-        @"^(?:You\s+have\s+gained\s+)?(?<item>[A-Za-z'][\w' :\-\.]*?)\s*(?:\(\s*\+?\s*(?<amount>\d+)\s*\)|[x×]\s*(?<amount>\d+))?\s*earned\.?\s*(?:\((?<tab>[A-Za-z\-]+)\))?",
+        // Classic: "Maple Leaf x1 earned. (Etc)", "Green Mushroo... x1 earned. (Etc)"; playtest:
+        // "Charm of the Undead (+1) earned (Etc)". The quantity is required, so a half-read line is no drop.
+        // '?' is a character the glyph reader doesn't know yet ("?ree ?ranch ?1 earned. (Etc)"): the name
+        // may contain some (see PickupLogParser), and the x before the quantity may be one or two of them.
+        @"^(?:You\s+have\s+gained\s+)?(?<item>[A-Za-z'?][\w' :\-\.?]*?)\s*(?:\(\s*\+?\s*(?<amount>\d+)\s*\)|(?:[x×]|\?{1,2})\s*(?<amount>\d+))\s*earned\.?\s*(?:\((?<tab>[A-Za-z\-?]+)\))?",
         // Old GMS: "You have gained an item (Red Potion)" / "You have gained items (Red Potion x 3)"
         @"gained\s+(?:an\s+)?items?\s*\((?<item>[^)]+?)(?:\s*[x×]\s*(?<amount>\d+))?\)",
     ];
 
     public List<string> Exp { get; set; } =
     [
-        @"(?:gained\s+experience|received\s+EXP)\s*\(\s*\+?\s*(?<amount>[\d.,]+)\s*\)",
+        // "EXP" with any 1–3 characters for the X, which the pickup glyph reader sometimes splits in two.
+        @"(?:gained\s+experience|received\s+E\S{1,3}P)\s*\(\s*\+?\s*(?<amount>[\d.,]+)\s*\)",
     ];
+
+    /// <summary>Earlier default patterns, replaced by the current defaults when settings are loaded.</summary>
+    private static readonly Dictionary<string, string> Replaced = new()
+    {
+        [@"^(?:You\s+have\s+gained\s+)?(?<item>[A-Za-z'][\w' :\-\.]*?)\s*(?:\(\s*\+?\s*(?<amount>\d+)\s*\)|[x×]\s*(?<amount>\d+))\s*earned\.?\s*(?:\((?<tab>[A-Za-z\-]+)\))?"] =
+            new PickupPatterns().Items[0],
+        [@"^(?:You\s+have\s+gained\s+)?(?<item>[A-Za-z'][\w' :\-\.]*?)\s*(?:\(\s*\+?\s*(?<amount>\d+)\s*\)|[x×]\s*(?<amount>\d+))?\s*earned\.?\s*(?:\((?<tab>[A-Za-z\-]+)\))?"] =
+            new PickupPatterns().Items[0],
+        [@"(?:gained\s+experience|received\s+EXP)\s*\(\s*\+?\s*(?<amount>[\d.,]+)\s*\)"] = new PickupPatterns().Exp[0],
+    };
+
+    /// <summary>
+    /// Settings files keep the patterns they were saved with. Patterns that are an earlier default are
+    /// replaced by the current one; patterns the user changed are left alone.
+    /// </summary>
+    public void Upgrade()
+    {
+        foreach (var list in new[] { Mesos, Items, Exp })
+            for (var i = 0; i < list.Count; i++)
+                if (Replaced.TryGetValue(list[i], out var current)) list[i] = current;
+    }
 }
 
 public sealed class PickupLogParser
@@ -74,8 +99,7 @@ public sealed class PickupLogParser
             switch (kind)
             {
                 case PickupKind.Item:
-                    var item = m.Groups["item"].Value.Trim(' ', '.', ':', '-');
-                    if (item.Length < 2) continue;
+                    if (ItemName(m.Groups["item"].Value) is not { } item) continue;
                     var qty = digits.Length is > 0 and <= 5 ? long.Parse(digits) : 1;
                     var tab = m.Groups["tab"].Success ? m.Groups["tab"].Value : null;
                     return new PickupEvent(PickupKind.Item, qty, item, tab);
@@ -87,9 +111,23 @@ public sealed class PickupLogParser
         return null;
     }
 
+    /// <summary>
+    /// The item name, or null if too little of it was read. Leading words without letters are scenery in
+    /// front of the line ("?'' '?? Maple Leaf"). Characters the glyph reader doesn't know yet come out as
+    /// '?': a name with a few ("?ree ?ranch") still counts, as long as most of it are letters.
+    /// </summary>
+    private static string? ItemName(string raw)
+    {
+        var words = raw.Split(' ', StringSplitOptions.RemoveEmptyEntries).SkipWhile(w => !w.Any(char.IsLetter));
+        var name = string.Join(' ', words).Trim(' ', '.', ':', '-', '\'');
+        var letters = name.Count(char.IsLetter);
+        return name.Length >= 2 && letters >= 2 && letters >= 2 * name.Count(c => c == '?') ? name : null;
+    }
+
     /// <summary>Undo the most common OCR slips in this font before matching.</summary>
     public static string Normalize(string line) =>
         Regex.Replace(line, @"\s+", " ").Trim()
             .Replace("YOLI", "You", StringComparison.Ordinal)
-            .Replace("Y0u", "You", StringComparison.Ordinal);
+            .Replace("Y0u", "You", StringComparison.Ordinal)
+            .Replace("rnesos", "mesos", StringComparison.Ordinal); // an m read as "rn"
 }

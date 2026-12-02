@@ -38,17 +38,25 @@ public sealed class StatusBarReader(GlyphClassifier classifier)
     /// <summary>
     /// Finds the HP/MP/EXP fields from OCR text anywhere in the bottom part of the frame.
     /// Only the label positions are used; OCR's reading of the digits is ignored.
+    /// Other text can contain "EXP" too (the pickup log's "You received EXP", chat), so the EXP label with
+    /// HP and MP labels on its row wins; among equals, the lowest one.
     /// </summary>
-    public static StatusBarLayout? Find(IReadOnlyList<TextLine> lines, int frameWidth, int frameHeight)
+    public static StatusBarLayout? Find(IReadOnlyList<TextLine> lines, int frameWidth, int frameHeight) =>
+        FindScored(lines, frameWidth, frameHeight)?.Layout;
+
+    /// <returns>The layout, and how many of the HP and MP labels were found next to the EXP label (0–2).</returns>
+    private static (StatusBarLayout Layout, int Score)? FindScored(IReadOnlyList<TextLine> lines, int frameWidth, int frameHeight)
     {
         var words = lines.SelectMany(l => l.Words).Where(w => w.Box.Y > frameHeight * 0.55).ToList();
-        var exp = words.Where(w => Starts(w.Text, "EX")).OrderByDescending(w => w.Box.Y).FirstOrDefault();
-        if (exp is null) return null;
-
+        var best = words.Where(w => Starts(w.Text, "EX"))
+            .Select(exp => (Exp: exp, Hp: LabelLeftOf(words, exp, "HP"), Mp: LabelLeftOf(words, exp, "MP")))
+            .Select(c => (c.Exp, c.Hp, c.Mp, Score: (c.Hp is null ? 0 : 1) + (c.Mp is null ? 0 : 1)))
+            .OrderByDescending(c => c.Score)
+            .ThenByDescending(c => c.Exp.Box.Y)
+            .FirstOrDefault();
+        if (best.Exp is not { } exp) return null;
+        var (hp, mp) = (best.Hp, best.Mp);
         var h = Math.Max(6, exp.Box.Height);
-        bool SameRow(TextWord w) => Math.Abs(w.Box.Y + w.Box.Height / 2 - (exp.Box.Y + exp.Box.Height / 2)) <= h;
-        var hp = words.Where(w => Starts(w.Text, "HP") && SameRow(w) && w.Box.X < exp.Box.X).MaxBy(w => w.Box.X);
-        var mp = words.Where(w => Starts(w.Text, "MP") && SameRow(w) && w.Box.X < exp.Box.X).MaxBy(w => w.Box.X);
 
         var top = exp.Box.Y - (int)(h * 0.35);
         var bottom = exp.Box.Bottom + (int)(h * 0.35);
@@ -61,19 +69,29 @@ public sealed class StatusBarReader(GlyphClassifier classifier)
         PixelRect? mpRect = mp is null ? null : Field(mp, exp.Box.X - 1);
         var fallback = PixelRect.FromEdges(Math.Max(0, exp.Box.X - 30 * h), top, exp.Box.X - 1, bottom)
             .ClampTo(frameWidth, frameHeight);
-        return new StatusBarLayout(hpRect, mpRect, expRect, fallback);
+        return (new StatusBarLayout(hpRect, mpRect, expRect, fallback), best.Score);
     }
 
     /// <summary>
-    /// Find using a full-frame OCR result; if the labels were too small to recognise, OCR the bottom of the
-    /// frame again at double size.
+    /// Find using a full-frame OCR result. The labels are small, and which OCR pass recognises all three
+    /// depends on the window size and the OCR language, so until EXP is found with HP and MP next to it, the
+    /// bottom of the frame is read again at double size: cleaned up (keeping only light text), then plain.
     /// </summary>
     public static async Task<StatusBarLayout?> FindAsync(TextFinder ocr, Frame frame, IReadOnlyList<TextLine> fullFrameLines)
     {
-        var layout = Find(fullFrameLines, frame.Width, frame.Height);
-        if (layout is not null) return layout;
+        var best = FindScored(fullFrameLines, frame.Width, frame.Height);
         var bottom = PixelRect.FromEdges(0, (int)(frame.Height * 0.6), frame.Width, frame.Height);
-        return Find(await ocr.ReadAsync(frame, bottom, scale: 2), frame.Width, frame.Height);
+        foreach (var lightOnly in new[] { true, false })
+        {
+            if (best is { Score: 2 }) break;
+            var lines = lightOnly
+                ? await ocr.ReadAsync(frame, bottom, scale: 2, pad: 4,
+                    preprocess: f => ImageOps.LightTextToBlackOnWhite(f, minLuminance: 180, maxSaturation: 255))
+                : await ocr.ReadAsync(frame, bottom, scale: 2);
+            if (FindScored(lines, frame.Width, frame.Height) is { } found && (best is null || found.Score > best.Value.Score))
+                best = found;
+        }
+        return best?.Layout;
     }
 
     public StatusBarReading Read(Frame frame, StatusBarLayout layout)
@@ -108,6 +126,15 @@ public sealed class StatusBarReader(GlyphClassifier classifier)
         var mask = InkMask.LightText(frame, region, maxSaturation: 255);
         var glyphs = GlyphSegmenter.Segment(mask, maxGapFactor);
         return classifier.Read(glyphs);
+    }
+
+    /// <summary>The nearest word starting with <paramref name="label"/> on the same row, left of <paramref name="exp"/>.</summary>
+    private static TextWord? LabelLeftOf(IEnumerable<TextWord> words, TextWord exp, string label)
+    {
+        var h = Math.Max(6, exp.Box.Height);
+        return words.Where(w => Starts(w.Text, label) && w.Box.X < exp.Box.X &&
+                                Math.Abs(w.Box.Y + w.Box.Height / 2 - (exp.Box.Y + exp.Box.Height / 2)) <= h)
+            .MaxBy(w => w.Box.X);
     }
 
     private static bool Starts(string text, string prefix) =>

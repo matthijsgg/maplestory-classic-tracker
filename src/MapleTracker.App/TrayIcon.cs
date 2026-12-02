@@ -21,31 +21,38 @@ internal sealed record TrayActions(
     Action<int> ToggleTimer,
     Action<int> ResetTimer,
     Action ResetSession,
-    Action OpenSettings,
+    Action<string?> OpenMainWindow,
     Action OpenDataFolder,
     Func<bool> Diagnostics,
     Action<bool> SetDiagnostics,
+    Func<bool> Recording,
+    Action<bool> SetRecording,
     Action Exit);
 
-/// <summary>The tray icon and its menu: the main way to control the tracker.</summary>
+/// <summary>
+/// The tray icon and its menu, there for as long as MapleTracker runs: quick control while the main window is
+/// minimized or behind the game.
+/// </summary>
 internal sealed class TrayIcon : IDisposable
 {
     private readonly NotifyIcon _icon;
 
-    public TrayIcon(TrayActions a, string arrangeKey, string resetKey)
+    public TrayIcon(TrayActions a, string hotkeyText, string resetKey)
     {
         var menu = new ContextMenuStrip();
 
-        // First in the menu: the action used most while playing.
+        var open = new ToolStripMenuItem("Open MapleTracker", null, (_, _) => a.OpenMainWindow(null));
+        open.Font = new Font(open.Font, System.Drawing.FontStyle.Bold);
+        menu.Items.Add(open);
+        menu.Items.Add(new ToolStripMenuItem("Open stats window", null, (_, _) => a.OpenStatsWindow()));
         menu.Items.Add(new ToolStripMenuItem("Reset session" + (resetKey.Length > 0 ? $" ({resetKey})" : ""), null,
             (_, _) => a.ResetSession())
         {
-            Font = new Font(menu.Font, System.Drawing.FontStyle.Bold),
             ToolTipText = "Saves this session to sessions.jsonl and starts a new one. The timers are not affected.",
         });
         menu.Items.Add(new ToolStripSeparator());
 
-        var arrange = new ToolStripMenuItem($"Arrange panels ({arrangeKey})", null, (_, _) => a.ToggleEdit());
+        var arrange = new ToolStripMenuItem($"Arrange panels ({hotkeyText})", null, (_, _) => a.ToggleEdit());
         menu.Items.Add(arrange);
 
         var display = new ToolStripMenuItem("Show stats as");
@@ -61,7 +68,6 @@ internal sealed class TrayIcon : IDisposable
             display.DropDownItems.Add(item);
         }
         menu.Items.Add(display);
-        menu.Items.Add(new ToolStripMenuItem("Open stats window", null, (_, _) => a.OpenStatsWindow()));
 
         var shown = new ToolStripMenuItem("Show these stats");
         var sectionItems = new List<(string Id, ToolStripMenuItem Item)>();
@@ -74,21 +80,10 @@ internal sealed class TrayIcon : IDisposable
         }
         menu.Items.Add(shown);
 
+        // Filled when the menu opens: timers can be added and removed in the main window.
         var timers = new ToolStripMenuItem("Timers");
-        var timerItems = new List<(ToolStripMenuItem Toggle, ToolStripMenuItem Reset)>();
-        for (var i = 0; i < 2; i++)
-        {
-            var index = i;
-            if (i > 0) timers.DropDownItems.Add(new ToolStripSeparator());
-            var toggle = new ToolStripMenuItem("", null, (_, _) => a.ToggleTimer(index));
-            var reset = new ToolStripMenuItem("", null, (_, _) => a.ResetTimer(index));
-            timers.DropDownItems.Add(toggle);
-            timers.DropDownItems.Add(reset);
-            timerItems.Add((toggle, reset));
-        }
         menu.Items.Add(timers);
         menu.Items.Add(new ToolStripSeparator());
-        menu.Items.Add(new ToolStripMenuItem("Settings…", null, (_, _) => a.OpenSettings()));
         menu.Items.Add(new ToolStripMenuItem("Open data folder", null, (_, _) => a.OpenDataFolder()));
         var diag = new ToolStripMenuItem("Diagnostics: save log and screenshots")
         {
@@ -97,10 +92,17 @@ internal sealed class TrayIcon : IDisposable
         };
         diag.Click += (_, _) => a.SetDiagnostics(diag.Checked);
         menu.Items.Add(diag);
+        var record = new ToolStripMenuItem("Record pickup log (3 minutes)")
+        {
+            CheckOnClick = true,
+            ToolTipText = "Saves every read of the pickup log (the picture and what was read) in the data folder's 'recordings' folder, to measure and improve reading. Stops by itself after 3 minutes. Nothing is sent anywhere.",
+        };
+        record.Click += (_, _) => a.SetRecording(record.Checked);
+        menu.Items.Add(record);
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add(new ToolStripMenuItem("Exit", null, (_, _) => a.Exit()));
 
-        // Refresh every check mark and label when the menu opens: the stats window and Settings change them too.
+        // Refresh every check mark and label when the menu opens: the stats window and main window change them too.
         menu.Opening += (_, _) =>
         {
             var mode = a.Display();
@@ -108,15 +110,9 @@ internal sealed class TrayIcon : IDisposable
             arrange.Enabled = mode != StatsDisplay.Window;
             foreach (var (m, item) in modes) item.Checked = m == mode;
             foreach (var (id, item) in sectionItems) item.Checked = a.IsVisible(id);
-            var snapshots = a.Timers();
-            for (var i = 0; i < timerItems.Count && i < snapshots.Count; i++)
-            {
-                var t = snapshots[i];
-                var verb = t.Running ? "Pause" : t.Elapsed > TimeSpan.Zero ? "Resume" : "Start";
-                timerItems[i].Toggle.Text = $"{verb} {t.Name} ({Format.Clock(t.Elapsed)})";
-                timerItems[i].Reset.Text = $"Reset {t.Name}";
-            }
+            FillTimers(timers, a);
             diag.Checked = a.Diagnostics();
+            record.Checked = a.Recording();
         };
 
         _icon = new NotifyIcon
@@ -126,8 +122,10 @@ internal sealed class TrayIcon : IDisposable
             ContextMenuStrip = menu,
             Visible = true,
         };
-        _icon.DoubleClick += (_, _) => a.OpenStatsWindow();
+        _icon.DoubleClick += (_, _) => a.OpenMainWindow(null);
     }
+
+    public void Notify(string title, string text) => _icon.ShowBalloonTip(5000, title, text, ToolTipIcon.Info);
 
     public void SetStatus(string text) => _icon.Text = ("MapleTracker — " + text) is { Length: > 63 } t ? t[..63] : "MapleTracker — " + text;
 
@@ -135,6 +133,24 @@ internal sealed class TrayIcon : IDisposable
     {
         _icon.Visible = false;
         _icon.Dispose();
+    }
+
+    private static void FillTimers(ToolStripMenuItem menu, TrayActions a)
+    {
+        menu.DropDownItems.Clear();
+        var snapshots = a.Timers();
+        for (var i = 0; i < snapshots.Count; i++)
+        {
+            var index = i;
+            var t = snapshots[i];
+            if (i > 0) menu.DropDownItems.Add(new ToolStripSeparator());
+            var verb = t.Running ? "Pause" : t.Elapsed > TimeSpan.Zero ? "Resume" : "Start";
+            menu.DropDownItems.Add(new ToolStripMenuItem($"{verb} {t.Name} ({Format.Clock(t.Elapsed)})", null, (_, _) => a.ToggleTimer(index)));
+            menu.DropDownItems.Add(new ToolStripMenuItem($"Reset {t.Name}", null, (_, _) => a.ResetTimer(index)));
+        }
+        if (snapshots.Count > 0) menu.DropDownItems.Add(new ToolStripSeparator());
+        menu.DropDownItems.Add(new ToolStripMenuItem(snapshots.Count == 0 ? "Add a timer…" : "Add or rename timers…", null,
+            (_, _) => a.OpenMainWindow("Timers")));
     }
 
     /// <summary>A small orange "M" disc, drawn at runtime so the repo needs no binary icon file.</summary>

@@ -1,15 +1,19 @@
+using MapleTracker.Core.Parsing;
+
 namespace MapleTracker.Core.Tracking;
 
 /// <summary>A monster that lives on a map, with the EXP it gives a solo player (from meowdb, once allowed).</summary>
 public sealed record MobInfo(string Name, long Exp);
 
 /// <summary>
-/// Kills on one map, by mob when the map's mobs are known.
+/// One line of the kill list, over all maps: one per mob when the mob is known, otherwise one per EXP amount
+/// (so "5× 10 EXP" and "4× 4 EXP" become "5× Mob X" and "4× Mob Y" once mob data is available).
 /// <para><see cref="Mob"/> is null when the mob can't be told (no mob data yet, or party shares that fit
-/// several mobs). <see cref="Probable"/>: named from a party share, not from an exact solo amount.
+/// several mobs). <see cref="ExpEach"/>: the EXP per kill, null when the line covers several amounts.
+/// <see cref="Probable"/>: named from a party share, not from an exact solo amount.
 /// <see cref="Estimated"/>: kills whose message was missed, worked out from the status bar.</para>
 /// </summary>
-public sealed record KillLine(string Map, string? Mob, long Kills, long Exp, bool Probable, bool Estimated = false);
+public sealed record KillLine(string? Mob, long? ExpEach, long Kills, long Exp, bool Probable, bool Estimated = false);
 
 public sealed record KillStats(
     long Seen,
@@ -20,7 +24,8 @@ public sealed record KillStats(
     double? Multiplier,
     bool MobDataAvailable,
     IReadOnlyList<KillLine> Lines,
-    IReadOnlyDictionary<string, IReadOnlyDictionary<long, long>> AmountsByMap)
+    IReadOnlyDictionary<string, IReadOnlyDictionary<long, long>> AmountsByMap,
+    long OverCountedExp = 0)
 {
     public long Total => Seen + EstimatedMissed;
 }
@@ -33,7 +38,8 @@ public sealed record KillStats(
 /// message explains (after a few seconds' grace) is turned into estimated kills, using the typical amount
 /// per kill on that map. Large unexplained jumps are not kills (quests, events) and are kept apart.</item>
 /// <item>The amounts per map are kept, so mobs can be named whenever mob data becomes available, also for
-/// kills made before. Without mob data, kills are not grouped.</item>
+/// kills made before. The list itself is not split by map: without mob data it has one line per EXP amount,
+/// with it one line per mob.</item>
 /// <item>Solo, a mob always gives the same EXP, so an exact match names it. A shared multiplier (an EXP event)
 /// is detected. In a party the share varies; a mob is only named when the amount fits just one mob on the map.</item>
 /// </list>
@@ -57,13 +63,20 @@ public sealed class KillTracker(TimeProvider? time = null)
     private static readonly double[] Multipliers = [1, 1.1, 1.2, 1.25, 1.3, 1.5, 2, 2.5, 3, 4];
 
     private readonly TimeProvider _time = time ?? TimeProvider.System;
-    private readonly Dictionary<string, MapKills> _maps = new(StringComparer.OrdinalIgnoreCase);
+    // Keyed so that readings of one map name ("Ground I", "Groundl") are one map.
+    private readonly Dictionary<string, MapKills> _maps = new(MapNames.Comparer);
     private readonly LinkedList<(DateTimeOffset At, long Exp, string Map)> _barUnexplained = new();
     private readonly LinkedList<(DateTimeOffset At, long Exp)> _messageCredit = new();
 
     public long Seen { get; private set; }
     public long EstimatedMissed { get; private set; }
     public long OtherExp { get; private set; }
+
+    /// <summary>
+    /// EXP from messages that the status bar never showed (credit expired after <see cref="CreditExpiry"/>):
+    /// messages counted more often than they appeared, or misread amounts. Should stay near zero.
+    /// </summary>
+    public long OverCountedExp { get; private set; }
 
     /// <summary>One EXP message read from the pickup log: one kill.</summary>
     public void Kill(long exp, string? map)
@@ -110,44 +123,57 @@ public sealed class KillTracker(TimeProvider? time = null)
         var lines = new List<KillLine>();
         double? multiplier = null;
         var anyData = false;
-        foreach (var (name, m) in _maps)
+        long missed = 0, missedExp = 0;
+        foreach (var m in _maps.Values)
         {
-            var mobs = name == UnknownMap ? null : mobsForMap?.Invoke(name);
+            var mobs = m.Name == UnknownMap ? null : mobsForMap?.Invoke(m.Name);
             if (mobs is { Count: > 0 })
             {
                 anyData = true;
-                var (named, k) = Identify(name, m, mobs);
+                var (named, k) = Identify(m, mobs);
                 lines.AddRange(named);
                 if (k != 1) multiplier = k;
             }
-            else if (m.SeenKills > 0)
+            else
             {
-                lines.Add(new KillLine(name, null, m.SeenKills, m.SeenExp, false));
+                lines.AddRange(m.Amounts.Select(a => new KillLine(null, a.Key, a.Value, a.Key * a.Value, false)));
             }
-            if (m.Missed > 0) lines.Add(new KillLine(name, null, m.Missed, m.MissedExp, false, Estimated: true));
+            missed += m.Missed;
+            missedExp += m.MissedExp;
         }
 
         var total = Seen + EstimatedMissed;
         var hours = playTime.TotalHours;
+        var merged = MergeLines(lines);
+        if (missed > 0) merged.Add(new KillLine(null, null, missed, missedExp, false, Estimated: true));
         return new KillStats(Seen, EstimatedMissed,
             _maps.Values.Sum(m => m.SeenExp + m.MissedExp), OtherExp,
             hours >= 1.0 / 60 ? total / hours : 0, multiplier, anyData,
-            MergeLines(lines),
-            _maps.ToDictionary(kv => kv.Key, kv => (IReadOnlyDictionary<long, long>)new SortedDictionary<long, long>(kv.Value.Amounts)));
+            merged,
+            _maps.Values.ToDictionary(m => m.Name, m => (IReadOnlyDictionary<long, long>)new SortedDictionary<long, long>(m.Amounts)),
+            OverCountedExp);
     }
 
-    /// <summary>Lines with the same map, mob and certainty become one; biggest first.</summary>
+    /// <summary>
+    /// Lines for the same mob (or, unnamed, the same EXP amount) on any map become one; most kills first.
+    /// </summary>
     private static List<KillLine> MergeLines(List<KillLine> lines) =>
-        lines.GroupBy(l => (l.Map, l.Mob, l.Probable, l.Estimated))
-            .Select(g => new KillLine(g.Key.Map, g.Key.Mob, g.Sum(l => l.Kills), g.Sum(l => l.Exp), g.Key.Probable, g.Key.Estimated))
+        lines.GroupBy(l => (l.Mob, Amount: l.Mob is null ? l.ExpEach : null, l.Probable))
+            .Select(g =>
+            {
+                var amounts = g.Select(l => l.ExpEach).Distinct().ToList();
+                return new KillLine(g.Key.Mob, amounts.Count == 1 ? amounts[0] : null,
+                    g.Sum(l => l.Kills), g.Sum(l => l.Exp), g.Key.Probable);
+            })
             .OrderByDescending(l => l.Kills)
+            .ThenByDescending(l => l.ExpEach ?? 0)
             .ToList();
 
     /// <summary>
     /// Name the kills on one map. First the multiplier (EXP event) that makes the most kills match a mob's
     /// EXP exactly; those are solo kills. The rest are party shares, named only when just one mob fits.
     /// </summary>
-    private static (List<KillLine> Lines, double Multiplier) Identify(string map, MapKills m, IReadOnlyList<MobInfo> mobs)
+    private static (List<KillLine> Lines, double Multiplier) Identify(MapKills m, IReadOnlyList<MobInfo> mobs)
     {
         var best = 1.0;
         long bestExact = 0;
@@ -166,12 +192,12 @@ public sealed class KillTracker(TimeProvider? time = null)
         {
             if (ExactMob(amount, mobs, best) is { } exact)
             {
-                lines.Add(new KillLine(map, exact.Name, count, amount * count, false));
+                lines.Add(new KillLine(exact.Name, amount, count, amount * count, false));
                 continue;
             }
             var fits = mobs.Where(x => amount <= x.Exp * best * PartyShareLimit).ToList();
             var mob = fits.Count == 1 ? fits[0].Name : mobs.Count == 1 ? mobs[0].Name : null;
-            lines.Add(new KillLine(map, mob, count, amount * count, mob is not null));
+            lines.Add(new KillLine(mob, amount, count, amount * count, mob is not null));
         }
         return (lines, best);
     }
@@ -191,7 +217,11 @@ public sealed class KillTracker(TimeProvider? time = null)
 
     private void Settle(DateTimeOffset now)
     {
-        while (_messageCredit.First is { } c && now - c.Value.At > CreditExpiry) _messageCredit.RemoveFirst();
+        while (_messageCredit.First is { } c && now - c.Value.At > CreditExpiry)
+        {
+            OverCountedExp += c.Value.Exp;
+            _messageCredit.RemoveFirst();
+        }
 
         while (_barUnexplained.First is { } node && now - node.Value.At > SettleDelay)
         {
@@ -216,12 +246,14 @@ public sealed class KillTracker(TimeProvider? time = null)
     private MapKills Map(string? map)
     {
         var key = MapKey(map);
-        if (!_maps.TryGetValue(key, out var m)) _maps[key] = m = new MapKills();
+        if (!_maps.TryGetValue(key, out var m)) _maps[key] = m = new MapKills { Name = key };
+        else m.Name = MapNames.Better(m.Name, key);
         return m;
     }
 
     private sealed class MapKills
     {
+        public required string Name;
         public readonly Dictionary<long, long> Amounts = new();
         public long Missed, MissedExp;
         public long SeenKills => Amounts.Values.Sum();

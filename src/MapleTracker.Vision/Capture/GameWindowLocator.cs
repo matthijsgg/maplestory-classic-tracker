@@ -21,7 +21,23 @@ public sealed class GameWindowLocator(GameWindowSettings settings)
     private const long RecheckMs = 5000;
 
     private WindowInfo? _cached;
+    private MatchKind _cachedKind;
     private long _checkedAt;
+
+    /// <summary>How well a window matches the settings. Higher is better.</summary>
+    internal enum MatchKind
+    {
+        None,
+
+        /// <summary>
+        /// The title is exactly one of the configured titles ("MapleStory"). Titles that only start like it
+        /// don't count: an editor with a "maplestory-…" folder open would match those.
+        /// </summary>
+        Title,
+
+        /// <summary>The window belongs to the game's process: the best evidence.</summary>
+        Process,
+    }
 
     /// <summary>Called several times a second, so a found window is reused and only re-checked now and then.</summary>
     public GameWindowState? Locate()
@@ -30,7 +46,10 @@ public sealed class GameWindowLocator(GameWindowSettings settings)
         if (_cached is { } c && Native.IsWindow(c.Handle))
         {
             if (nowMs - _checkedAt < RecheckMs) return State(c);
-            if (Describe(c.Handle) is { } again && Matches(again))
+            // A window of the game's process stays the game. A window found by its title is looked for again:
+            // the game's own window may have opened since, and wins over it.
+            if (_cachedKind == MatchKind.Process && Describe(c.Handle) is { } again &&
+                Rank(again, settings) == MatchKind.Process)
             {
                 _cached = again;
                 _checkedAt = nowMs;
@@ -39,19 +58,40 @@ public sealed class GameWindowLocator(GameWindowSettings settings)
         }
 
         _cached = null;
-        var match = ListWindows().FirstOrDefault(Matches);
-        if (match is null) return null;
+        if (Pick(ListWindows(), settings) is not { } picked) return null;
+        var (match, kind) = picked;
         _cached = match;
+        _cachedKind = kind;
         _checkedAt = nowMs;
         return State(match);
     }
 
-    private bool Matches(WindowInfo w)
+    /// <summary>
+    /// The best-matching window: one of the game's process before one titled exactly like the game.
+    /// Among equals, the first (topmost) one.
+    /// </summary>
+    internal static (WindowInfo Window, MatchKind Kind)? Pick(IEnumerable<WindowInfo> windows, GameWindowSettings settings)
     {
-        if (Browsers.Contains(w.ProcessName)) return false;
+        (WindowInfo Window, MatchKind Kind)? best = null;
+        foreach (var w in windows)
+        {
+            var kind = Rank(w, settings);
+            if (kind == MatchKind.Process) return (w, kind);
+            if (kind != MatchKind.None && (best is null || kind > best.Value.Kind)) best = (w, kind);
+        }
+        return best;
+    }
+
+    internal static MatchKind Rank(WindowInfo w, GameWindowSettings settings)
+    {
+        if (Browsers.Contains(w.ProcessName)) return MatchKind.None;
         if (settings.ProcessNames.Any(p => string.Equals(p, w.ProcessName, StringComparison.OrdinalIgnoreCase)))
-            return true;
-        return settings.TitlePrefixes.Any(t => t.Length > 0 && w.Title.StartsWith(t, StringComparison.OrdinalIgnoreCase));
+            return MatchKind.Process;
+        var title = w.Title.Trim();
+        // The setting keeps its old name (TitlePrefixes) so existing settings files still load.
+        return settings.TitlePrefixes.Any(t => t.Trim().Length > 0 && string.Equals(title, t.Trim(), StringComparison.OrdinalIgnoreCase))
+            ? MatchKind.Title
+            : MatchKind.None;
     }
 
     private static GameWindowState? State(WindowInfo w)

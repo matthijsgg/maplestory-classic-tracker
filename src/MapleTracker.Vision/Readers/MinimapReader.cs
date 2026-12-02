@@ -35,8 +35,11 @@ public sealed partial class MinimapReader(TextFinder ocr)
     }
 
     /// <returns>(region, map) — e.g. ("El Nath", "The Door to Zakum") — or null if no name is shown.</returns>
-    public Task<(string Region, string Map)?> ReadAsync(Frame frame, TextLine title) =>
-        ReadAreaAsync(frame.Crop(NameArea(title, frame.Width, frame.Height)));
+    public Task<(string Region, string Map)?> ReadAsync(Frame frame, TextLine title)
+    {
+        var area = NameArea(title, frame.Width, frame.Height);
+        return ReadAreaAsync(frame.Crop(area), area, title);
+    }
 
     /// <summary>Where the region and map names are: the two lines below the title.</summary>
     public static PixelRect NameArea(TextLine title, int frameWidth, int frameHeight)
@@ -46,31 +49,45 @@ public sealed partial class MinimapReader(TextFinder ocr)
             title.Box.X + 34 * h, title.Box.Bottom + 6 * h).ClampTo(frameWidth, frameHeight);
     }
 
-    /// <summary>Read the names from a copy of <see cref="NameArea"/>.</summary>
-    public async Task<(string Region, string Map)?> ReadAreaAsync(Frame area)
+    /// <summary>
+    /// Read the names from a copy of <see cref="NameArea"/> (<paramref name="area"/>). Another window over the
+    /// minimap (the inventory, say) puts its own text there, so only two left-aligned lines right of the map
+    /// icon count as names; anything else is reported as no name, and the last map is kept.
+    /// </summary>
+    public async Task<(string Region, string Map)?> ReadAreaAsync(Frame copy, PixelRect area, TextLine title)
     {
-        // Plain enlargement works best for the outlined name font; cleaned-up text is the fallback.
-        var names = await NamesAsync(ocr.ReadAsync(area, scale: 2));
-        if (names.Count == 0)
-            names = await NamesAsync(ocr.ReadAsync(area, scale: 2,
-                preprocess: f => ImageOps.LightTextToBlackOnWhite(f, minLuminance: 165, maxSaturation: 255)));
-        return names.Count switch
-        {
-            >= 2 => (names[0], names[1]),
-            1 => (names[0], names[0]),
-            _ => null,
-        };
+        // White outlined text on a light panel: keeping only the brightest pixels reads it best (plain
+        // enlargement drops the thin "II" of "Hunting Ground II"). Plain enlargement is the fallback.
+        return Names(await ocr.ReadAsync(copy, scale: 2, pad: 4,
+                   preprocess: f => ImageOps.LightTextToBlackOnWhite(f, minLuminance: 200, maxSaturation: 255)), area, title)
+               ?? Names(await ocr.ReadAsync(copy, scale: 2), area, title);
     }
 
-    private static async Task<List<string>> NamesAsync(Task<IReadOnlyList<TextLine>> read) =>
-        (await read).OrderBy(l => l.Box.Y).Select(l => Clean(l.Text)).Where(LooksLikeName).ToList();
+    private static (string Region, string Map)? Names(IReadOnlyList<TextLine> lines, PixelRect area, TextLine title)
+    {
+        var h = Math.Max(8, title.Box.Height);
+        var names = lines
+            .Select(l => (Text: Clean(l.Text), Box: l.Box with { X = l.Box.X + area.X, Y = l.Box.Y + area.Y }))
+            .Where(l => LooksLikeName(l.Text) && l.Box.X >= title.Box.X + 4 * h) // the map icon is left of the names
+            .OrderBy(l => l.Box.Y).ToList();
+        for (var i = 0; i + 1 < names.Count; i++)
+        {
+            var (first, second) = (names[i], names[i + 1]);
+            var gap = second.Box.Y - first.Box.Y;
+            if (Math.Abs(first.Box.X - second.Box.X) <= h / 2 && gap >= first.Box.Height * 0.8 && gap <= first.Box.Height * 2.5)
+                return (first.Text, second.Text);
+        }
+        return null;
+    }
 
     private static string Clean(string s) => Regex.Replace(s, @"[^A-Za-z0-9' :\-\.]", "").Trim(' ', '.', '-');
 
+    /// <summary>Mostly letters, and not all capitals: window titles ("ITEM INVENTORY") are, map names aren't.</summary>
     private static bool LooksLikeName(string s) =>
-        s.Length >= 3 && s.Count(char.IsLetter) >= s.Length * 0.6 && !TitlePattern().IsMatch(s);
+        s.Length >= 3 && s.Count(char.IsLetter) >= s.Length * 0.6 && s.Any(char.IsLower) && !TitlePattern().IsMatch(s);
 
-    // OCR reads the small title "MINI MAP" as e.g. "mml map", "mlrll map", "mini map".
-    [GeneratedRegex(@"^m[a-z]{1,4}\s*map\b", RegexOptions.IgnoreCase)]
+    // OCR reads the small title "MINI MAP" as e.g. "mml map", "mlrll map", "mini map", "milli map", and
+    // English OCR also as "rn•nl map" (m as "rn", with a stray bullet) and "mr.l map".
+    [GeneratedRegex(@"^(?:m|rn)\S{1,5}\s*map\b", RegexOptions.IgnoreCase)]
     private static partial Regex TitlePattern();
 }

@@ -25,13 +25,16 @@ public static class GlyphFeatureExtractor
         var tops = glyphs.Where(g => Math.Abs(g.Height - textHeight) <= Math.Max(1, textHeight * 0.15))
             .Select(g => g.Top).OrderBy(t => t).ToList();
         var rowTop = tops.Count > 0 ? tops[tops.Count / 2] : glyphs.Min(g => g.Top);
+        return Extract(glyphs, textHeight, rowTop);
+    }
 
-        return glyphs.Select(g => new GlyphFeatures(
+    /// <summary>Features relative to a given line: its height and top, e.g. from ascender top to descender bottom.</summary>
+    public static IReadOnlyList<GlyphFeatures> Extract(IReadOnlyList<Glyph> glyphs, int textHeight, int rowTop) =>
+        glyphs.Select(g => new GlyphFeatures(
             Grid(g),
             (float)g.Width / g.Height,
             (float)g.Height / textHeight,
             (float)(g.Top - rowTop) / textHeight)).ToList();
-    }
 
     /// <summary>Area-weighted resample of the glyph's box onto a fixed grid (works for any glyph size).</summary>
     private static float[] Grid(Glyph g)
@@ -63,17 +66,33 @@ public static class GlyphFeatureExtractor
 /// <summary>
 /// Reads characters by comparing each glyph with known templates (nearest match).
 /// Unknown shapes come out as '?', so a misread never silently turns into a digit.
+/// Glyphs shorter than <paramref name="separatorMaxRelHeight"/> of the line are not matched: low ones are
+/// '.', high ones <paramref name="smallHigh"/> (an apostrophe in text, unknown in numbers).
 /// </summary>
-public sealed class GlyphClassifier(IReadOnlyList<GlyphTemplate> templates, double maxDistance = 0.30)
+public sealed class GlyphClassifier(IReadOnlyList<GlyphTemplate> templates, double maxDistance = 0.30,
+    float separatorMaxRelHeight = GlyphFeatureExtractor.SeparatorMaxRelHeight, char smallHigh = '?')
 {
     public IReadOnlyList<GlyphTemplate> Templates => templates;
 
-    public static GlyphClassifier LoadDefault()
+    /// <summary>The status bar's digit font.</summary>
+    public static GlyphClassifier LoadDefault() => new(LoadTemplates("status-font.json"));
+
+    /// <summary>
+    /// The pickup log's font (letters, digits and punctuation seen so far). Its threshold is tight: correct
+    /// matches are ≤ 0.10, while characters without a template land on a look-alike at ≥ 0.17 (a 3 on 2, a 0
+    /// on 9), and must come out as '?' so an amount is dropped instead of misread.
+    /// </summary>
+    public static GlyphClassifier LoadPickupFont() =>
+        new(LoadTemplates("pickup-font.json"), maxDistance: 0.13, separatorMaxRelHeight: PickupSeparatorMaxRelHeight,
+            smallHigh: '\'');
+
+    /// <summary>For the pickup font, relative to the whole line (ascenders to descenders).</summary>
+    public const float PickupSeparatorMaxRelHeight = 0.3f;
+
+    private static List<GlyphTemplate> LoadTemplates(string name)
     {
-        using var stream = Assembly.GetExecutingAssembly()
-            .GetManifestResourceStream("MapleTracker.Vision.Glyphs.status-font.json");
-        var loaded = stream is null ? [] : JsonSerializer.Deserialize<List<GlyphTemplate>>(stream) ?? [];
-        return new GlyphClassifier(loaded);
+        using var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream("MapleTracker.Vision.Glyphs." + name);
+        return stream is null ? [] : JsonSerializer.Deserialize<List<GlyphTemplate>>(stream) ?? [];
     }
 
     public string Read(IReadOnlyList<Glyph> glyphs) =>
@@ -88,8 +107,8 @@ public sealed class GlyphClassifier(IReadOnlyList<GlyphTemplate> templates, doub
 
     public (char Char, double Distance) Classify(GlyphFeatures f)
     {
-        if (f.RelHeight < GlyphFeatureExtractor.SeparatorMaxRelHeight)
-            return f.RelTop > 0.4f ? ('.', 0) : ('?', 1); // low and small: '.' or ','
+        if (f.RelHeight < separatorMaxRelHeight)
+            return f.RelTop > 0.4f ? ('.', 0) : (smallHigh, smallHigh == '?' ? 1 : 0); // low and small: '.' or ','
 
         var best = ('?', double.MaxValue);
         foreach (var t in templates)
@@ -115,15 +134,20 @@ public sealed class GlyphClassifier(IReadOnlyList<GlyphTemplate> templates, doub
     /// Turns glyphs whose text is known into templates. Spaces in <paramref name="expected"/> are ignored,
     /// separators ('.' and ',') are recognised by size and not stored. Returns null if the counts differ.
     /// </summary>
-    public static List<GlyphTemplate>? BuildTemplates(IReadOnlyList<Glyph> glyphs, string expected, string source)
+    public static List<GlyphTemplate>? BuildTemplates(IReadOnlyList<Glyph> glyphs, string expected, string source) =>
+        glyphs.Count == expected.Count(c => !char.IsWhiteSpace(c))
+            ? BuildTemplates(GlyphFeatureExtractor.Extract(glyphs), expected, source)
+            : null;
+
+    /// <summary>Like the other overload, from features computed by the caller (e.g. relative to a whole line).</summary>
+    public static List<GlyphTemplate>? BuildTemplates(IReadOnlyList<GlyphFeatures> features, string expected, string source)
     {
         var chars = expected.Where(c => !char.IsWhiteSpace(c)).ToArray();
-        if (chars.Length != glyphs.Count) return null;
-        var features = GlyphFeatureExtractor.Extract(glyphs);
+        if (chars.Length != features.Count) return null;
         var result = new List<GlyphTemplate>();
         for (var i = 0; i < chars.Length; i++)
         {
-            if (chars[i] is '.' or ',' || chars[i] == '?') continue;
+            if (chars[i] is '.' or ',' or '\'' or '?') continue;
             var f = features[i];
             result.Add(new GlyphTemplate(chars[i], f.Grid, f.Aspect, f.RelHeight, f.RelTop, source));
         }

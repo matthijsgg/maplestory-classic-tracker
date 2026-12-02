@@ -41,10 +41,19 @@ public sealed class PanelLayout
 {
     public bool Visible { get; set; } = true;
 
-    /// <summary>Offset from the game window's client area, top-left, in screen pixels.</summary>
+    /// <summary>
+    /// Offset from the game window's client area, top-left, in screen pixels. For a panel hanging under another
+    /// (<see cref="Below"/>), <see cref="OffsetX"/> is from that panel's left edge and <see cref="OffsetY"/> is unused.
+    /// </summary>
     public double OffsetX { get; set; }
 
     public double OffsetY { get; set; }
+
+    /// <summary>
+    /// The panel this one was snapped under, or null. It then stays just below that panel however tall it gets,
+    /// and moves with it. See <see cref="Layout.PanelArranger"/>.
+    /// </summary>
+    public string? Below { get; set; }
 }
 
 public sealed class OverlaySettings
@@ -65,8 +74,18 @@ public sealed class OverlaySettings
 
     public StatsWindowLayout StatsWindow { get; set; } = new();
 
-    /// <summary>Names of the two pausable timers.</summary>
-    public List<string> TimerNames { get; set; } = ["Timer 1", "Timer 2"];
+    /// <summary>Names of the pausable timers: none by default, up to <see cref="Tracking.StatTimers.Max"/>.</summary>
+    public List<string> TimerNames { get; set; } = [];
+
+    /// <summary>Brings settings saved by an older version up to date, and keeps hand-edited values in range.</summary>
+    internal void Upgrade()
+    {
+        // Older versions always had these two timers; they are now only there when added.
+        if (TimerNames is ["Timer 1", "Timer 2"]) TimerNames = [];
+        if (TimerNames.Count > Tracking.StatTimers.Max) TimerNames = TimerNames.Take(Tracking.StatTimers.Max).ToList();
+        Opacity = Math.Clamp(Opacity, 0.2, 1);
+        FontSize = Math.Clamp(FontSize, 10, 18);
+    }
 }
 
 public enum StatsDisplay
@@ -104,7 +123,10 @@ public sealed class SettingsStore(string path)
         if (!File.Exists(path)) return new AppSettings();
         try
         {
-            return JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(path), Options) ?? new AppSettings();
+            var settings = JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(path), Options) ?? new AppSettings();
+            settings.PickupPatterns.Upgrade();
+            settings.Overlay.Upgrade();
+            return settings;
         }
         catch (JsonException)
         {

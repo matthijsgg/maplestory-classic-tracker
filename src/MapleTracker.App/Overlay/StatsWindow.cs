@@ -13,107 +13,79 @@ namespace MapleTracker.App.Overlay;
 
 /// <summary>
 /// All stats in one normal window, e.g. for a second screen. Unlike the panels it stays visible when the game
-/// is not in front, and it has buttons: reset the session, and start, pause or reset the two timers.
-/// Closing it only hides it; reopen it from the tray menu.
+/// is not in front, and it has buttons: reset the session, and start, pause or reset each timer.
+/// Closing it only hides it; reopen it from the tray menu or the main window.
 /// </summary>
 internal sealed class StatsWindow : Window
 {
-    private static readonly Brush Back = new SolidColorBrush(Color.FromRgb(0x14, 0x16, 0x1E));
-    private static readonly Brush Card = new SolidColorBrush(Color.FromRgb(0x1C, 0x1F, 0x2A));
-    private static readonly Brush ButtonBack = new SolidColorBrush(Color.FromRgb(0x2A, 0x2E, 0x3C));
-    private static readonly Brush Line = new SolidColorBrush(Color.FromRgb(0x3A, 0x3F, 0x50));
-    private static readonly Brush LabelBrush = new SolidColorBrush(Color.FromRgb(0xA9, 0xB1, 0xC2));
-    private static readonly Brush ValueBrush = new SolidColorBrush(Color.FromRgb(0xF2, 0xF4, 0xF8));
-    private static readonly Brush TitleBrush = new SolidColorBrush(Color.FromRgb(0xF5, 0xB9, 0x42));
+    private const double TextSize = 13;
 
     private readonly StatsWindowLayout _layout;
+    private readonly Action<int> _toggleTimer;
+    private readonly Action<int> _resetTimer;
+    private readonly StackPanel _timerHost = new();
     private readonly StackPanel _sections = new();
-    private readonly (TextBlock Name, TextBlock Time, Button Toggle, StackPanel Details)[] _timers;
-    private readonly CheckBox _topmost;
+    private readonly List<TimerCard> _timerCards = new();
+    private readonly Dictionary<string, Grid> _sectionRows = new();
+    private string _sectionKey = "";
     private bool _allowClose;
 
     public StatsWindow(StatsWindowLayout layout, bool hideFromCapture, Action resetSession, Action<int> toggleTimer,
         Action<int> resetTimer)
     {
         _layout = layout;
+        _toggleTimer = toggleTimer;
+        _resetTimer = resetTimer;
         Title = "MapleTracker stats";
-        Background = Back;
+        Background = Palette.Window;
         FontFamily = new FontFamily("Segoe UI");
-        FontSize = 13;
-        Foreground = ValueBrush;
+        FontSize = TextSize;
+        Foreground = Palette.Text;
         ShowActivated = false; // never pull focus away from the game when it appears
         Width = layout.Width;
         Height = layout.Height;
-        MinWidth = 240;
+        MinWidth = 260;
         MinHeight = 200;
         Topmost = layout.Topmost;
-        Icon = MakeIcon();
+        Icon = Theme.AppIcon;
         PlaceOnScreen();
 
-        var top = new StackPanel { Margin = new Thickness(10, 10, 10, 4) };
-
-        var reset = MakeButton("Reset session");
-        reset.ToolTip = "Saves this session to sessions.jsonl and starts a new one. The timers are not affected.";
-        reset.HorizontalAlignment = HorizontalAlignment.Stretch;
-        reset.Click += (_, _) => resetSession();
-        top.Children.Add(reset);
-
-        _timers = new (TextBlock, TextBlock, Button, StackPanel)[2];
-        for (var i = 0; i < 2; i++)
+        var reset = new Button
         {
-            var index = i;
-            var name = new TextBlock { Foreground = TitleBrush, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center };
-            var time = new TextBlock { FontSize = 20, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 0, 2) };
-            var toggle = MakeButton("Start");
-            toggle.Click += (_, _) => toggleTimer(index);
-            var clear = MakeButton("Reset");
-            clear.Click += (_, _) => resetTimer(index);
-            clear.Margin = new Thickness(6, 0, 0, 0);
-
-            var head = new DockPanel();
-            var buttons = new StackPanel { Orientation = Orientation.Horizontal };
-            buttons.Children.Add(toggle);
-            buttons.Children.Add(clear);
-            DockPanel.SetDock(buttons, Dock.Right);
-            head.Children.Add(buttons);
-            head.Children.Add(name);
-
-            var details = new StackPanel();
-            var box = new StackPanel();
-            box.Children.Add(head);
-            box.Children.Add(time);
-            box.Children.Add(details);
-            top.Children.Add(CardOf(box));
-            _timers[i] = (name, time, toggle, details);
-        }
-
-        _topmost = new CheckBox
-        {
-            Content = "Always on top",
-            Foreground = LabelBrush,
-            IsChecked = layout.Topmost,
-            Margin = new Thickness(12, 4, 12, 10),
+            Content = "Reset session",
+            ToolTip = "Saves this session to sessions.jsonl and starts a new one. The timers are not affected.",
         };
-        _topmost.Checked += (_, _) => Topmost = _layout.Topmost = true;
-        _topmost.Unchecked += (_, _) => Topmost = _layout.Topmost = false;
+        reset.Click += (_, _) => resetSession();
+        var topmost = new CheckBox
+        {
+            Content = "On top",
+            Foreground = Palette.TextDim,
+            IsChecked = layout.Topmost,
+            VerticalAlignment = VerticalAlignment.Center,
+            ToolTip = "Keep this window above other windows",
+        };
+        topmost.Checked += (_, _) => Topmost = _layout.Topmost = true;
+        topmost.Unchecked += (_, _) => Topmost = _layout.Topmost = false;
+
+        var toolbar = new DockPanel { Margin = new Thickness(12, 12, 12, 6) };
+        DockPanel.SetDock(topmost, Dock.Right);
+        toolbar.Children.Add(topmost);
+        toolbar.Children.Add(new ContentControl { Content = reset, HorizontalAlignment = HorizontalAlignment.Left });
+
+        var body = new StackPanel { Margin = new Thickness(12, 2, 12, 12) };
+        body.Children.Add(_timerHost);
+        body.Children.Add(_sections);
 
         var root = new DockPanel();
-        DockPanel.SetDock(top, Dock.Top);
-        DockPanel.SetDock(_topmost, Dock.Bottom);
-        root.Children.Add(top);
-        root.Children.Add(_topmost);
-        root.Children.Add(new ScrollViewer
-        {
-            Content = _sections,
-            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-            Padding = new Thickness(10, 0, 10, 0),
-        });
+        DockPanel.SetDock(toolbar, Dock.Top);
+        root.Children.Add(toolbar);
+        root.Children.Add(new ScrollViewer { Content = body, VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
         Content = root;
 
         SourceInitialized += (_, _) =>
         {
-            if (hideFromCapture)
-                Win32.SetWindowDisplayAffinity(new WindowInteropHelper(this).Handle, Win32.WDA_EXCLUDEFROMCAPTURE);
+            Theme.UseDarkTitleBar(this);
+            if (hideFromCapture) OverlayWindows.HideFromCapture(this, new WindowInteropHelper(this).Handle);
         };
         LocationChanged += (_, _) => Remember();
         SizeChanged += (_, _) => Remember();
@@ -122,34 +94,26 @@ internal sealed class StatsWindow : Window
     /// <summary>Fill in the latest numbers. <paramref name="isVisible"/> is the same choice as for the panels.</summary>
     public void Refresh(IReadOnlyList<StatsSection> sections, IReadOnlyList<StatTimerSnapshot> timers, Func<string, bool> isVisible)
     {
-        for (var i = 0; i < _timers.Length && i < timers.Count; i++)
-        {
-            var (name, time, toggle, details) = _timers[i];
-            var t = timers[i];
-            name.Text = t.Name;
-            time.Text = Format.Clock(t.Elapsed);
-            time.Foreground = t.Running ? ValueBrush : LabelBrush;
-            toggle.Content = t.Running ? "Pause" : t.Elapsed > TimeSpan.Zero ? "Resume" : "Start";
-            FillRows(details, StatsContent.TimerDetailRows(t).Select(r => (r.Item1.Trim(), r.Item2)).ToList());
-        }
+        if (_timerCards.Count != timers.Count) BuildTimerCards(timers.Count);
+        for (var i = 0; i < timers.Count; i++) _timerCards[i].Show(timers[i]);
 
-        _sections.Children.Clear();
-        foreach (var section in sections.Where(s => s.Id != "timers" && isVisible(s.Id)))
+        // Rebuild the cards only when the choice of sections changed; otherwise just refill their rows.
+        var shown = sections.Where(s => s.Id != "timers" && isVisible(s.Id)).ToList();
+        var key = string.Join(",", shown.Select(s => s.Id));
+        if (key != _sectionKey)
         {
-            var box = new StackPanel();
-            box.Children.Add(new TextBlock
+            _sectionKey = key;
+            _sections.Children.Clear();
+            _sectionRows.Clear();
+            foreach (var section in shown)
             {
-                Text = section.Title.ToUpperInvariant(),
-                Foreground = TitleBrush,
-                FontWeight = FontWeights.SemiBold,
-                FontSize = 11,
-                Margin = new Thickness(0, 0, 0, 4),
-            });
-            var rows = new StackPanel();
-            FillRows(rows, section.Rows);
-            box.Children.Add(rows);
-            _sections.Children.Add(CardOf(box));
+                var rows = new Grid();
+                _sectionRows[section.Id] = rows;
+                _sections.Children.Add(Card(section.Title, Palette.SectionAccent(section.Id), rows));
+            }
         }
+        foreach (var section in shown)
+            StatRowsView.Fill(_sectionRows[section.Id], section.Rows, TextSize, Palette.SectionAccent(section.Id));
     }
 
     /// <summary>Close for real (app exit). Otherwise closing only hides the window.</summary>
@@ -170,6 +134,18 @@ internal sealed class StatsWindow : Window
         base.OnClosing(e);
     }
 
+    private void BuildTimerCards(int count)
+    {
+        _timerHost.Children.Clear();
+        _timerCards.Clear();
+        for (var i = 0; i < count; i++)
+        {
+            var card = new TimerCard(i, _toggleTimer, _resetTimer);
+            _timerCards.Add(card);
+            _timerHost.Children.Add(card.Root);
+        }
+    }
+
     private void Remember()
     {
         if (WindowState != WindowState.Normal || !IsLoaded) return;
@@ -184,106 +160,104 @@ internal sealed class StatsWindow : Window
     {
         var screen = new Rect(SystemParameters.VirtualScreenLeft, SystemParameters.VirtualScreenTop,
             SystemParameters.VirtualScreenWidth, SystemParameters.VirtualScreenHeight);
+        WindowStartupLocation = WindowStartupLocation.Manual;
         if (_layout.Left is { } left && _layout.Top is { } top &&
             screen.IntersectsWith(new Rect(left + 40, top + 10, Math.Max(1, Width - 80), 40)))
         {
-            WindowStartupLocation = WindowStartupLocation.Manual;
             Left = left;
             Top = top;
             return;
         }
         var work = SystemParameters.WorkArea;
-        WindowStartupLocation = WindowStartupLocation.Manual;
         Left = work.Right - Width - 20;
         Top = work.Top + 60;
     }
 
-    private static void FillRows(Panel target, IReadOnlyList<(string Label, string Value)> rows)
+    private static Border Card(string title, Brush accent, UIElement body)
     {
-        target.Children.Clear();
-        foreach (var (label, value) in rows)
+        var box = new StackPanel();
+        var header = Theme.SectionHeader(title, accent, TextSize);
+        header.Margin = new Thickness(0, 0, 0, 8);
+        box.Children.Add(header);
+        box.Children.Add(body);
+        return new Border
         {
-            var row = new DockPanel { Margin = new Thickness(0, 1, 0, 1) };
-            if (label.Length > 0)
-            {
-                var l = new TextBlock { Text = label, Foreground = LabelBrush, Margin = new Thickness(0, 0, 12, 0) };
-                DockPanel.SetDock(l, Dock.Left);
-                row.Children.Add(l);
-            }
-            row.Children.Add(new TextBlock
-            {
-                Text = value,
-                FontWeight = FontWeights.SemiBold,
-                TextAlignment = label.Length > 0 ? TextAlignment.Right : TextAlignment.Left,
-                TextWrapping = TextWrapping.Wrap,
-            });
-            target.Children.Add(row);
-        }
-    }
-
-    /// <summary>The orange "M" of the tray icon, for the title bar and taskbar.</summary>
-    private static ImageSource MakeIcon()
-    {
-        var visual = new DrawingVisual();
-        using (var dc = visual.RenderOpen())
-        {
-            dc.DrawEllipse(new SolidColorBrush(Color.FromRgb(0xF5, 0x8A, 0x1F)), null, new Point(16, 16), 15, 15);
-            var text = new FormattedText("M", System.Globalization.CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
-                new Typeface(new FontFamily("Segoe UI"), FontStyles.Normal, FontWeights.Bold, FontStretches.Normal), 17,
-                Brushes.White, 1.0);
-            dc.DrawText(text, new Point(16 - text.Width / 2, 16 - text.Height / 2));
-        }
-        var bitmap = new System.Windows.Media.Imaging.RenderTargetBitmap(32, 32, 96, 96, PixelFormats.Pbgra32);
-        bitmap.Render(visual);
-        bitmap.Freeze();
-        return bitmap;
-    }
-
-    private static Border CardOf(UIElement child) => new()
-    {
-        Background = Card,
-        BorderBrush = Line,
-        BorderThickness = new Thickness(1),
-        CornerRadius = new CornerRadius(6),
-        Padding = new Thickness(10, 8, 10, 8),
-        Margin = new Thickness(0, 6, 0, 0),
-        Child = child,
-    };
-
-    private static readonly Brush ButtonHover = new SolidColorBrush(Color.FromRgb(0x3A, 0x40, 0x52));
-    private static readonly ControlTemplate FlatButton = MakeFlatButtonTemplate();
-
-    private static Button MakeButton(string text)
-    {
-        var button = new Button
-        {
-            Content = text,
-            MinWidth = 64,
-            Padding = new Thickness(10, 3, 10, 3),
-            Background = ButtonBack,
-            Foreground = ValueBrush,
-            BorderBrush = Line,
-            Cursor = System.Windows.Input.Cursors.Hand,
-            Template = FlatButton,
+            Background = Palette.Surface,
+            BorderBrush = Palette.Line,
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(8),
+            Padding = new Thickness(14, 11, 14, 12),
+            Margin = new Thickness(0, 0, 0, 8),
+            Child = box,
         };
-        button.MouseEnter += (_, _) => button.Background = ButtonHover;
-        button.MouseLeave += (_, _) => button.Background = ButtonBack;
-        return button;
     }
 
-    /// <summary>A plain rounded button; the default WPF one turns light blue on hover, unreadable here.</summary>
-    private static ControlTemplate MakeFlatButtonTemplate()
+    /// <summary>One timer: name, running state, the time in large type, its stats, and its two buttons.</summary>
+    private sealed class TimerCard
     {
-        var border = new FrameworkElementFactory(typeof(Border));
-        border.SetValue(Border.BackgroundProperty, new TemplateBindingExtension(BackgroundProperty));
-        border.SetValue(Border.BorderBrushProperty, new TemplateBindingExtension(BorderBrushProperty));
-        border.SetValue(Border.BorderThicknessProperty, new Thickness(1));
-        border.SetValue(Border.CornerRadiusProperty, new CornerRadius(4));
-        border.SetValue(Border.PaddingProperty, new TemplateBindingExtension(PaddingProperty));
-        var content = new FrameworkElementFactory(typeof(ContentPresenter));
-        content.SetValue(HorizontalAlignmentProperty, HorizontalAlignment.Center);
-        content.SetValue(VerticalAlignmentProperty, VerticalAlignment.Center);
-        border.AppendChild(content);
-        return new ControlTemplate(typeof(Button)) { VisualTree = border };
+        private static readonly Brush Accent = Palette.SectionAccent("timers");
+
+        private readonly TextBlock _name = new() { FontSize = TextSize * 1.08, FontWeight = FontWeights.SemiBold, Foreground = Accent, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
+        private readonly TextBlock _state = new() { FontSize = TextSize * 0.85, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 0, 0) };
+        private readonly TextBlock _time = new() { FontSize = TextSize * 2, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 2, 0, 4) };
+        private readonly Grid _details = new();
+        private readonly Button _toggle = new() { MinWidth = 72 };
+        private bool _accented;
+
+        public TimerCard(int index, Action<int> toggle, Action<int> reset)
+        {
+            _toggle.Click += (_, _) => toggle(index);
+            var clear = new Button { Content = "Reset", Margin = new Thickness(6, 0, 0, 0) };
+            clear.Click += (_, _) => reset(index);
+
+            var buttons = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+            buttons.Children.Add(_toggle);
+            buttons.Children.Add(clear);
+
+            var head = new DockPanel();
+            DockPanel.SetDock(buttons, Dock.Right);
+            head.Children.Add(buttons);
+            var title = new StackPanel { Orientation = Orientation.Horizontal };
+            title.Children.Add(_name);
+            title.Children.Add(_state);
+            head.Children.Add(title);
+
+            var box = new StackPanel();
+            box.Children.Add(head);
+            box.Children.Add(_time);
+            box.Children.Add(_details);
+            Root = new Border
+            {
+                Background = Palette.Surface,
+                BorderBrush = Palette.Line,
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(8),
+                Padding = new Thickness(14, 10, 14, 12),
+                Margin = new Thickness(0, 0, 0, 8),
+                Child = box,
+            };
+        }
+
+        public Border Root { get; }
+
+        public void Show(StatTimerSnapshot t)
+        {
+            _name.Text = t.Name;
+            var started = t.Running || t.Elapsed > TimeSpan.Zero;
+            _state.Text = t.Running ? "● running" : started ? "paused" : "";
+            _state.Foreground = t.Running ? Palette.Good : Palette.TextMuted;
+            _time.Text = Format.Clock(t.Elapsed);
+            _time.Foreground = t.Running ? Palette.Text : Palette.TextDim;
+            _toggle.Content = t.Running ? "Pause" : started ? "Resume" : "Start";
+            // Orange while it can be started; changed only when needed, as a new style rebuilds the button.
+            if (_accented != !t.Running)
+            {
+                _accented = !t.Running;
+                if (_accented) _toggle.Style = Theme.Style("AccentButton");
+                else _toggle.ClearValue(FrameworkElement.StyleProperty);
+            }
+            Root.BorderBrush = t.Running ? Accent : Palette.Line;
+            StatRowsView.Fill(_details, StatsContent.TimerDetailRows(t).Select(r => r with { Kind = RowKind.Stat }).ToList(), TextSize, Accent);
+        }
     }
 }

@@ -1,8 +1,8 @@
 namespace FakeGame;
 
 /// <summary>
-/// Development stand-in for the game: shows screenshots 1:1 in a window titled "MapleStory (sample)", so the
-/// tracker can be run end to end without the game. With several images, it cycles through them every 3 s.
+/// Development stand-in for the game: shows screenshots 1:1 in a window titled "MapleStory" (the tracker
+/// matches that title exactly), so the tracker can be run end to end without the game. With several images, it cycles through them every 3 s.
 ///   FakeGame.exe image1.png [image2.png ...]
 /// </summary>
 internal static class Program
@@ -17,7 +17,7 @@ internal static class Program
         var box = new PictureBox { Image = images[0], SizeMode = PictureBoxSizeMode.AutoSize };
         var form = new Form
         {
-            Text = "MapleStory (sample)",
+            Text = "MapleStory",
             FormBorderStyle = FormBorderStyle.FixedSingle,
             MaximizeBox = false,
             StartPosition = FormStartPosition.Manual,

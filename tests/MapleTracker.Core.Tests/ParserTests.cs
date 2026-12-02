@@ -67,6 +67,12 @@ public class PickupLogParserTests
     [InlineData("Pumpkin Piece x1 earned.(Etc)", "Pumpkin Piece", 1, "Etc")]
     [InlineData("You have gained an item (Red Potion)", "Red Potion", 1, null)]
     [InlineData("You have gained items (Blue Potion x 3)", "Blue Potion", 3, null)]
+    // Glyph reader: '?' for characters it has no template for yet, scenery in front of the line.
+    [InlineData("'?ree ?ranch x1 earned. (Etc)", "?ree ?ranch", 1, "Etc")]
+    [InlineData("?ree ?ranch ??1 earned. (Etc)", "?ree ?ranch", 1, "Etc")]   // x broken in two
+    [InlineData("?rro?s for ?o?s ?20 earned. (?se)", "?rro?s for ?o?s", 20, "?se")]
+    [InlineData("?'' '?? Maple Leaf x1 earned. (Etc)", "Maple Leaf", 1, "Etc")]
+    [InlineData("Gr?en Mushroom x1 earned. (Etc)", "Gr?en Mushroom", 1, "Etc")]
     public void Items(string line, string item, long qty, string? tab)
     {
         var e = _parser.Parse(line);
@@ -82,8 +88,46 @@ public class PickupLogParserTests
     [InlineData("You have received EXP (+6)", 6)]
     [InlineData("You received EXP (+19)", 19)] // live Classic
     [InlineData("You received EXP (+2,021)", 2021)]
+    [InlineData("You received E??P (+10)", 10)]          // glyph reader: X broken in two
+    [InlineData("????'You received EXP (+26)", 26)]      // glyph reader: scenery before the line
     public void Exp(string line, long amount) =>
         Assert.Equal(new PickupEvent(PickupKind.Exp, amount), _parser.Parse(line));
+
+    [Fact]
+    public void Reads_an_m_read_as_rn() =>
+        Assert.Equal(new PickupEvent(PickupKind.Mesos, 13), _parser.Parse("You have gained rnesos (+13)"));
+
+    [Theory]
+    [InlineData("at KI earned. (Et")]                    // OCR fragment of "Maple Leaf x1 earned. (Etc)"
+    [InlineData("?? ?. ? x1 earned. (Etc)")]             // no name: scenery
+    [InlineData("??a?? ?? x1 earned. (Etc)")]            // too little of the name read
+    [InlineData("Maple Leaf x? earned. (Etc)")]          // unknown quantity
+    [InlineData("You have gained mesos (+2?)")]          // unknown digit: dropped, not read as 2
+    [InlineData("You received EXP (+?6)")]
+    public void Drops_partly_read_lines(string line) => Assert.Null(_parser.Parse(line));
+
+    [Fact]
+    public void Old_default_patterns_are_upgraded_and_custom_ones_kept()
+    {
+        var saved = new PickupPatterns
+        {
+            Items = [@"^(?:You\s+have\s+gained\s+)?(?<item>[A-Za-z'][\w' :\-\.]*?)\s*(?:\(\s*\+?\s*(?<amount>\d+)\s*\)|[x×]\s*(?<amount>\d+))?\s*earned\.?\s*(?:\((?<tab>[A-Za-z\-]+)\))?", "custom"],
+            Exp = [@"(?:gained\s+experience|received\s+EXP)\s*\(\s*\+?\s*(?<amount>[\d.,]+)\s*\)"],
+        };
+        saved.Upgrade();
+        var defaults = new PickupPatterns();
+        Assert.Equal([defaults.Items[0], "custom"], saved.Items);
+        Assert.Equal(defaults.Exp, saved.Exp);
+        Assert.Null(new PickupLogParser(saved).Parse("at KI earned. (Et"));
+
+        // The default before names with unknown characters were allowed.
+        var previous = new PickupPatterns
+        {
+            Items = [@"^(?:You\s+have\s+gained\s+)?(?<item>[A-Za-z'][\w' :\-\.]*?)\s*(?:\(\s*\+?\s*(?<amount>\d+)\s*\)|[x×]\s*(?<amount>\d+))\s*earned\.?\s*(?:\((?<tab>[A-Za-z\-]+)\))?"],
+        };
+        previous.Upgrade();
+        Assert.Equal(defaults.Items[0], previous.Items[0]);
+    }
 
     [Theory]
     [InlineData("XooRebelooX : they have it up there")]

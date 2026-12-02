@@ -17,7 +17,7 @@ public class StatTimerTests
     [Fact]
     public void Counts_only_while_running()
     {
-        var timers = new StatTimers();
+        var timers = new StatTimers(["Timer 1"]);
         var t = timers.Timers[0];
         timers.Observe(Snap(100));
 
@@ -56,6 +56,33 @@ public class StatTimerTests
     }
 
     [Fact]
+    public void There_are_no_timers_until_one_is_added_and_at_most_five()
+    {
+        Assert.Empty(new StatTimers().Timers);
+        Assert.Equal(StatTimers.Max, new StatTimers(["1", "2", "3", "4", "5", "6"]).Timers.Count);
+    }
+
+    [Fact]
+    public void Rearranging_keeps_what_each_timer_counted()
+    {
+        var timers = new StatTimers(["Spot", "Buff", "Boss"]);
+        timers.Observe(Snap(0));
+        timers.Timers[0].Start(T0);
+        timers.Timers[2].Start(T0);
+        timers.Observe(Snap(40));
+        var boss = timers.Timers[2];
+
+        // Remove "Buff", rename "Spot", add a new one at the end.
+        timers.Arrange([new TimerSlot(2, "Boss"), new TimerSlot(0, "Ant Tunnel"), new TimerSlot(null, "New")]);
+
+        Assert.Equal(["Boss", "Ant Tunnel", "New"], timers.Timers.Select(t => t.Name));
+        Assert.Same(boss, timers.Timers[0]);
+        Assert.Equal(40, timers.Timers[1].Snapshot(T0.AddMinutes(1)).Exp);
+        Assert.Equal(0, timers.Timers[2].Snapshot(T0.AddMinutes(1)).Exp);
+        Assert.False(timers.Timers[2].Running);
+    }
+
+    [Fact]
     public void Pause_and_resume_add_up_time()
     {
         var t = new StatTimer("x");
@@ -69,7 +96,7 @@ public class StatTimerTests
     [Fact]
     public void Reset_clears_the_timer_and_a_running_timer_keeps_running()
     {
-        var timers = new StatTimers();
+        var timers = new StatTimers(["Timer 1"]);
         var t = timers.Timers[0];
         timers.Observe(Snap(0));
         t.Start(T0);
@@ -85,7 +112,7 @@ public class StatTimerTests
     [Fact]
     public void Resetting_the_session_keeps_timer_totals()
     {
-        var timers = new StatTimers();
+        var timers = new StatTimers(["Timer 1"]);
         var t = timers.Timers[0];
         timers.Observe(Snap(0));
         t.Start(T0);
@@ -100,7 +127,7 @@ public class StatTimerTests
     [Fact]
     public void Unannounced_session_reset_is_skipped_not_subtracted()
     {
-        var timers = new StatTimers();
+        var timers = new StatTimers(["Timer 1"]);
         var t = timers.Timers[0];
         timers.Observe(Snap(0));
         t.Start(T0);
@@ -114,7 +141,7 @@ public class StatTimerTests
     [Fact]
     public void No_rate_in_the_first_minute()
     {
-        var timers = new StatTimers();
+        var timers = new StatTimers(["Timer 1"]);
         var t = timers.Timers[0];
         timers.Observe(Snap(0));
         t.Start(T0);
