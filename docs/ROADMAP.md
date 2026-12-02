@@ -9,7 +9,7 @@ built; the rest is plan only.
 4. Compact panels: **built**
 5. Main screen: headline stats and time to next level: **built**
 6. Map tier list: **built**
-7. Session history graph
+7. Session history graph: **built**
 8. EXP and meso goals
 
 All of it still follows "What it never does" in the README: new data comes only from what the readers already
@@ -340,6 +340,15 @@ history (1) plus the current session.
 - Rows from old sessions without `byMap` are marked "≈".
 
 ## 7. Session history graph (History tab)
+
+**Built** (2026-12-02). Where it differs from the plan below:
+
+- `HistoryChart` (Core). By day there is a bar for every day in the range, also days without play. Profit below zero
+  is drawn downward in red. The choices are kept in `History` in settings.json.
+- Over the chart: the total (or, for the /h metrics, the rate over the whole range) and the number of sessions.
+- Tests: `HistoryChartTests.cs`.
+
+**Plan:**
 
 - **Group by:** day (local time) or session.
 - **Metric:** EXP gained, EXP/h, mesos picked up, mesos/h, profit, play time, levels gained.
