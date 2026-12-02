@@ -27,9 +27,20 @@ up active play time, EXP gained, mesos picked up, item value (NPC and FM), potio
 name current when each gain arrives. Gains that arrive before the map is known go under "Unknown map".
 
 - `SessionSnapshot` gets a `ByMap` list; `SessionLog` writes it as a new `byMap` field.
-- It also writes `expRequirement` (the EXP needed for the level, already learned by `ExpTracker`) per map, so EXP
-  rates from different levels can be compared later (see 6).
+- It also writes `level` and `expRequirement` (the EXP needed for the level, already learned by `ExpTracker`)
+  per map, for the level filter (see 6).
 - Older lines without `byMap` are read as one map (their `map` field) and marked approximate.
+
+**Character level.** No reader reads the level number, but level-ups are already detected reliably (seen twice).
+So: you type your level once (Settings → *Display*, or the prompt on the Maps tab), and the tracker adds 1 on
+every level-up it sees and saves it.
+
+- Check: the learned EXP requirement must go up after a level-up. If a level-up was missed (tracker off while
+  you levelled), the requirement jumps more than one level's worth or doesn't match. Then the level is marked
+  "check your level" instead of being trusted silently.
+- Until the level is set, data is logged without a level.
+- Reading `LV. 57` from the status bar can replace typing later; the glyph reader already finds the `LV.`
+  landmark.
 
 **Session autosave.** A session is only written when it is reset or the app exits normally, so a crash or
 shutdown loses it. Every 5 minutes, write the current session to `current-session.json`. On startup, if that
@@ -48,13 +59,15 @@ AFK with the game in front still counts. The two timers count wall-clock time.
 
 - An `ActivityMonitor` in Core decides "active" or "idle". Activity means an EXP change, a pickup message, a
   kill or a map change. HP/MP don't count, because they change from regen while AFK.
-- After **N minutes** without activity (setting, default 3, range 1–30), the session is idle. The idle time is
+- After **N minutes** without activity, the session is idle. The default is meant to match how long the game
+  waits before an inactive party member stops getting party EXP. **That number is not confirmed yet** (no source
+  found so far); until it is, the default is 3 minutes. Setting range 1–30. The idle time is
   taken off *from the last activity*, not from when the N minutes ran out, so rates aren't dragged down by the
   wait either.
 - The next activity resumes it at once.
 - What pauses: session play time (so all /h rates and time to level), the 5-minute EXP/h window, per-map time,
   and goal ETAs. The timers pause too, unless *Auto-pause timers* is off. A timer paused by hand stays paused.
-- Shown as "Idle, paused" on the EXP panel, the stats window header and in compact mode. The idle minutes are
+- Shown as "Idle, paused" on the EXP panel, the Overview tab and in compact mode. The idle minutes are
   logged per session (`idleMinutes`).
 - Settings → *Display*: *Auto-pause after [3] minutes idle* (on by default) and *Also pause timers*.
 - Tests with a fake `TimeProvider`: idle start, back-dating, resume, a manual pause staying put, the 60 s gap
@@ -114,10 +127,17 @@ A global setting plus its own hotkey (see 3) to switch every panel between **ful
 
 ## 5. Main screen: headline stats and time to next level
 
-"Main screen" here means the stats window. It becomes tabbed: **Now** (today's content plus a header), **Maps**
-(6), **History** (7) and **Goals** (8). The overlay panels stay as they are.
+The main screen goes into the **existing settings window**, as new tabs in front of the current ones:
+**Overview**, **Maps** (6), **History** (7) and **Goals** (8), then Display, Game window, Prices, meowdb,
+Privacy, plus a new *Hotkeys* tab (3). The overlay panels and the separate stats window stay as they are.
 
-**Header** on every tab: a row of big numbers:
+- The settings window is not modal, so it can stay open while you play. The new tabs update live.
+- Save/Cancel only apply to settings. They are hidden on Overview, Maps and History. On Goals, changes save at
+  once, like the timers.
+- The window is renamed "MapleTracker", and the tray menu gets *Open MapleTracker* (opens on Overview).
+  Double-clicking the tray icon keeps opening the stats window.
+
+**Overview tab:** a row of big numbers:
 
 - EXP gained this session, and EXP/h
 - Mesos picked up, and mesos/h (net from inventory beneath it when known)
@@ -142,18 +162,18 @@ EXP/h    1.24M  ▁▂▂▃▅▆▇▇
 Mesos/h    86k  ▇▆▆▅▃▃▂▂
 ```
 
-- **What:** the 5-minute EXP/h and the 5-minute mesos/h (picked up), plus profit/h in the dashboard header.
+- **What:** the 5-minute EXP/h and the 5-minute mesos/h (picked up), plus profit/h on the Overview tab.
 - **Data:** a `RateHistory` in Core keeps one sample per minute for the last 60 minutes (a ring buffer of 60
   values per rate). It samples the rates that are already worked out every second, so no new reading is needed.
   - Idle minutes (2) are stored as gaps, not zeros, so the line breaks instead of diving to the bottom.
   - A session reset clears it. A change of map adds a small tick mark on the line, so you can see when you
     moved.
-- **Where:** EXP and Mesos panels (full mode) and the dashboard header. Hidden in compact mode, where there is
+- **Where:** EXP and Mesos panels (full mode) and the Overview tab. Hidden in compact mode, where there is
   no room. *Show trend lines* in Settings → *Display* turns them off (on by default).
 - **Drawing:** a WPF `Polyline` scaled to the values shown: from the lowest to the highest value in the
   window, with at least ±10 % around the average, so small wobbles don't look like big swings. Same colour as
-  the panel's values; no legend, axes or labels. Hovering one in the stats window shows the value and time of
-  that minute (panels are click-through, so hover works only in the stats window).
+  the panel's values; no legend, axes or labels. Hovering one on the Overview tab shows the value and time of
+  that minute (panels are click-through, so hover works only on the Overview tab).
 - **Tests:** sampling once a minute, the 60-sample limit, idle gaps, reset, the scaling with a flat line.
 
 ## 6. Map tier list (Maps tab)
@@ -166,10 +186,14 @@ history (1) plus the current session.
 - Maps with under 10 minutes of data are listed under "Not enough data" at the bottom.
 - **Tiers S/A/B/C/D** are relative to your own best map in the list: S ≥ 90 % of the best, A ≥ 70 %, B ≥ 50 %,
   C ≥ 30 %, D below that. There are no fixed numbers, because good EXP/h depends on level and class.
-- **Level problem:** EXP/h from level 30 and level 60 can't be compared. Options on the tab:
-  - EXP shown as **% of a level per hour** (uses the logged `expRequirement`), which compares across levels
-    much better. This is the default.
-  - A date range: last 7 days / 30 days / all.
+- **EXP is shown as raw EXP/h.** Raw EXP/h from level 30 and level 60 can't be compared (higher-level maps give
+  more EXP per kill), so the tab has a **level filter**: only data recorded while you were in a level range
+  counts.
+  - Default: your current level and the 5 levels below it, e.g. at 57 only data from levels 52–57.
+  - Change it with two boxes (*from* / *to*), or *All levels*.
+  - Data without a level (before you set it, or older sessions) is left out while the filter is on. A line
+    under the list says how many hours that is, so it's clear why a map is missing.
+- A date range: last 7 days / 30 days / all.
 - **Mesos/h** choice: picked-up mesos only, or **+ item value** (NPC or FM prices, same choice as goals),
   **− potions**. That is the same "worth" as the meso goal.
 - Each row shows: tier, map, rate, hours played there, kills/h, and best mob if known (meowdb).
@@ -195,7 +219,8 @@ also has *Count only this session* for short targets.
 
 - Gain *X* EXP.
 - Finish this level / reach *X* % of this level.
-- (Later) reach level *N*: needs the level number read from the status bar, which no reader does yet.
+- Reach level *N*, once your level is set (1). The EXP still needed is known only for the current level, so the
+  ETA uses an EXP table when one is available (meowdb) and otherwise says "N levels to go" without an ETA.
 
 **Meso goal: "worth" of *X* mesos**, where worth is:
 
@@ -213,7 +238,7 @@ also has *Count only this session* for short targets.
   Status), potions used is 0, and the goal shows "potion use not tracked yet".
 
 **Display.** Progress bar with the current amount, the % done and an ETA at the current rate. It pauses with
-auto-pause. The header (5) and compact mode (4) show a short version. When a goal is reached, panels flash
+auto-pause. The Overview tab (5) and compact mode (4) show a short version. When a goal is reached, panels flash
 once and the goal is marked done with the date. There is no sound unless that gets added later.
 
 **Tests:** worth calculation with each price option, exclusions, unpriced items, progress carried over a
@@ -221,11 +246,9 @@ restart, ETA while idle.
 
 ---
 
-## Open questions
+## Decisions
 
-1. **Meso goal, "options used":** read as *potions/consumables used* (subtracted) and the *price option*
-   (NPC/FM). Is that what was meant?
-2. **Tier list baseline:** is "% of a level per hour" a good default for EXP, or should raw EXP/h with a level
-   filter be the default?
-3. **Main screen:** is the stats window the right place, or should the dashboard be its own window?
-4. **Idle threshold:** is 3 minutes a good default?
+1. Meso goal: potions used are subtracted, and items are valued by the chosen price option (NPC/FM/best).
+2. Tier list: raw EXP/h with a level filter.
+3. Main screen: tabs in the existing settings window.
+4. Idle threshold: the game's party-EXP AFK time. **Still to confirm the number**; 3 minutes until then.
