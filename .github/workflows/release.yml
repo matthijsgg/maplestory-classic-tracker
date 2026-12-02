@@ -28,7 +28,7 @@ jobs:
 
       - name: Package release archive
         shell: pwsh
-        run: Compress-Archive -Path "path/to/output/*" -DestinationPath "release-${{ github.ref_name }}.zip"
+        run: Compress-Archive -Path "publish\MapleTracker" -DestinationPath "release-${{ github.ref_name }}.zip"
 
       - name: Create GitHub Release and attach archive # <-- CHANGED
         uses: softprops/action-gh-release@v2
