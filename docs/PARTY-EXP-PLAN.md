@@ -29,9 +29,9 @@ themselves could not be fetched from the build environment, so this is from sear
   mentions a recent change to party rules. So **the tracker must learn from what it sees and use the formula
   only as a model**, never as hard-coded truth.
 - **Messages.** Each eligible member gets EXP for every mob the party kills. So a "You received EXP" message
-  also appears for a partner's kill, as the README already says. **Unknown:** whether Classic shows the
-  bonus as its own number (e.g. `You received EXP (+40) (+4)` or a separate bonus line) or only the
-  total. This decides a lot below (Step 0).
+  also appears for a partner's kill, as the README already says. **Confirmed by the user (2026-12-02):** in a
+  party the bonus is a **separate line in yellow** under the EXP line. The exact wording and colour still need a
+  screenshot (Step 0).
 
 ### What other trackers do
 
@@ -47,10 +47,13 @@ themselves could not be fetched from the build environment, so this is from sear
 Counting itself is sound. One EXP message is one mob that died and gave you EXP, whether you, a partner or
 nobody in particular killed it. What breaks are the parts that assume a mob always gives the same amount:
 
-1. **Bonus not read (if shown separately).** The `Exp` pattern in
-   [PickupLogParser](../src/MapleTracker.Core/Parsing/PickupLogParser.cs) takes only the first `(+N)`. The
-   bar rises by share + bonus, so every kill leaves bonus EXP that no message explains. `Settle` then sends
-   it to `OtherExp`, or, when the chunks add up, turns it into **phantom missed kills**.
+1. **The yellow bonus line is invisible.** [InkMask.ShadowedText](../src/MapleTracker.Vision/Glyphs/InkMask.cs)
+   keeps only near-white pixels (`luminance − saturation ≥ 90`). Pure yellow (255,255,0) scores 226 − 255 = −29.
+   The Windows OCR fallback is also limited to `maxSaturation: 90`. So the bonus line is never read, and nothing
+   parses it. The bar rises by share + bonus, so every party kill leaves bonus EXP that no message explains.
+   `Settle` then sends it to `OtherExp`, or, when the chunks add up, turns it into **phantom missed kills**.
+   The log also moves up two rows per party kill while only one line is seen. `PickupLogTracker` handles that
+   (`MaxShift` 8), but only half as many kills fit between two reads.
 2. **Missed-kill estimate uses the whole map's median** (`MapKills.Typical`). Solo and party amounts on
    one map mix, so a missed kill during a party stretch is converted at the wrong rate. The checks against
    the whole map's min and max (`MaxMissedInOneChunk`, `exp * 2 < min`) have the same problem.
@@ -86,18 +89,22 @@ That is a few thousand small records per session at most. The recent-window logi
 
 ### 3.2 Regime signals, strongest first
 
-1. **Bonus in the message** (if Classic shows it, Step 0). `bonus > 0` ⇒ `Shared`. `bonus / share` gives
-   b, so the number of eligible members (10/20/30%, +5% steps for hitters). No bonus ⇒ `Solo`. Exact for
-   every message, with no mob data needed. This is the best case: build it first.
-2. **Bar vs message.** If the message shows only the total, this gives no regime signal. Step 1 still has to make
-   sure total = what the bar shows.
+1. **The yellow bonus line** (confirmed to exist). An EXP line with a bonus line right under it ⇒ `Shared`.
+   `bonus / share` gives b, so the number of eligible members (10/20/30%, +5% steps for hitters). An EXP line
+   whose next row is another message ⇒ `Solo`. Exact for every message, with no mob data needed.
+   Pairing: a bonus line belongs to the EXP line directly above it (one row up, same read or the read before).
+   - Bonus line read, its EXP line missed ⇒ still one kill (counted as missed, `Shared`, amount ≈ bonus / b).
+   - EXP line read, bonus line missed or still unread ⇒ `Unknown` until the line below it is read. Then the
+     bar check (signal 2) decides: bar gain ≈ share × (1 + b) ⇒ `Shared`.
+2. **Bar vs message.** The bar gains share + bonus. Unexplained bar EXP of about b × share right after a kill
+   is a missed bonus line, not a missed kill.
 3. **Exact mob EXP** (when mob data is available): `amount == roundHalfUp(E × k)` for a mob on the map ⇒
    `Solo`, *if* the kills around it in time are also solo-like. This guards against a share that matches by chance.
 4. **Pattern, without mob data.** Solo amounts on a map are a few values that repeat exactly. Shared amounts
    spread. Over a window of the last ~10 kills on the map: ≤ 3 distinct values, each seen ≥ 2× ⇒ `Solo`.
    Many distinct values ⇒ `Shared`. Switch only after ~4 kills agree (hysteresis), and label the kills in
    between `Unknown`. Weak spot: in a party, mobs you didn't hit at all give a fixed "floor" amount (see
-   3.4) that also repeats, so a partner doing all the killing looks solo. Signal 1 or 3 resolves this.
+   3.4) that also repeats, so a partner doing all the killing looks solo. Signal 1 resolves this. Signal 4 is only a fallback for stretches where the yellow line can't be read.
    Without them, show such stretches as unknown rather than guess.
 5. *(Optional, only if screenshots show it)* a party marker on screen, e.g. party HP bars. Not planned until Step 0 shows one.
 
@@ -106,7 +113,7 @@ That is a few thousand small records per session at most. The recent-window logi
 Convert unexplained bar EXP using the **recent** amounts, not the whole map's median: the median of the
 last ~15 kills on the same map within ~3 min, from the regime current at that time. Apply the same
 change to the "too big to be kills" and "too small to be a kill" checks (recent max and min instead of
-all-time). If Step 1 shows the bonus is a separate number, bar and messages line up again and the phantom kills from 2.1 go away.
+all-time). Once Step 1 reads the yellow bonus line, bar and messages line up again and the phantom kills from 2.1 go away.
 
 ### 3.4 Naming party kills (needs mob data, i.e. meowdb approval)
 
@@ -154,17 +161,24 @@ run it several times). Write down the times of each phase:
 4. partner back and fighting;
 5. *(if possible)* a third member.
 
-From it we need: a screenshot of the EXP lines in a party (**is the bonus shown separately, and how is it worded?**),
-confirmation that partner kills give you a message, and the bar-vs-message totals (`kills.Exp`,
+From it we need: frames with the yellow bonus line (its exact wording, colour and whether it is always
+directly under its EXP line), confirmation that partner kills give you a message, and the bar-vs-message totals (`kills.Exp`,
 `exp.GainedSession`, `OtherExp`, `EstimatedMissed`) per phase. Label `truth.json` as for the pickup replay,
 with the regime per message. That recording becomes the regression test for everything below.
 
-### Step 1: Read the bonus
-- Add an optional `bonus` group to the `Exp` pattern for the wording found in Step 0, and add the old pattern to
-  `PickupPatterns.Replaced` so saved settings upgrade. Add `Bonus` to `PickupEvent`.
-- `KillTracker.Kill(share, bonus, map)`: credit the bar with share + bonus.
-- `ScreenshotPolicy`: a new reason (`exp-unrecognized-suffix`) for EXP lines with text after the `(+N)` that
-  no pattern reads, so other wordings are caught too.
+### Step 1: Read the yellow bonus line
+- **Vision:** let `InkMask.ShadowedText` also accept yellow ink (high R and G, low B, with the same shadow and
+  contrast test), or build a second yellow mask and merge the lines. Keep a colour tag per line
+  (`PickupLogLine.Yellow`). Check that grass, hay and leaves (yellow-green) don't turn into text: the samples in
+  `samples/user` plus the Step 0 frames. Add any glyphs the yellow line uses that the font lacks
+  (`Calibrate build-pickup`).
+- **Parser:** a `BonusExp` pattern list in `PickupPatterns` for the wording from Step 0, and
+  `PickupKind.ExpBonus`.
+- **Tracker:** `PickupLogTracker` pairs a bonus line with the EXP line one row above it.
+  `KillTracker.Kill(share, bonus, map)` credits the bar with share + bonus. A bonus with no EXP line is a
+  missed kill.
+- `ScreenshotPolicy`: a new reason (`exp-bonus-unread`) when the bar shows party-like extra EXP but no bonus
+  line was read, so reader gaps show up in diagnostics.
 - Fix `ExactMob` rounding (2.5).
 - Tests: parser cases, plus a test that party kills leave no unexplained bar EXP and no phantom missed kills.
 
@@ -172,7 +186,7 @@ with the regime per message. That recording becomes the regression test for ever
 Per-kill records and the classifier in 3.2: signal 1, then 3, then 4. Use the hysteresis there. Log the regime per
 counted EXP message in `diag.log` (`read.PickupCounted`: `Exp 40+4 shared`).
 Tests use a **simulator** built on the formula in section 1. It generates a duo session with random damage
-splits, an AFK stretch and an away stretch, with and without a visible bonus. Assert the counts (always
+splits, an AFK stretch and an away stretch, with the bonus line read, sometimes missed, and never read. Assert the counts (always
 exact), the regimes (per stretch, allowing ~4 kills of lag at each switch) and that solo stretches name mobs exactly.
 
 ### Step 3: Missed kills from recent amounts
@@ -193,7 +207,7 @@ Remove `PartyShareLimit`.
 
 ## 5. Open questions for the user
 
-1. In a party, does the EXP line show the bonus separately? What is the exact text? (Step 0 screenshot.)
+1. ~~Is the bonus shown separately?~~ Yes, a yellow line. Still needed: a screenshot with its exact text.
 2. Do kills by a partner on the same map show up in your log? (Expected: yes.)
 3. Should "Kills" stay "mobs that gave you EXP" (today), or should the tracker also try to show "mobs you hit"?
 4. Is 3-member and larger parties worth testing, or is duo the main case?
