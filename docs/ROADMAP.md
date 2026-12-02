@@ -177,8 +177,9 @@ was minimized or closed. They only hide when you close them, or (stats window) w
   as the features above are added. Every hide/show of these windows goes through one place, and a test checks
   that a change in the game's state never calls it.
 - While the game isn't in front, nothing is read, so the numbers stop changing. The windows say so in a line at
-  the top ("MapleStory not in front: showing the last values") instead of looking frozen. Timers and the
-  session clock don't run during that time, as today.
+  the top ("MapleStory not in front: showing the last values") instead of looking frozen. The session
+  clock doesn't count that time (as today). The timers do count it today; with auto-pause on (2) they pause once
+  the idle time has passed, since nothing is gained while the game isn't in front.
 - *Keep the stats window on top* (already in Display) stays as it is.
 
 **Overview tab:** a row of big numbers:
