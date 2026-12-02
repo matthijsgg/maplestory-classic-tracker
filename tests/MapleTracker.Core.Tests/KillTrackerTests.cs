@@ -101,8 +101,9 @@ public class KillTrackerTests
         var s = k.Stats(TimeSpan.FromMinutes(5), map => map == Rain ? RainMobs : null);
         Assert.True(s.MobDataAvailable);
         Assert.Null(s.Multiplier);
-        Assert.Contains(new KillLine("Ribbon Pig", 19, 5, 95, false), s.Lines);
-        Assert.Contains(new KillLine("Orange Mushroom", 15, 3, 45, false), s.Lines);
+        // The bar gained just what the messages said: no party bonus, so solo.
+        Assert.Contains(new KillLine("Ribbon Pig", 19, 5, 95, false) { Regime = KillRegime.Solo }, s.Lines);
+        Assert.Contains(new KillLine("Orange Mushroom", 15, 3, 45, false) { Regime = KillRegime.Solo }, s.Lines);
     }
 
     [Fact]
@@ -114,22 +115,36 @@ public class KillTrackerTests
 
         var s = k.Stats(TimeSpan.FromMinutes(5), _ => RainMobs);
         Assert.Equal(2, s.Multiplier);
-        Assert.Contains(new KillLine("Ribbon Pig", 38, 4, 152, false), s.Lines);
-        Assert.Contains(new KillLine("Slime", 20, 1, 20, false), s.Lines);
+        Assert.Contains(new KillLine("Ribbon Pig", 38, 4, 152, false) { Regime = KillRegime.Solo }, s.Lines);
+        Assert.Contains(new KillLine("Slime", 20, 1, 20, false) { Regime = KillRegime.Solo }, s.Lines);
     }
 
     [Fact]
-    public void Party_shares_are_named_only_when_one_mob_fits()
+    public void Lowered_amounts_are_named_only_when_one_or_two_mobs_fit()
     {
         var k = new KillTracker(_time);
         SeenKill(k, 19); // solo-exact Ribbon Pig, sets multiplier 1
-        SeenKill(k, 22); // more than Slime or Mushroom can give, even with party bonus: Ribbon Pig
+        SeenKill(k, 26); // more than any mob here gives: no share can be that (the party bonus is a line of its own)
         SeenKill(k, 6);  // a share that any of the three could give
+        SeenKill(k, 14); // Orange Mushroom or Ribbon Pig, not Slime
 
         var s = k.Stats(TimeSpan.FromMinutes(5), _ => RainMobs);
-        Assert.Contains(new KillLine("Ribbon Pig", 19, 1, 19, false), s.Lines);
-        Assert.Contains(new KillLine("Ribbon Pig", 22, 1, 22, true), s.Lines);
-        Assert.Contains(new KillLine(null, 6, 1, 6, false), s.Lines);
+        Assert.Contains(s.Lines, l => l is { Mob: "Ribbon Pig", ExpEach: 19, Probable: false });
+        Assert.Contains(s.Lines, l => l is { Mob: null, ExpEach: 26 });
+        Assert.Contains(s.Lines, l => l is { Mob: null, ExpEach: 6 });
+        Assert.Contains(s.Lines, l => l is { Mob: "Orange Mushroom or Ribbon Pig", ExpEach: 14, Probable: true });
+    }
+
+    [Fact]
+    public void Exact_amounts_round_halves_up_like_the_game()
+    {
+        var k = new KillTracker(_time);
+        for (var i = 0; i < 3; i++) SeenKill(k, 18); // Twelve × 1.5 = 18
+        SeenKill(k, 17);                             // Eleven × 1.5 = 16.5: 17, where .NET's default rounding gives 16
+
+        var s = k.Stats(TimeSpan.FromMinutes(5), _ => [new MobInfo("Eleven", 11), new MobInfo("Twelve", 12)]);
+        Assert.Equal(1.5, s.Multiplier);
+        Assert.Contains(s.Lines, l => l is { Mob: "Eleven", ExpEach: 17, Probable: false });
     }
 
     [Fact]

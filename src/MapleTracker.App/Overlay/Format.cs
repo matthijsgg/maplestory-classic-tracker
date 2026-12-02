@@ -22,6 +22,16 @@ internal static class Format
 
     public static string Number(long value) => value.ToString("#,0", Inv);
 
+    /// <summary>An average with one decimal below 100 ("7.4"), else as <see cref="Compact"/>.</summary>
+    public static string Average(double value) => Math.Abs(value) < 100 ? value.ToString("0.#", Inv) : Compact(value);
+
+    /// <summary>"Victoria Road: The Forest East of Henesys" → "The Forest East of Henesys".</summary>
+    public static string ShortMap(string map)
+    {
+        var split = map.LastIndexOf(": ", StringComparison.Ordinal);
+        return split >= 0 ? map[(split + 2)..] : map;
+    }
+
     /// <summary>Same notation as the game: "2.08%".</summary>
     public static string Percent(decimal value) => value.ToString("0.00", Inv) + "%";
 

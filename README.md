@@ -74,13 +74,27 @@ This makes `publish\MapleTracker\MapleTracker.exe` (one file, about 80 MB, needs
 - **Timers** count EXP, kills, mesos, items and profit only while they run, e.g. one per training spot or buff.
   There are none at first: add up to five, rename or remove them in main window → *Timers*. Start, pause and
   reset them on the Overview page, in the stats window, the tray menu, or with hotkeys. Resetting the session doesn't reset them.
-- **Kills**: every "You received EXP (+N)" message in the pickup log is one kill that gave you EXP (in a party
-  also your party's kills on the same map). Messages that faded before they were read are filled in from the
-  status bar, which is exact (shown as "~N missed"); big jumps no message explains (quests, events) are not
-  counted. Kills are listed over all maps, one line per EXP amount ("5× 10 EXP", "4× 4 EXP"); once meowdb data
-  is available each line becomes a mob ("5× Mob X"). Mobs are named solo by the exact EXP
-  per kill (an EXP event multiplier is detected), in a party only when the share fits just one mob on the map
-  ("≈"). `sessions.jsonl` keeps the EXP per kill for each map, so earlier sessions can be named later too.
+- **Kills**: every "You received EXP (+N)" message in the pickup log is one kill that gave you EXP. In a party
+  that includes your party's kills on the same map, so "Kills" means mobs that gave you EXP, not mobs you hit.
+  Messages that faded before they were read are filled in from the status bar, which is exact (shown as "~N
+  missed"), using the EXP of your last kills on that map; big jumps no message explains (quests, events) are not
+  counted. Kills are listed over all maps, one line per EXP amount ("5× 10 EXP", "4× 4 EXP"); once the tracker
+  knows the monsters (your list under *Monsters*, or meowdb data) each line becomes a mob ("5× Mob X"). Mobs are
+  named solo by the exact EXP per kill (an EXP event multiplier is detected).
+- **Kills in a party**: a kill shared with the party gives a share that differs from kill to kill, plus a party
+  bonus (a yellow line under the EXP line; the bar gains both). The tracker tells shared kills from solo ones by
+  the party panel under the minimap (no other member with a lit HP bar: solo), by the bonus (on the bar, or its
+  line when read) and by whether the amounts repeat the map's solo amounts. A partner who is AFK or on another
+  map makes your kills solo again. Shared kills are one line per map ("23× party kills · Forest East, avg 7.4
+  (5–11)"), or with meowdb data one per mob; party names are always "≈", and "≈ Slime or Orange Mushroom" when
+  the share fits two. The Kills panel shows "Party: sharing EXP", "partner away" and so on while in a party.
+  **In a party, keep the minimap and the party panel under it uncovered** (no inventory or other window over
+  them): the panel is the surest sign of who can share your EXP, and it is only read while it can be seen. Without
+  it the tracker falls back on the bar and the amounts, which take a few kills to notice a partner going AFK or
+  coming back.
+  `sessions.jsonl` keeps the EXP per kill for each map (solo and party kills apart, with each stretch of party
+  play), so earlier sessions can be named later too. The bonus line's wording is not known yet: it is a setting
+  (`PickupPatterns.BonusExp`), and until it is read the bar's extra EXP is used instead.
 - **Ctrl+Shift+F10** (or *Arrange panels* on the Overview or *Display* page) toggles arrange mode. In arrange mode, drag the
   panels; they then stay put relative to the game window. They snap to the edges of nearby panels and of the
   game window, otherwise to a grid (hold Alt to place freely). A panel dropped just under another one hangs
@@ -114,6 +128,21 @@ This makes `publish\MapleTracker\MapleTracker.exe` (one file, about 80 MB, needs
 - Main window → *Game window*: if the game isn't found, pick its window from the list. The Steam and Nexon
   Launcher builds may use different program names.
 - Main window → *Prices*: NPC sell prices for drop value, and NPC buy prices for potion cost.
+  *Import CSV* adds items from a file, or updates ones already listed; *Export CSV* saves the list in the same
+  format. The first line names the columns: `Name` (required, as the game spells it), `NpcSell` (what a shop pays
+  for one) and `NpcBuy` (what a shop charges, for potions), in any order. Other columns are ignored, an empty cell
+  keeps the price already there, and commas, semicolons (Excel in Dutch) or tabs all work. Press Save afterwards.
+  *Import potions & food CSV* loads your list of consumables (saved right away; *Export…* writes it back). Columns:
+  `Name`, `Type` (Potion or Food), `HP` and `MP` ("300" or "35%"), `Buffs` ("Attack Power +15 | ACC -5"),
+  `Minutes`, `NpcSell`, `Shops` and optionally `ItemId`. `Shops` lists where it's sold, as "map: price" separated
+  by `|` ("Henesys Market: 50 | Ellinia: 48"), the map as the minimap shows it. A potion's cost is the price at the
+  shop where you last restocked it (the quick-slot count went up on that map), or the cheapest shop before that.
+  Prices typed in the list above win over this file.
+- Main window → *Monsters*: your monster list, to name kills. *Import CSV* adds monsters or updates known ones,
+  and is saved right away. Columns: `Name` (required), `Exp` (one kill, solo, without an EXP event; needed for a
+  new monster) and `Drops` (item names separated by `|`, or one line per drop with the same name). Other columns
+  (level, HP, drop chance) are ignored. The list has no maps: a map's monsters are the ones whose drops you loot
+  there (items at most 3 monsters drop) or whose EXP you get there at least twice.
 - Your data (settings, prices, goals, `sessions.jsonl` with one line per session, `current-session.json` for the autosave) lives in
   `%APPDATA%\maplestory-classic-tracker`.
 

@@ -1,3 +1,4 @@
+using MapleTracker.Core.Monsters;
 using MapleTracker.Core.Settings;
 using MapleTracker.Core.Parsing;
 using MapleTracker.Core.Pricing;
@@ -64,6 +65,8 @@ public sealed class TrackerSession
         Kills = new KillTracker(_time);
         Maps = new MapStats(_time);
         Activity = new ActivityMonitor(autoPause ?? new AutoPauseSettings { Enabled = false }, _time);
+        // Restocking on a map with a shop that sells the item: that shop's price is what it costs from now on.
+        Potions.Restocked += (item, _) => _prices.Consumables?.Restocked(item, MapName);
     }
 
     public DateTimeOffset StartedAt { get; }
@@ -82,6 +85,15 @@ public sealed class TrackerSession
 
     /// <summary>The mobs on a map with their EXP, to name kills. Null until mob data (meowdb) is available.</summary>
     public Func<string, IReadOnlyList<MobInfo>?>? MobsForMap { get; set; }
+
+    /// <summary>
+    /// The user's monster list. Without <see cref="MobsForMap"/>, a map's mobs are the monsters this session points to
+    /// there: their drops looted, their EXP read (<see cref="MonsterBook.OnMap"/>).
+    /// </summary>
+    public MonsterBook? Monsters { get; set; }
+
+    private Func<string, IReadOnlyList<MobInfo>?>? MobSource =>
+        MobsForMap ?? (Monsters is { } book ? map => book.OnMap(Maps.LootedOn(map), Kills.NotSharedAmounts(map)) : null);
 
     public string? MapName { get; private set; }
     private (int? Hp, int? HpMax, int? Mp, int? MpMax) _vitals;
@@ -163,9 +175,38 @@ public sealed class TrackerSession
                         Kills.Kill(ev.Amount, MapName);
                         if (ev.Amount > 0) CurrentMap.Kills++;
                         break;
+                    case PickupKind.ExpBonus:
+                        // The party bonus line under a kill's EXP line (the tracker counts that line first).
+                        Kills.Bonus(ev.Amount, MapName);
+                        break;
                 }
             }
+            foreach (var exp in _pickupLog.ExpWithoutBonus) Kills.NoBonus(exp, MapName);
             return events;
+        }
+    }
+
+    /// <summary>
+    /// The party panel under the minimap: its rows and how many have a lit HP bar (you included). Null members:
+    /// looked for and not found, which means you are not in a party.
+    /// </summary>
+    public void FeedPartyPanel(int? members, int litMembers = 0)
+    {
+        lock (_lock) Kills.PartyPanel(members is { } n ? new PartyPanelState(n, litMembers) : null);
+    }
+
+    /// <summary>The last kills read, as classified now: "Exp 40+4 shared" (diagnostics).</summary>
+    public IReadOnlyList<string> DescribeRecentKills(int count)
+    {
+        lock (_lock) return Kills.Recent(count).Select(k => k.Describe()).ToList();
+    }
+
+    /// <summary>How often the bar showed a party bonus whose yellow line wasn't read (diagnostics screenshots).</summary>
+    public long BonusUnreadCount
+    {
+        get
+        {
+            lock (_lock) return Kills.BonusUnreadCount;
         }
     }
 
@@ -258,7 +299,7 @@ public sealed class TrackerSession
                 new ProfitStats(mesos.PickedUp, npcValue, fmValue, potionCost, profit, profit / hours, unpriced),
                 new Dictionary<string, long>(Potions.Used), MapName,
                 _vitals.Hp, _vitals.HpMax, _vitals.Mp, _vitals.MpMax,
-                Kills.Stats(Exp.PlayTime, MobsForMap),
+                Kills.Stats(Exp.PlayTime, MobSource),
                 Maps.Lines(_prices), Level?.Level,
                 new IdleState(Activity.IsIdle, Activity.IdleSince, Activity.IdleTime, !Activity.WasOff));
         }

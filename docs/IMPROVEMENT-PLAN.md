@@ -215,7 +215,21 @@ Only continue with 5b–5d for what NiaDB approves.
   `NetworkIsolationTests` and `GatedHttpClientTests`.
 
 ### 5c. Potion tracking
-- Potion catalog: name, icon, HP/MP restored and NPC price for Use items of subtype Food and Potion.
+- Potion catalog: **done, from the player's own CSV** (2026-12-02).
+  [ConsumableCatalog](../src/MapleTracker.Core/Pricing/ConsumableCatalog.cs) holds each potion and food's name,
+  type, effect (HP/MP, %, buffs and their minutes), NPC sell price, shops and optional game item id (= icon file
+  name). The player uploads it as a CSV (*Prices → Import potions & food CSV*, format in
+  [ConsumableCsv](../src/MapleTracker.Core/Pricing/ConsumableCsv.cs), same conventions as `PriceCsv` and
+  `MonsterCsv`); it's stored in `consumables.json` on their PC. The app holds no item data of its own and never
+  parses meowdb pages for it. `PriceBook.Get` fills in what the player's own prices leave empty.
+- **Buy price = the shop you restock at.** Food is sold by several shops at different prices, so an item has a
+  `Shops` list ("Henesys Market: 50 | Ellinia: 48", the map as the minimap shows it) instead of one price. When
+  a quick-slot count rises (`ConsumableTracker.Restocked`) while the minimap shows a map where one of its shops
+  stands, that shop is remembered (`ConsumableCatalog.Restocked`, saved). Its price is the item's cost; before
+  any restock, the cheapest shop. A rise on a map without a shop (a pickup while hunting) changes nothing.
+- **Shops are still empty** in the player's list: they fill them in themselves (or later from meowdb item pages
+  in 5b, once NiaDB approves, by importing the same CSV). Until then, potion cost comes only from buy prices
+  typed in on the Prices tab.
 - Icon matching: compare a slot's icon pixels with each catalog icon over the icon's opaque pixels (alpha > 0),
   skipping the masked digit and key-letter areas; take the best match only if it clearly beats the second.
   Cache the result per slot until the slot's icon changes.

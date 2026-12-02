@@ -71,9 +71,18 @@ public sealed record SessionRecord
                 ByMob = k.Lines.Select(l => new SessionKillLine
                 {
                     Mob = l.Mob, ExpEach = l.ExpEach, Kills = l.Kills, Exp = l.Exp, Probable = l.Probable, Estimated = l.Estimated,
+                    Party = l.Regime == KillRegime.Shared ? true : null, Map = l.Map,
                 }).ToList(),
                 // EXP per kill → how many, per map: lets the mobs be named later, once mob data is available.
-                ExpAmountsByMap = k.AmountsByMap.ToDictionary(m => m.Key, m => m.Value.ToDictionary(a => a.Key.ToString(), a => a.Value)),
+                ExpAmountsByMap = AmountsJson(k.AmountsByMap)!,
+                SoloAmountsByMap = AmountsJson(k.SoloAmountsByMap),
+                PartyAmountsByMap = AmountsJson(k.PartyAmountsByMap),
+                PartyEpisodes = k.Episodes is { Count: > 0 } episodes
+                    ? episodes.Select(e => new SessionPartyEpisode
+                    {
+                        Map = e.Map, Kills = e.Kills, BonusPercent = e.BonusPercent, Floors = e.Floors.ToList(), Members = e.Members,
+                    }).ToList()
+                    : null,
             }
             : null,
         Level = s.Level,
@@ -94,6 +103,10 @@ public sealed record SessionRecord
         }).ToList(),
         Recovered = recovered,
     };
+
+    private static Dictionary<string, Dictionary<string, long>>? AmountsJson(
+        IReadOnlyDictionary<string, IReadOnlyDictionary<long, long>>? amounts) =>
+        amounts?.ToDictionary(m => m.Key, m => m.Value.ToDictionary(a => a.Key.ToString(), a => a.Value));
 }
 
 /// <summary>A session's gains on one map at one level (<see cref="MapLine"/>).</summary>
@@ -123,6 +136,11 @@ public sealed record SessionMapRecord
     public bool Approximate { get; init; }
 }
 
+/// <summary>
+/// A session's kills. <see cref="ExpAmountsByMap"/> holds every kill's EXP (the share, in a party); of those,
+/// <see cref="SoloAmountsByMap"/> and <see cref="PartyAmountsByMap"/> the ones known to be solo or shared, the
+/// rest unknown. Lines from older versions have only <see cref="ExpAmountsByMap"/>: all unknown.
+/// </summary>
 public sealed record SessionKills
 {
     public long Seen { get; init; }
@@ -131,6 +149,25 @@ public sealed record SessionKills
     public long OtherExp { get; init; }
     public List<SessionKillLine>? ByMob { get; init; }
     public Dictionary<string, Dictionary<string, long>>? ExpAmountsByMap { get; init; }
+    public Dictionary<string, Dictionary<string, long>>? SoloAmountsByMap { get; init; }
+    public Dictionary<string, Dictionary<string, long>>? PartyAmountsByMap { get; init; }
+
+    /// <summary>Stretches of shared kills with one party, so their mobs can be named later (docs/PARTY-EXP-PLAN.md, 3.4).</summary>
+    public List<SessionPartyEpisode>? PartyEpisodes { get; init; }
+}
+
+public sealed record SessionPartyEpisode
+{
+    public string Map { get; init; } = "";
+    public int Kills { get; init; }
+
+    /// <summary>The party bonus read from the yellow lines, in %; null when none was read.</summary>
+    public double? BonusPercent { get; init; }
+
+    /// <summary>Share amounts that repeated exactly: the kills where you did no damage.</summary>
+    public List<long>? Floors { get; init; }
+
+    public int? Members { get; init; }
 }
 
 public sealed record SessionKillLine
@@ -141,6 +178,14 @@ public sealed record SessionKillLine
     public long Exp { get; init; }
     public bool Probable { get; init; }
     public bool Estimated { get; init; }
+
+    /// <summary>True for a line of kills shared with the party (EXP includes the party bonus).</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? Party { get; init; }
+
+    /// <summary>The map of an unnamed party line.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Map { get; init; }
 }
 
 /// <summary>

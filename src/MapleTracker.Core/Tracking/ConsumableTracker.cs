@@ -2,7 +2,7 @@ namespace MapleTracker.Core.Tracking;
 
 /// <summary>
 /// Counts potions used from on-screen stack counts (e.g. "158" on a quick slot). A drop in a count is usage;
-/// a rise is a restock and is ignored. Changed counts must be read twice in a row before they count.
+/// a rise is a restock (<see cref="Restocked"/>), not use. Changed counts must be read twice in a row before they count.
 /// </summary>
 public sealed class ConsumableTracker
 {
@@ -11,6 +11,9 @@ public sealed class ConsumableTracker
     private readonly Dictionary<string, long> _used = new(StringComparer.OrdinalIgnoreCase);
 
     public IReadOnlyDictionary<string, long> Used => _used;
+
+    /// <summary>An item's confirmed count went up (bought, picked up or moved in): the item and how many more.</summary>
+    public event Action<string, int>? Restocked;
 
     /// <summary>The counts confirmed (read the same twice), per item.</summary>
     public IReadOnlyDictionary<string, int> Counts => _last;
@@ -49,7 +52,8 @@ public sealed class ConsumableTracker
             return;
         }
         _pending.Remove(item);
-        if (count < last) _used[item] = _used.GetValueOrDefault(item) + (last - count);
         _last[item] = count;
+        if (count < last) _used[item] = _used.GetValueOrDefault(item) + (last - count);
+        else Restocked?.Invoke(item, count - last);
     }
 }

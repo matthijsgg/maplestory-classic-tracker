@@ -1,4 +1,5 @@
 using System.Text.Json;
+using MapleTracker.Core.Parsing;
 
 namespace MapleTracker.Core.Pricing;
 
@@ -9,6 +10,9 @@ public enum PriceSource
 
     /// <summary>From meowdb (NiaDB), only once access is approved and switched on.</summary>
     MeowDb,
+
+    /// <summary>From the imported potion and food list (<see cref="ConsumableCatalog"/>); never saved here.</summary>
+    Catalog,
 }
 
 /// <summary>Prices for one item. Free Market prices are only ever filled from meowdb, never typed in.</summary>
@@ -26,7 +30,31 @@ public sealed class PriceBook
 
     public IReadOnlyCollection<ItemPrice> All => _prices.Values;
 
-    public ItemPrice? Get(string item) => _prices.GetValueOrDefault(item.Trim());
+    /// <summary>The imported potions and food. They fill in prices the book doesn't have.</summary>
+    public ConsumableCatalog? Consumables { get; set; }
+
+    /// <summary>
+    /// The prices for an item. A price in the book wins; what it leaves empty comes from the potion and food list:
+    /// the NPC sell price, and as buy price the shop you last restocked from (see <see cref="ConsumableCatalog"/>).
+    /// A name read imperfectly ("Pig's Ribb?n") gets the price of the one item in the book it can be a reading of
+    /// (<see cref="FuzzyText.SameName"/>); none when it fits two.
+    /// </summary>
+    public ItemPrice? Get(string item)
+    {
+        var own = Own(item.Trim());
+        if (Consumables?.Get(item) is not { } known) return own;
+        var buy = own?.NpcBuyPrice ?? Consumables.BuyPrice(known.Name);
+        return own is null
+            ? new ItemPrice(item.Trim(), known.NpcSellPrice, buy, null, PriceSource.Catalog)
+            : own with { NpcSellPrice = own.NpcSellPrice ?? known.NpcSellPrice, NpcBuyPrice = buy };
+    }
+
+    private ItemPrice? Own(string item)
+    {
+        if (_prices.TryGetValue(item, out var exact)) return exact;
+        var fits = _prices.Values.Where(p => FuzzyText.SameName(p.Item, item)).Take(2).ToList();
+        return fits.Count == 1 ? fits[0] : null;
+    }
 
     public void Set(ItemPrice price) => _prices[price.Item.Trim()] = price;
 

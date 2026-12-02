@@ -14,6 +14,7 @@ using MapleTracker.App.Overlay;
 using MapleTracker.Core;
 using MapleTracker.Core.Hotkeys;
 using MapleTracker.Core.MeowDb;
+using MapleTracker.Core.Monsters;
 using MapleTracker.Core.Pricing;
 using MapleTracker.Core.Settings;
 using MapleTracker.Core.Tracking;
@@ -43,6 +44,7 @@ internal sealed record SettingsHost(
     AppActions Actions,
     MeowDbClient MeowDb,
     PriceBook Prices,
+    MonsterBook Monsters,
     Func<TrackerSession> Session,
     Action Save,
     Action ApplyDisplay,
@@ -175,6 +177,7 @@ internal sealed partial class SettingsWindow : Window
         _tabs.Items.Add(new TabItem { Header = "Hotkeys", Content = HotkeysPage() });
         _tabs.Items.Add(new TabItem { Header = "Game window", Content = GamePage() });
         _tabs.Items.Add(new TabItem { Header = "Prices", Content = PricesPage() });
+        _tabs.Items.Add(new TabItem { Header = "Monsters", Content = MonstersPage() });
         _tabs.Items.Add(new TabItem { Header = "meowdb", Content = MeowPage() });
         _tabs.Items.Add(new TabItem { Header = "Privacy", Content = PrivacyPage() });
 
@@ -569,8 +572,14 @@ internal sealed partial class SettingsWindow : Window
 
         var top = new StackPanel { Margin = new Thickness(0, 0, 0, 12) };
         top.Children.Add(Hint("NPC sell price per item gives the drops' value; NPC buy price of potions gives what they cost. " +
-                              "Free Market prices are only filled in from meowdb once access is approved. Select a row and press Delete to remove it."));
+                              "Free Market prices are only filled in from meowdb once access is approved. Select a row and press Delete to remove it. " +
+                              "Import CSV adds items from a file (columns Name, NpcSell, NpcBuy) or updates the ones already here; " +
+                              "Export CSV saves the list in the same format. " +
+                              "The potion & food CSV (columns Name, Type, HP, MP, Buffs, Minutes, NpcSell, Shops) fills in what this list " +
+                              "leaves empty; it's saved right away. An item sold in several shops costs what the shop you last restocked at asks."));
         top.Children.Add(add);
+        top.Children.Add(CsvImportExport());
+        top.Children.Add(ConsumablesImportExport());
 
         // The grid scrolls itself, so this page fills the window instead of scrolling.
         var body = new DockPanel { Margin = new Thickness(28, 22, 28, 22) };
@@ -581,6 +590,324 @@ internal sealed partial class SettingsWindow : Window
         body.Children.Add(top);
         body.Children.Add(_priceGrid);
         return body;
+    }
+
+    /// <summary>
+    /// Items and their NPC prices from a CSV file (<see cref="PriceCsv"/>): a new name is added to the grid, a name
+    /// already there gets the prices the file fills in (an empty cell keeps the price it had). Like "Add items from
+    /// this session", nothing is kept until Save. Export writes the grid as such a file, as a starting point.
+    /// </summary>
+    private UIElement CsvImportExport()
+    {
+        var status = new TextBlock { Foreground = Palette.TextDim, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(10, 0, 0, 0), TextWrapping = TextWrapping.Wrap };
+        var separator = System.Globalization.CultureInfo.CurrentCulture.TextInfo.ListSeparator is ";" ? ';' : ',';
+
+        var import = new Button { Content = "Import CSV…", Margin = new Thickness(0, 0, 8, 0) };
+        import.Click += (_, _) =>
+        {
+            var dialog = new Microsoft.Win32.OpenFileDialog
+            {
+                Title = "Items and prices (CSV with columns Name, NpcSell, NpcBuy)",
+                Filter = "CSV or text (*.csv;*.txt;*.tsv)|*.csv;*.txt;*.tsv|All files|*.*",
+            };
+            if (dialog.ShowDialog(this) != true) return;
+            PriceCsvResult result;
+            try
+            {
+                result = PriceCsv.Parse(System.IO.File.ReadAllText(dialog.FileName));
+            }
+            catch (System.IO.IOException ex)
+            {
+                MessageBox.Show(this, ex.Message, "MapleTracker", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+
+            _priceGrid.CommitEdit(DataGridEditingUnit.Row, true);
+            int added = 0, updated = 0;
+            foreach (var r in result.Rows)
+            {
+                var row = _priceRows.LastOrDefault(p => string.Equals(p.Item.Trim(), r.Name, StringComparison.OrdinalIgnoreCase));
+                if (row is null)
+                {
+                    _priceRows.Add(new PriceRow { Item = r.Name, NpcSellPrice = r.NpcSellPrice, NpcBuyPrice = r.NpcBuyPrice });
+                    added++;
+                    continue;
+                }
+                if ((r.NpcSellPrice is { } sell && sell != row.NpcSellPrice) || (r.NpcBuyPrice is { } buy && buy != row.NpcBuyPrice))
+                    updated++;
+                row.NpcSellPrice = r.NpcSellPrice ?? row.NpcSellPrice;
+                row.NpcBuyPrice = r.NpcBuyPrice ?? row.NpcBuyPrice;
+            }
+            _priceGrid.Items.Refresh();
+            UpdateFooter();
+
+            var file = System.IO.Path.GetFileName(dialog.FileName);
+            status.Text = result.Rows.Count == 0
+                ? $"Nothing read from {file}."
+                : $"{file}: {added} added, {updated} updated, {result.Rows.Count - added - updated} unchanged. Press Save to keep them.";
+            if (result.Problems.Count > 0)
+            {
+                const int shown = 15;
+                var lines = string.Join("\n", result.Problems.Take(shown)) +
+                            (result.Problems.Count > shown ? $"\n… and {result.Problems.Count - shown} more" : "");
+                MessageBox.Show(this, $"Some of {file} couldn't be read:\n\n{lines}\n\n" +
+                                      $"Expected a first line naming the columns, e.g. {PriceCsv.NameColumn}{separator}{PriceCsv.SellColumn}{separator}{PriceCsv.BuyColumn}, " +
+                                      "then one item per line with whole mesos.",
+                    "MapleTracker", MessageBoxButton.OK, MessageBoxImage.Warning);
+            }
+        };
+
+        var export = new Button { Content = "Export CSV…" };
+        export.Click += (_, _) =>
+        {
+            var dialog = new Microsoft.Win32.SaveFileDialog
+            {
+                Title = "Save the item list as CSV",
+                Filter = "CSV (*.csv)|*.csv",
+                FileName = "maple-prices.csv",
+            };
+            if (dialog.ShowDialog(this) != true) return;
+            _priceGrid.CommitEdit(DataGridEditingUnit.Row, true);
+            var prices = _priceRows.Where(r => !string.IsNullOrWhiteSpace(r.Item))
+                .Select(r => new ItemPrice(r.Item.Trim(), r.NpcSellPrice, r.NpcBuyPrice, null, PriceSource.Manual));
+            try
+            {
+                // With a BOM, so Excel reads names with accents or apostrophes right.
+                System.IO.File.WriteAllText(dialog.FileName, PriceCsv.Write(prices, separator), new System.Text.UTF8Encoding(true));
+                status.Text = $"Saved {System.IO.Path.GetFileName(dialog.FileName)}.";
+            }
+            catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException)
+            {
+                MessageBox.Show(this, ex.Message, "MapleTracker", MessageBoxButton.OK, MessageBoxImage.Warning);
+            }
+        };
+
+        var row = new DockPanel { Margin = new Thickness(0, 8, 0, 0) };
+        DockPanel.SetDock(import, Dock.Left);
+        DockPanel.SetDock(export, Dock.Left);
+        row.Children.Add(import);
+        row.Children.Add(export);
+        row.Children.Add(status);
+        return row;
+    }
+
+    /// <summary>
+    /// The potion and food list (<see cref="ConsumableCsv"/>): name, type, HP/MP, buffs, NPC sell price and the shops
+    /// selling it. Imported straight into consumables.json (saved at once, no grid to stage it in); Export writes it
+    /// back as a starting point for editing. Prices typed in the grid above win over it.
+    /// </summary>
+    private UIElement ConsumablesImportExport()
+    {
+        var status = new TextBlock { Foreground = Palette.TextDim, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(10, 0, 0, 0), TextWrapping = TextWrapping.Wrap };
+        var separator = System.Globalization.CultureInfo.CurrentCulture.TextInfo.ListSeparator is ";" ? ';' : ',';
+        string Known()
+        {
+            var items = _host.Prices.Consumables?.Items ?? [];
+            if (items.Count == 0) return "No potions or food imported yet.";
+            var shops = items.Count(i => i.Shops.Count > 0);
+            return $"{items.Count(i => i.Kind == ConsumableKind.Potion)} potions and {items.Count(i => i.Kind == ConsumableKind.Food)} food known, " +
+                   $"{shops} with shops.";
+        }
+
+        var import = new Button { Content = "Import potions & food CSV…", Margin = new Thickness(0, 0, 8, 0) };
+        import.Click += (_, _) =>
+        {
+            if (_host.Prices.Consumables is not { } catalog) return;
+            var dialog = new Microsoft.Win32.OpenFileDialog
+            {
+                Title = "Potions and food (CSV with columns Name, Type, HP, MP, Buffs, Minutes, NpcSell, Shops)",
+                Filter = "CSV or text (*.csv;*.txt;*.tsv)|*.csv;*.txt;*.tsv|All files|*.*",
+            };
+            if (dialog.ShowDialog(this) != true) return;
+            ConsumableCsvResult result;
+            try
+            {
+                result = ConsumableCsv.Parse(System.IO.File.ReadAllText(dialog.FileName));
+            }
+            catch (System.IO.IOException ex)
+            {
+                MessageBox.Show(this, ex.Message, "MapleTracker", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+
+            var file = System.IO.Path.GetFileName(dialog.FileName);
+            var (added, updated) = result.Rows.Count > 0 ? catalog.Import(result.Rows) : (0, 0);
+            status.Text = result.Rows.Count == 0
+                ? $"Nothing read from {file}."
+                : $"{file}: {added} added, {updated} updated, {result.Rows.Count - added - updated} unchanged. {Known()}";
+            if (result.Problems.Count > 0)
+            {
+                const int shown = 15;
+                var lines = string.Join("\n", result.Problems.Take(shown)) +
+                            (result.Problems.Count > shown ? $"\n… and {result.Problems.Count - shown} more" : "");
+                MessageBox.Show(this, $"Some of {file} couldn't be read:\n\n{lines}\n\n" +
+                                      $"Expected a first line naming the columns, e.g. {ConsumableCsv.NameColumn}{separator}{ConsumableCsv.TypeColumn}{separator}" +
+                                      $"{ConsumableCsv.HpColumn}{separator}{ConsumableCsv.MpColumn}{separator}{ConsumableCsv.SellColumn}{separator}{ConsumableCsv.ShopsColumn}, " +
+                                      "then one item per line. Shops are \"map: price\" separated by |.",
+                    "MapleTracker", MessageBoxButton.OK, MessageBoxImage.Warning);
+            }
+        };
+
+        var export = new Button { Content = "Export…" };
+        export.Click += (_, _) =>
+        {
+            var dialog = new Microsoft.Win32.SaveFileDialog
+            {
+                Title = "Save the potion and food list as CSV",
+                Filter = "CSV (*.csv)|*.csv",
+                FileName = "maple-potions-food.csv",
+            };
+            if (dialog.ShowDialog(this) != true) return;
+            try
+            {
+                // With a BOM, so Excel reads names with apostrophes right.
+                System.IO.File.WriteAllText(dialog.FileName,
+                    ConsumableCsv.Write(_host.Prices.Consumables?.Items ?? [], separator), new System.Text.UTF8Encoding(true));
+                status.Text = $"Saved {System.IO.Path.GetFileName(dialog.FileName)}.";
+            }
+            catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException)
+            {
+                MessageBox.Show(this, ex.Message, "MapleTracker", MessageBoxButton.OK, MessageBoxImage.Warning);
+            }
+        };
+
+        status.Text = Known();
+        var row = new DockPanel { Margin = new Thickness(0, 8, 0, 0) };
+        DockPanel.SetDock(import, Dock.Left);
+        DockPanel.SetDock(export, Dock.Left);
+        row.Children.Add(import);
+        row.Children.Add(export);
+        row.Children.Add(status);
+        return row;
+    }
+
+    /// <summary>
+    /// The user's monster list (<see cref="MonsterBook"/>): imported from a CSV with each monster's EXP and drops, and
+    /// used to name kills. Saved right away, like the potion and food import; the grid only shows it.
+    /// </summary>
+    private UIElement MonstersPage()
+    {
+        var grid = new DataGrid
+        {
+            AutoGenerateColumns = false, IsReadOnly = true, CanUserAddRows = false,
+            HeadersVisibility = DataGridHeadersVisibility.Column,
+        };
+        grid.Columns.Add(new DataGridTextColumn { Header = "Monster", Binding = new Binding(nameof(Monster.Name)), Width = 170 });
+        grid.Columns.Add(new DataGridTextColumn { Header = "EXP", Binding = new Binding(nameof(Monster.Exp)), Width = 70 });
+        grid.Columns.Add(new DataGridTextColumn
+        {
+            Header = "Drops", Binding = new Binding(nameof(Monster.Drops)) { Converter = new JoinConverter() },
+            Width = new DataGridLength(1, DataGridLengthUnitType.Star),
+        });
+
+        var status = new TextBlock { Foreground = Palette.TextDim, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(10, 0, 0, 0), TextWrapping = TextWrapping.Wrap };
+        void Show(string? news = null)
+        {
+            var all = _host.Monsters.All;
+            grid.ItemsSource = all.OrderBy(m => m.Name, StringComparer.OrdinalIgnoreCase).ToList();
+            var count = all.Count == 0 ? "No monsters known yet." : $"{all.Count} monsters known.";
+            status.Text = news is null ? count : $"{news} {count}";
+        }
+        var separator = System.Globalization.CultureInfo.CurrentCulture.TextInfo.ListSeparator is ";" ? ';' : ',';
+
+        var import = new Button { Content = "Import CSV…", Margin = new Thickness(0, 0, 8, 0) };
+        import.Click += (_, _) =>
+        {
+            var dialog = new Microsoft.Win32.OpenFileDialog
+            {
+                Title = "Monsters (CSV with columns Name, Exp, Drops)",
+                Filter = "CSV or text (*.csv;*.txt;*.tsv)|*.csv;*.txt;*.tsv|All files|*.*",
+            };
+            if (dialog.ShowDialog(this) != true) return;
+            MonsterCsvResult result;
+            try
+            {
+                result = MonsterCsv.Parse(System.IO.File.ReadAllText(dialog.FileName));
+            }
+            catch (System.IO.IOException ex)
+            {
+                MessageBox.Show(this, ex.Message, "MapleTracker", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+            var (added, updated, skipped) = _host.Monsters.Import(result.Rows);
+            _host.Save();
+            var file = System.IO.Path.GetFileName(dialog.FileName);
+            Show($"{file}: {added} added, {updated} updated.");
+            var problems = result.Problems.Concat(skipped).ToList();
+            if (problems.Count > 0)
+            {
+                const int shown = 15;
+                var lines = string.Join("\n", problems.Take(shown)) +
+                            (problems.Count > shown ? $"\n… and {problems.Count - shown} more" : "");
+                MessageBox.Show(this, $"Some of {file} couldn't be read:\n\n{lines}\n\n" +
+                                      $"Expected a first line naming the columns, e.g. {MonsterCsv.NameColumn}{separator}{MonsterCsv.ExpColumn}{separator}{MonsterCsv.DropsColumn}, " +
+                                      "then one monster per line with its EXP as a whole number and its drops separated by |.",
+                    "MapleTracker", MessageBoxButton.OK, MessageBoxImage.Warning);
+            }
+        };
+
+        var export = new Button { Content = "Export CSV…", Margin = new Thickness(0, 0, 8, 0) };
+        export.Click += (_, _) =>
+        {
+            var dialog = new Microsoft.Win32.SaveFileDialog { Title = "Save the monster list as CSV", Filter = "CSV (*.csv)|*.csv", FileName = "maple-monsters.csv" };
+            if (dialog.ShowDialog(this) != true) return;
+            try
+            {
+                System.IO.File.WriteAllText(dialog.FileName, MonsterCsv.Write(_host.Monsters.All, separator), new System.Text.UTF8Encoding(true));
+                Show($"Saved {System.IO.Path.GetFileName(dialog.FileName)}.");
+            }
+            catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException)
+            {
+                MessageBox.Show(this, ex.Message, "MapleTracker", MessageBoxButton.OK, MessageBoxImage.Warning);
+            }
+        };
+
+        var clear = new Button { Content = "Remove all" };
+        clear.Click += (_, _) =>
+        {
+            if (_host.Monsters.All.Count == 0 ||
+                MessageBox.Show(this, "Remove every monster from the list? Kills are no longer named until you import again.",
+                    "MapleTracker", MessageBoxButton.OKCancel, MessageBoxImage.Question) != MessageBoxResult.OK) return;
+            _host.Monsters.Clear();
+            _host.Save();
+            Show("Removed.");
+        };
+
+        var buttons = new DockPanel { Margin = new Thickness(0, 8, 0, 0) };
+        foreach (var b in new[] { import, export, clear })
+        {
+            DockPanel.SetDock(b, Dock.Left);
+            buttons.Children.Add(b);
+        }
+        buttons.Children.Add(status);
+
+        var top = new StackPanel { Margin = new Thickness(0, 0, 0, 12) };
+        top.Children.Add(Hint("Each monster's EXP (one kill, solo, no event) and the items it drops, to name your kills. " +
+                              "A map's monsters are the ones whose drops you loot there (items at most " +
+                              $"{MonsterBook.MaxDroppers} monsters drop) or whose EXP you get there at least {MonsterBook.MinRepeats} times. " +
+                              "Import CSV adds monsters from a file (columns Name, Exp, Drops; drops separated by |, or one line per drop) " +
+                              "or updates the ones already here. It is saved right away, on this PC only."));
+        top.Children.Add(buttons);
+        Show();
+
+        var body = new DockPanel { Margin = new Thickness(28, 22, 28, 22) };
+        var title = PageTitle("Monsters");
+        DockPanel.SetDock(title, Dock.Top);
+        DockPanel.SetDock(top, Dock.Top);
+        body.Children.Add(title);
+        body.Children.Add(top);
+        body.Children.Add(grid);
+        return body;
+    }
+
+    /// <summary>A list of strings as "a, b, c" (the Drops column).</summary>
+    private sealed class JoinConverter : IValueConverter
+    {
+        public object Convert(object value, Type targetType, object parameter, System.Globalization.CultureInfo culture) =>
+            value is IEnumerable<string> items ? string.Join(", ", items) : "";
+
+        public object ConvertBack(object value, Type targetType, object parameter, System.Globalization.CultureInfo culture) =>
+            throw new NotSupportedException();
     }
 
     private UIElement MeowPage()

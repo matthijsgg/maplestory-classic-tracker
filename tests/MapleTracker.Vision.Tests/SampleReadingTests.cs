@@ -106,6 +106,9 @@ public class SampleReadingTests
         { Diag + "123718-inventory.png", 29987 },
         { Diag + "123757-unreadable.png", 30218 },
         { Diag + "123837-map.png", 30399 },
+        // The stretched 1920×1080 mode, shrunk back: the label is blurred to light grey and the digits grey the field.
+        { Diag2 + "164339-pickup.png", 92614 },
+        { Diag2 + "164404-potion.png", 92651 },
         // No inventory open; the tracker's own panel shows "Mesos" next to a number there.
         { Diag + "123657-unreadable.png", null },
         { Diag + "123948-inventory.png", null },

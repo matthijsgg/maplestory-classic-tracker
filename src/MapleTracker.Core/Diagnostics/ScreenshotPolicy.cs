@@ -4,6 +4,7 @@ namespace MapleTracker.Core.Diagnostics;
 /// <param name="PickupLineUnread">A line of the pickup log looked like text but did not read as a pickup.</param>
 /// <param name="QuickSlotUnknownDigit">A quick slot count has a digit without a template (8 and 9 at first).</param>
 /// <param name="LevelUnknownDigit">A level box has a digit no template clearly fits (4, 6, 7, 8 and 9 aren't confirmed yet).</param>
+/// <param name="ExpBonusUnread">The bar showed a party bonus whose yellow line wasn't read (docs/PARTY-EXP-PLAN.md, Step 1).</param>
 public sealed record ScreenshotSignals(
     bool StatusReadable,
     bool PickupLineUnread,
@@ -14,7 +15,8 @@ public sealed record ScreenshotSignals(
     bool LevelUp,
     bool Death,
     bool QuickSlotUnknownDigit = false,
-    bool LevelUnknownDigit = false);
+    bool LevelUnknownDigit = false,
+    bool ExpBonusUnread = false);
 
 /// <summary>
 /// Decides when a diagnostics screenshot of the game window is worth saving: at moments that show something
@@ -38,6 +40,7 @@ public sealed class ScreenshotPolicy
         ("death", TimeSpan.Zero),
         ("unreadable", TimeSpan.FromMinutes(1)),
         ("pickup-unrecognized", TimeSpan.FromMinutes(1)),
+        ("exp-bonus-unread", TimeSpan.FromMinutes(1)),
         ("quickslot-unknown-digit", TimeSpan.FromMinutes(1)),
         ("level-unknown-digit", TimeSpan.FromMinutes(1)),
         ("potion", TimeSpan.FromMinutes(1)),
@@ -88,6 +91,7 @@ public sealed class ScreenshotPolicy
         "death" => s.Death,
         "unreadable" => !s.StatusReadable,
         "pickup-unrecognized" => s.PickupLineUnread,
+        "exp-bonus-unread" => s.ExpBonusUnread,
         "quickslot-unknown-digit" => s.QuickSlotUnknownDigit,
         "level-unknown-digit" => s.LevelUnknownDigit,
         "potion" => s.HpOrMpJumped,

@@ -103,16 +103,10 @@ internal sealed class TrendView : FrameworkElement
     }
 
     /// <summary>
-    /// The width holds at least <see cref="MinSlots"/> minutes, filled from the right, so a new session's few points
-    /// don't stretch over the whole width; after that it grows to the full hour.
+    /// The points always span the whole width, also a new session's few: reserving room for later minutes left a
+    /// short line squeezed against the right edge, which looked off-centre in the panel.
     /// </summary>
-    private (int Slots, int Offset) Slots()
-    {
-        var slots = Math.Max(_points.Count, MinSlots);
-        return (slots, slots - _points.Count);
-    }
-
-    private const int MinSlots = 15;
+    private (int Slots, int Offset) Slots() => (Math.Max(_points.Count, 2), 0);
 
     private IEnumerable<double?> Values()
     {
