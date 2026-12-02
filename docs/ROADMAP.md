@@ -145,6 +145,29 @@ Privacy, plus a new *Hotkeys* tab (3). The overlay panels and the separate stats
 - The window is renamed "MapleTracker", and the tray menu gets *Open MapleTracker* (opens on Overview).
   Double-clicking the tray icon keeps opening the stats window.
 
+**Everything in the tray menu can also be done in the window.** The tray menu, the hotkeys and the window call
+the same list of actions (an `AppActions` record, which today is `TrayActions`), so they can't drift apart. A
+test lists every tray menu item and fails if the window has no control for it.
+
+| Tray menu item | In the MapleTracker window |
+|---|---|
+| Arrange panels | Overview: *Arrange panels* button (shows *Done arranging* while on) |
+| Show stats as (panels / stats window / both) | Overview: drop-down in the action bar (also stays on Display) |
+| Open stats window | Overview: *Open stats window* button |
+| Show these stats | Display tab (already there) |
+| Timers: start/pause, reset (each) | Overview: timer cards with *Start/Pause* and *Reset* |
+| Reset session | Overview: *Reset session* button, with a confirm step |
+| Compact panels (new) | Overview: toggle in the action bar (also on Display) |
+| Auto-pause on/off (new) | Overview: toggle in the action bar (also on Display) |
+| Settings… | Not needed: it opens this window |
+| Open data folder | Privacy tab: *Open data folder* button |
+| Diagnostics: save log and screenshots | Privacy tab: checkbox |
+| Exit | Bottom bar: *Exit MapleTracker* button (asks first, since closing the window only hides it) |
+
+The **action bar** sits at the top of the Overview tab: Arrange, Show stats as, Compact, Auto-pause, Open stats
+window, Reset session. Toggles in the action bar save at once, like the tray menu does, without Save. The same
+settings on the Display tab follow along, so the two never show different values.
+
 **Overview tab:** a row of big numbers:
 
 - EXP gained this session, and EXP/h
