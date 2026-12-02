@@ -29,6 +29,9 @@ public sealed class ExpTracker(TimeProvider? time = null)
     /// <summary>Gaps longer than this (game in background, AFK) do not count as play time.</summary>
     public static readonly TimeSpan MaxGap = TimeSpan.FromSeconds(60);
 
+    /// <summary>Play time needed before an EXP/h rate is shown.</summary>
+    public static readonly TimeSpan MinRateTime = TimeSpan.FromMinutes(1);
+
     private readonly TimeProvider _time = time ?? TimeProvider.System;
     private readonly Queue<(DateTimeOffset At, long Gain)> _recentGains = new();
     private (long Exp, decimal Pct)? _current;
@@ -79,13 +82,13 @@ public sealed class ExpTracker(TimeProvider? time = null)
         }
 
         var consistent = IsConsistent(exp, percent);
-        if (exp > oldExp)
+        if (exp > oldExp && percent >= oldPct && consistent != false)
         {
-            if (consistent == false && !ConfirmedTwice(exp, percent)) return false;
-            if (consistent is null && percent < oldPct) return false; // more EXP but lower %: misread
+            // Normal gain. Must be seen twice if the requirement isn't known well enough to check it.
+            if (consistent is null && !ConfirmedTwice(exp, percent)) return false;
             AddGain(now, exp - oldExp);
         }
-        else if (IsLevelUp(exp, percent, oldPct))
+        else if (exp < oldExp && percent < oldPct && IsLevelUp(exp, percent, oldPct, consistent))
         {
             // Level-up: % dropped from high to low. Gain = rest of the old level + EXP into the new one.
             if (!ConfirmedTwice(exp, percent)) return false;
@@ -95,12 +98,21 @@ public sealed class ExpTracker(TimeProvider? time = null)
             _requirementLow = 0;
             _requirementHigh = double.PositiveInfinity;
         }
-        else
+        else if (exp < oldExp && percent < oldPct && consistent != false)
         {
             // EXP went down a little: death penalty (or a misread). Must be seen twice.
             if (!ConfirmedTwice(exp, percent)) return false;
             LostSession += oldExp - exp;
             Deaths++;
+        }
+        else
+        {
+            // EXP and % disagree (a digit misread in one of them), or the reading doesn't fit what is known.
+            // If it is read the same way twice, follow it from here on, but count nothing: counting a misread
+            // (and then the correct value again) as a gain is what made EXP/h jump into the millions.
+            if (!ConfirmedTwice(exp, percent)) return false;
+            _requirementLow = 0;
+            _requirementHigh = double.PositiveInfinity;
         }
 
         _current = (exp, percent);
@@ -113,9 +125,11 @@ public sealed class ExpTracker(TimeProvider? time = null)
     {
         var now = _time.GetUtcNow();
         while (_recentGains.Count > 0 && now - _recentGains.Peek().At > RecentWindow) _recentGains.Dequeue();
-        var recentSpan = Math.Min(RecentWindow.TotalHours, Math.Max(_playTime.TotalHours, 1.0 / 3600));
-        var perHourRecent = _recentGains.Sum(g => g.Gain) / recentSpan;
-        var perHourSession = _playTime.TotalHours > 0 ? GainedSession / _playTime.TotalHours : 0;
+        // No rate for the first minute: one kill in the first seconds would extrapolate to a huge number.
+        var hasRate = _playTime >= MinRateTime;
+        var recentSpan = Math.Min(RecentWindow.TotalHours, _playTime.TotalHours);
+        var perHourRecent = hasRate ? _recentGains.Sum(g => g.Gain) / recentSpan : 0;
+        var perHourSession = hasRate ? GainedSession / _playTime.TotalHours : 0;
 
         long? toLevel = Requirement is { } req && _current is { } cur ? Math.Max(0, req - cur.Exp) : null;
         TimeSpan? ttl = toLevel is { } t && perHourRecent > 0 ? TimeSpan.FromHours(t / perHourRecent) : null;
@@ -125,12 +139,12 @@ public sealed class ExpTracker(TimeProvider? time = null)
     }
 
     /// <summary>
-    /// EXP went down. After a death the reading still fits this level's requirement; after a level-up it doesn't.
+    /// EXP and % both went down. After a death the reading still fits this level's requirement; after a level-up it doesn't.
     /// A drop of more than 20 percentage points is always a level-up (the death penalty is at most 10% in
     /// pre-Big Bang rules), which also covers tiny readings right after a level-up that can't be checked.
     /// </summary>
-    private bool IsLevelUp(long exp, decimal percent, decimal oldPct) =>
-        oldPct - percent > 20m || IsConsistent(exp, percent) == false;
+    private static bool IsLevelUp(long exp, decimal percent, decimal oldPct, bool? consistent) =>
+        oldPct - percent > 20m || consistent == false;
 
     private void AddGain(DateTimeOffset at, long gain)
     {

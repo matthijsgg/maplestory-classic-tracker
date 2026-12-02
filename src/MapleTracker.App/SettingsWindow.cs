@@ -45,6 +45,8 @@ internal sealed record SettingsHost(
     Func<bool> Arranging,
     Action OpenDataFolder,
     string HotkeyText,
+    Action ResetSession,
+    string ResetHotkeyText,
     CharacterLevel Level);
 
 /// <summary>
@@ -235,7 +237,16 @@ internal sealed class SettingsWindow : Window
             _host.ToggleArrange();
             SyncState();
         };
+        var reset = new Button
+        {
+            Content = "Reset session",
+            Margin = new Thickness(0, 0, 8, 0),
+            ToolTip = "Saves this session to sessions.jsonl and starts a new one. The timers are not affected." +
+                      (_host.ResetHotkeyText.Length > 0 ? $" Hotkey: {_host.ResetHotkeyText}." : ""),
+        };
+        reset.Click += (_, _) => _host.ResetSession();
         var actions = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+        actions.Children.Add(reset);
         actions.Children.Add(stats);
         actions.Children.Add(_arrangeButton);
 

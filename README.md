@@ -51,13 +51,14 @@ This makes `publish\MapleTracker\MapleTracker.exe` (one file, about 80 MB, needs
 - **Show stats as** (tray menu or main window → *Display*): *panels over the game*, a *stats window* (a normal window,
   e.g. for a second screen, that stays visible when the game is not in front), or *both*. *Show these stats*
   picks which sections (EXP, Mesos, Drops, Profit, Timers, Kills, Map) appear, in both the panels and the window.
-- **Reset session** (tray menu or stats window) saves the session to `sessions.jsonl` and starts a new one.
+- **Reset session** (**Ctrl+Shift+F9**, the main window's header, the tray menu, or the stats window) saves
+  the session to `sessions.jsonl` and starts a new one. With the hotkey, a tray notification confirms it.
   The running session is also saved every 5 minutes, so a crash or shutdown loses little: it is added (marked
   `recovered`) the next time MapleTracker starts. Each session line has what was gained on each map.
 - **Your level** (main window → *Display*): type it once; MapleTracker adds one at every level-up it sees and
   saves sessions with it. *Keep each map's stats per level* (on by default) gives a map a separate line for each
-  level played there; off, one line per map per session. If the EXP needed for your level doesn't match what it saw before (you levelled while
-  it wasn't running), it asks you to check it.
+  level played there; off, one line per map per session. If the EXP needed for your level doesn't match what it
+  saw before (you levelled while it wasn't running), it asks you to check it.
 - **Timers** count EXP, kills, mesos, items and profit only while they run, e.g. one per training spot or buff.
   There are none at first: add up to five, rename or remove them in main window → *Timers*. Start, pause and
   reset them from the stats window or the tray menu. Resetting the session doesn't reset them.
@@ -89,7 +90,7 @@ This makes `publish\MapleTracker\MapleTracker.exe` (one file, about 80 MB, needs
 | Game window detection (process name or title, browsers excluded) | Works (tested with a stand-in window) |
 | Screen capture of the game window only, overlay excluded | Works (checked: a panel changes 0 captured pixels). Earlier builds did *not* exclude the panels (they covered the pickup log); diag.log now lists any overlay window Windows refuses to hide (`overlayInCapture`) |
 | **EXP, HP, MP from the status bar** | Works on all 12 usable screenshots (8 live Classic frames at 1366×768), with English and Dutch Windows OCR. This includes 2 old-GMS screenshots the digit templates were *not* built from (one HP digit misread there, EXP exact) |
-| EXP/hour, time to level, level-ups, deaths | Works (unit tests). EXP needed per level is learned from the screen, so no EXP table is needed |
+| EXP/hour, time to level, level-ups, deaths | Works (unit tests). EXP needed per level is learned from the screen, so no EXP table is needed. A reading whose EXP and % disagree (a misread digit) is never counted as a gain. No rate is shown for the first minute |
 | Overlay panels, arrange mode, tray, settings | Works (end-to-end run against a screenshot) |
 | Pickup log (mesos, EXP, items) | Reads live Classic lines at 1366×768 with its own glyph reader (Windows OCR can't read this pixel font), also over grass and hay. Knows every letter and digit: the log is Arial 12px, so the characters no screenshot showed yet are drawn in that font (`Calibrate build-pickup`). Over near-white clouds some capitals (W, N, A) break apart and show as `?`; such item lines still count. Lines with scenery right in front of them can be missed |
 | Inventory meso count | Works on 3 live Classic frames (1366×768), English and Dutch OCR |
