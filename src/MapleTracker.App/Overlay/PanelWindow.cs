@@ -27,6 +27,9 @@ internal sealed class PanelWindow : Window
     private double _opacity;
     private IntPtr _hwnd;
     private bool _editMode;
+    private bool _dragging;
+    private Win32.POINT _dragCursor;
+    private (int X, int Y) _dragStart;
 
     public PanelWindow(string id, string title, double fontSize, double opacity, bool hideFromCapture = true)
     {
@@ -46,7 +49,7 @@ internal sealed class PanelWindow : Window
 
         _dragHint = new TextBlock
         {
-            Text = "drag to move",
+            Text = "drag · Alt: no snap",
             Foreground = Palette.TextMuted,
             VerticalAlignment = VerticalAlignment.Center,
             Margin = new Thickness(12, 0, 0, 0),
@@ -82,17 +85,48 @@ internal sealed class PanelWindow : Window
             OverlayWindows.Prepare(this, _hwnd, _opacity, hideFromCapture);
             ApplyStyles();
         };
+        // Dragged by hand rather than with DragMove, so the overlay manager can snap it while it moves.
         MouseLeftButtonDown += (_, e) =>
         {
-            if (!_editMode || e.ButtonState != MouseButtonState.Pressed) return;
-            DragMove();
-            Moved?.Invoke(this);
+            if (!_editMode || _hwnd == IntPtr.Zero || !Win32.GetWindowRect(_hwnd, out var r) || !Win32.GetCursorPos(out _dragCursor)) return;
+            _dragStart = (r.Left, r.Top);
+            _dragging = CaptureMouse();
+            e.Handled = true;
+            if (_dragging) DragStarted?.Invoke(this);
         };
+        MouseMove += (_, _) =>
+        {
+            if (!_dragging || !Win32.GetCursorPos(out var c)) return;
+            var x = _dragStart.X + c.X - _dragCursor.X;
+            var y = _dragStart.Y + c.Y - _dragCursor.Y;
+            var free = (Win32.GetAsyncKeyState(Win32.VK_MENU) & 0x8000) != 0;
+            var (toX, toY) = DragTo?.Invoke(this, x, y, free) ?? (x, y);
+            MoveTo(toX, toY);
+        };
+        MouseLeftButtonUp += (_, _) => EndDrag();
+        LostMouseCapture += (_, _) => EndDrag();
     }
 
     public string Id { get; }
 
-    public event Action<PanelWindow>? Moved;
+    public event Action<PanelWindow>? DragStarted;
+
+    /// <summary>While dragging: where the panel should go for a wanted top-left (screen pixels), and whether Alt is held.</summary>
+    public Func<PanelWindow, int, int, bool, (int X, int Y)>? DragTo { get; set; }
+
+    public event Action<PanelWindow>? Dropped;
+
+    /// <summary>Size in screen pixels (0 × 0 before it was first shown).</summary>
+    public (int Width, int Height) PixelSize
+    {
+        get
+        {
+            var scale = PixelsPerDip;
+            return ((int)Math.Round(ActualWidth * scale), (int)Math.Round(ActualHeight * scale));
+        }
+    }
+
+    public double PixelsPerDip => VisualTreeHelper.GetDpi(this).DpiScaleX;
 
     public void SetRows(IReadOnlyList<StatRow> rows)
     {
@@ -131,8 +165,17 @@ internal sealed class PanelWindow : Window
             Win32.SetWindowPos(_hwnd, IntPtr.Zero, x, y, 0, 0, Win32.SWP_NOSIZE | Win32.SWP_NOZORDER | Win32.SWP_NOACTIVATE);
     }
 
-    public (int X, int Y)? ScreenPosition =>
-        _hwnd != IntPtr.Zero && Win32.GetWindowRect(_hwnd, out var r) ? (r.Left, r.Top) : null;
+    /// <summary>Position and size on screen, in pixels; null before the window exists.</summary>
+    public Core.Layout.PanelBox? ScreenBounds =>
+        _hwnd != IntPtr.Zero && Win32.GetWindowRect(_hwnd, out var r) ? new(r.Left, r.Top, r.Right - r.Left, r.Bottom - r.Top) : null;
+
+    private void EndDrag()
+    {
+        if (!_dragging) return;
+        _dragging = false;
+        ReleaseMouseCapture();
+        Dropped?.Invoke(this);
+    }
 
     /// <summary>Click-through and never activated, except in edit mode where it can be dragged.</summary>
     private void ApplyStyles()

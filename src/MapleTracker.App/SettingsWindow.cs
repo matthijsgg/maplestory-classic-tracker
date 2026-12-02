@@ -324,7 +324,9 @@ internal sealed class SettingsWindow : Window
         var look = Card("Panels over the game", null,
             SliderField("Opacity", _opacity, v => $"{v * 100:0}%"),
             SliderField("Text size", _fontSize, v => $"{v:0} px"),
-            Hint($"To move the panels, press \"Arrange panels\" at the top (or {_host.HotkeyText}), drag them, then press \"Done arranging\"."));
+            Hint($"To move the panels, press \"Arrange panels\" at the top (or {_host.HotkeyText}), drag them, then press " +
+                 "\"Done arranging\". They snap to each other and to a grid (hold Alt to place freely). A panel dropped " +
+                 "under another one stays right below it, and panels move down when one above them grows."));
 
         return Page("Display", "How and where MapleTracker shows what it tracks.", mode, shown, look);
     }

@@ -41,10 +41,19 @@ public sealed class PanelLayout
 {
     public bool Visible { get; set; } = true;
 
-    /// <summary>Offset from the game window's client area, top-left, in screen pixels.</summary>
+    /// <summary>
+    /// Offset from the game window's client area, top-left, in screen pixels. For a panel hanging under another
+    /// (<see cref="Below"/>), <see cref="OffsetX"/> is from that panel's left edge and <see cref="OffsetY"/> is unused.
+    /// </summary>
     public double OffsetX { get; set; }
 
     public double OffsetY { get; set; }
+
+    /// <summary>
+    /// The panel this one was snapped under, or null. It then stays just below that panel however tall it gets,
+    /// and moves with it. See <see cref="Layout.PanelArranger"/>.
+    /// </summary>
+    public string? Below { get; set; }
 }
 
 public sealed class OverlaySettings

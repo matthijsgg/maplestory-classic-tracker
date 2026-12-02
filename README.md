@@ -63,7 +63,11 @@ This makes `publish\MapleTracker\MapleTracker.exe` (one file, about 80 MB, needs
   per kill (an EXP event multiplier is detected), in a party only when the share fits just one mob on the map
   ("≈"). `sessions.jsonl` keeps the EXP per kill for each map, so earlier sessions can be named later too.
 - **Ctrl+Shift+F10** (or *Arrange panels* in the main window) toggles arrange mode. In arrange mode, drag the
-  panels; they then stay put relative to the game window. Their opacity and text size are in main window → *Display*.
+  panels; they then stay put relative to the game window. They snap to the edges of nearby panels and of the
+  game window, otherwise to a grid (hold Alt to place freely). A panel dropped just under another one hangs
+  under it: it stays right below it however tall it gets, and moves along when you drag the top one. Panels never
+  overlap: when one grows during play, the panels below it move down, and come back when it shrinks.
+  Opacity and text size are in main window → *Display*.
 - The panels are click-through, never take focus, hide when the game is not in front, and stay out of
   screenshots and recordings. *HideFromCapture* in settings.json turns that last part off for streaming.
 - Main window → *Game window*: if the game isn't found, pick its window from the list. The Steam and Nexon
