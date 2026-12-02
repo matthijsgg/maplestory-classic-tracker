@@ -168,6 +168,19 @@ The **action bar** sits at the top of the Overview tab: Arrange, Show stats as, 
 window, Reset session. Toggles in the action bar save at once, like the tray menu does, without Save. The same
 settings on the Display tab follow along, so the two never show different values.
 
+**Windows stay visible when the game isn't in front.** Only the overlay panels follow the game's focus. The
+separate stats window and the MapleTracker window never hide, move or minimize because MapleStory lost focus,
+was minimized or closed. They only hide when you close them, or (stats window) when *Show stats as* is set to
+*Panels* only.
+
+- Today's code already works this way: nothing hides the stats window on a focus change. This rule keeps it so
+  as the features above are added. Every hide/show of these windows goes through one place, and a test checks
+  that a change in the game's state never calls it.
+- While the game isn't in front, nothing is read, so the numbers stop changing. The windows say so in a line at
+  the top ("MapleStory not in front: showing the last values") instead of looking frozen. Timers and the
+  session clock don't run during that time, as today.
+- *Keep the stats window on top* (already in Display) stays as it is.
+
 **Overview tab:** a row of big numbers:
 
 - EXP gained this session, and EXP/h
