@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using MapleTracker.Core.Layout;
 using MapleTracker.Core.Settings;
 using MapleTracker.Vision;
 using MapleTracker.Vision.Imaging;
@@ -9,11 +10,15 @@ namespace MapleTracker.App.Overlay;
 
 /// <summary>
 /// Owns the panels: places them relative to the game window (so they move with it), shows them only while
-/// the game is in front (or while arranging), and fills them from session snapshots.
+/// the game is in front (or while arranging), and fills them from session snapshots. Panels snap while they
+/// are dragged and never overlap a panel above them; see <see cref="PanelArranger"/>.
 /// </summary>
 internal sealed class OverlayManager
 {
     public static (string Id, string Title)[] PanelDefs => StatsContent.Sections;
+
+    // Snapping, in screen-independent units (scaled to pixels for the panels' screen).
+    private const double GridDip = 8, GapDip = 8, SnapDip = 12;
 
     private readonly AppSettings _settings;
     private readonly Action _save;
@@ -23,6 +28,12 @@ internal sealed class OverlayManager
     private bool _editMode;
     private bool _showPanels = true;
 
+    // The panel being dragged, the panels hanging under it (they move along), and where it would land.
+    private string? _dragging;
+    private HashSet<string> _dragGroup = new();
+    private PanelBox _dragBox;
+    private string? _dragBelow;
+
     public OverlayManager(AppSettings settings, Action save)
     {
         _settings = settings;
@@ -31,8 +42,11 @@ internal sealed class OverlayManager
         {
             var panel = new PanelWindow(id, title, settings.Overlay.FontSize, settings.Overlay.Opacity,
                 settings.Overlay.HideFromCapture);
-            panel.Moved += OnMoved;
-            panel.SetRows([("", "…")]);
+            panel.DragStarted += OnDragStarted;
+            panel.DragTo = OnDrag;
+            panel.Dropped += OnDropped;
+            panel.SizeChanged += (_, _) => Arrange(); // a panel grew or shrank: the ones below make room or close up
+            panel.SetRows([StatRow.Note("…")]);
             _panels[id] = panel;
         }
     }
@@ -47,6 +61,7 @@ internal sealed class OverlayManager
         {
             _showPanels = value;
             UpdateVisibility();
+            Arrange();
         }
     }
 
@@ -57,6 +72,7 @@ internal sealed class OverlayManager
         Layout(id).Visible = visible;
         _save();
         UpdateVisibility();
+        Arrange();
     }
 
     public void SetEditMode(bool on)
@@ -73,7 +89,7 @@ internal sealed class OverlayManager
         if (status.Window is { } w && w.ClientOnScreen != _gameRect)
         {
             _gameRect = w.ClientOnScreen;
-            PlaceAll();
+            Arrange();
         }
         UpdateVisibility();
     }
@@ -82,6 +98,12 @@ internal sealed class OverlayManager
     {
         foreach (var section in sections)
             if (_panels.TryGetValue(section.Id, out var panel)) panel.SetRows(section.Rows);
+    }
+
+    /// <summary>Text size and opacity changed in the settings.</summary>
+    public void ApplyAppearance()
+    {
+        foreach (var p in _panels.Values) p.SetAppearance(_settings.Overlay.FontSize, _settings.Overlay.Opacity);
     }
 
     public void CloseAll()
@@ -93,41 +115,94 @@ internal sealed class OverlayManager
     {
         if (!_settings.Overlay.Panels.TryGetValue(id, out var layout))
         {
-            // Default: a column on the right-hand side, below the quest helper / buff icons.
-            // The Map panel starts hidden: without meowdb access it only shows the map name.
+            // Default: one column on the right-hand side, below the quest helper / buff icons, each panel hanging
+            // under the one before it. The Map panel starts hidden: without meowdb access it only shows the map name.
             var index = Array.FindIndex(PanelDefs, d => d.Id == id);
             var width = _gameRect?.Width ?? 1280;
             var height = _gameRect?.Height ?? 720;
-            layout = new PanelLayout
-            {
-                OffsetX = Math.Max(0, width - 250),
-                OffsetY = (int)(height * 0.22) + index * 112,
-                Visible = id != "map",
-            };
+            layout = index <= 0
+                ? new PanelLayout { OffsetX = Math.Max(0, width - 250), OffsetY = (int)(height * 0.22) }
+                : new PanelLayout { Below = PanelDefs[index - 1].Id };
+            layout.Visible = id != "map";
             // Only remember a default once the real game window size is known.
             if (_gameRect is not null) _settings.Overlay.Panels[id] = layout;
         }
         return layout;
     }
 
-    private void PlaceAll()
+    private PixelRect Origin => _gameRect ?? new PixelRect(100, 100, 1280, 720);
+
+    private int Px(double dip) => (int)Math.Round(dip * _panels[PanelDefs[0].Id].PixelsPerDip);
+
+    /// <summary>
+    /// Puts every panel in its place. While a panel is dragged, only the panels hanging under it move (with it);
+    /// the others stay put until it is dropped.
+    /// </summary>
+    private void Arrange()
     {
-        var origin = _gameRect ?? new PixelRect(100, 100, 1280, 720);
-        for (var i = 0; i < PanelDefs.Length; i++)
+        var origin = Origin;
+        var slots = PanelDefs.Select(d =>
         {
-            var id = PanelDefs[i].Id;
-            var layout = Layout(id);
-            _panels[id].MoveTo(origin.X + (int)layout.OffsetX, origin.Y + (int)layout.OffsetY);
-        }
+            var layout = Layout(d.Id);
+            if (d.Id == _dragging) layout = new PanelLayout { OffsetX = _dragBox.X, OffsetY = _dragBox.Y, Visible = layout.Visible };
+            var (w, h) = _panels[d.Id].PixelSize;
+            return new PanelSlot(d.Id, _showPanels && layout.Visible, w, h, layout);
+        }).ToList();
+        foreach (var (id, box) in PanelArranger.Arrange(slots, Px(GapDip), flow: _dragging is null))
+            if (_dragging is null || (id != _dragging && _dragGroup.Contains(id)))
+                _panels[id].MoveTo(origin.X + box.X, origin.Y + box.Y);
     }
 
-    private void OnMoved(PanelWindow panel)
+    private void OnDragStarted(PanelWindow panel)
     {
-        if (panel.ScreenPosition is not { } pos) return;
-        var origin = _gameRect ?? new PixelRect(100, 100, 1280, 720);
+        _dragging = panel.Id;
+        _dragGroup = PanelArranger.WithHangers(panel.Id, PanelDefs.Select(d => (d.Id, Layout(d.Id).Below)));
+        _dragBelow = null;
+        if (panel.ScreenBounds is { } b) _dragBox = b with { X = b.X - Origin.X, Y = b.Y - Origin.Y };
+    }
+
+    /// <summary>Snap the dragged panel to nearby panels, the game window's edges or the grid (not while Alt is held).</summary>
+    private (int X, int Y) OnDrag(PanelWindow panel, int x, int y, bool free)
+    {
+        var origin = Origin;
+        var (w, h) = panel.PixelSize;
+        var box = new PanelBox(x - origin.X, y - origin.Y, w, h);
+        _dragBelow = null;
+        if (!free)
+        {
+            var others = new List<(string Id, PanelBox Box)>();
+            foreach (var p in _panels.Values)
+                if (p.IsVisible && !_dragGroup.Contains(p.Id) && p.ScreenBounds is { } b)
+                    others.Add((p.Id, b with { X = b.X - origin.X, Y = b.Y - origin.Y }));
+            var snap = PanelArranger.Snap(box, others, new PanelBox(0, 0, origin.Width, origin.Height),
+                Px(GridDip), Px(GapDip), Px(SnapDip));
+            box = box with { X = snap.X, Y = snap.Y };
+            _dragBelow = snap.Below;
+        }
+        _dragBox = box;
+        Arrange(); // the panels hanging under it come along
+        return (origin.X + box.X, origin.Y + box.Y);
+    }
+
+    /// <summary>Remember where it landed: under the panel it snapped below, or at its place in the game window.</summary>
+    private void OnDropped(PanelWindow panel)
+    {
         var layout = Layout(panel.Id);
-        layout.OffsetX = pos.X - origin.X;
-        layout.OffsetY = pos.Y - origin.Y;
+        var origin = Origin;
+        if (_dragBelow is { } parent && _panels[parent].ScreenBounds is { } above)
+        {
+            layout.Below = parent;
+            layout.OffsetX = _dragBox.X - (above.X - origin.X);
+        }
+        else
+        {
+            layout.Below = null;
+            layout.OffsetX = _dragBox.X;
+        }
+        layout.OffsetY = _dragBox.Y;
+        _dragging = null;
+        _dragGroup = new();
+        Arrange();
     }
 
     private void UpdateVisibility()
@@ -141,7 +216,7 @@ internal sealed class OverlayManager
             if (show && !panel.IsVisible)
             {
                 panel.Show();
-                PlaceAll();
+                Arrange();
             }
             else if (!show && panel.IsVisible)
             {

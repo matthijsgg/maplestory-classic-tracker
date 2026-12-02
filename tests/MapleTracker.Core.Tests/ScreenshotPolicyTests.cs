@@ -79,7 +79,8 @@ public class ScreenshotPolicyTests
     public void Unrecognized_pickup_text_comes_before_recognized_pickups()
     {
         var policy = new ScreenshotPolicy();
-        Assert.Equal("pickup-unrecognized", policy.Decide(T0, Quiet(pickupText: true)));
+        // A line that didn't read is worth a screenshot even when other lines did.
+        Assert.Equal("pickup-unrecognized", policy.Decide(T0, Quiet(pickupText: true, pickup: true)));
         Assert.Equal("pickup", policy.Decide(T0.AddSeconds(30), Quiet(pickupText: true, pickup: true)));
     }
 

@@ -8,6 +8,19 @@ using MapleTracker.Vision.Readers;
 //
 //   inspect <image> [--ocr] [--glyphs] [--templates <file.json>]
 //       Shows what the status-bar finder and reader see in a screenshot.
+//   pickup-lines <image> [--art]
+//       Shows the pickup log lines the glyph reader finds, and how it reads them.
+//   build-pickup <manifest.json> <out.json> [--no-synth]
+//       Builds pickup-font templates. Manifest: [{ "image": "path", "lines": ["You received EXP (+26)", ...] }]
+//       Adds templates for every letter and digit drawn in the log's font (Arial 12px, see PickupSynth).
+//   synth-read "<line>" ["<line>" ...]
+//       Draws lines in the pickup log's font over several backgrounds and shows how they read.
+//   replay <recording folder> [--list] [--sheet <out prefix>] [--draft-truth] [--write-baseline]
+//       Replays a pickup-log recording (tray menu "Record pickup log") with the current reader and tracker and
+//       scores it against the folder's truth.json. --list prints every read that changed and what it counted;
+//       --sheet draws the bottom rows of those reads into numbered PNG pages, for writing truth.json;
+//       --draft-truth writes the replay's count as a draft truth.json (when there is none) to correct by hand;
+//       --write-baseline stores the current score in truth.json, which the replay test then holds it to.
 //   build <manifest.json> <out.json>
 //       Builds digit templates from screenshots whose status-bar text is known.
 //       Manifest: [{ "image": "path", "hp": "[332/562]", "mp": "[540/838]", "exp": "23,785[69.30%]" }]
@@ -20,7 +33,8 @@ if (args.Length < 2)
     return 1;
 }
 
-var finder = new TextFinder();
+// --lang nl-NL: use that installed OCR language instead of the one the app would pick.
+var finder = new TextFinder(args.SkipWhile(a => a != "--lang").Skip(1).FirstOrDefault());
 Console.WriteLine($"OCR language: {finder.Language}");
 
 switch (args[0])
@@ -117,11 +131,140 @@ switch (args[0])
         var parser = new MapleTracker.Core.Parsing.PickupLogParser();
         var pickups = await new PickupLogReader(finder, parser).ReadAsync(frame, layout, DateTimeOffset.UtcNow);
         Console.WriteLine($"pickups: {pickups.Count}");
-        foreach (var p in pickups) Console.WriteLine($"  {p}  =>  {parser.Parse(p)}");
+        foreach (var p in pickups) Console.WriteLine($"  row {p.Row}: {p.Text}  =>  {parser.Parse(p.Text)}");
 
-        var label = InventoryMesoReader.FindLabel(lines);
+        var label = await InventoryMesoReader.FindLabelAsync(finder, frame, lines);
         var mesos = label is null ? null : await new InventoryMesoReader(finder).ReadAsync(frame, label);
         Console.WriteLine($"mesos:   {(label is null ? "inventory label not found" : mesos?.ToString() ?? "label found, number unreadable")}");
+        return 0;
+    }
+
+    case "pickup-lines":
+    {
+        // The pickup log lines the glyph reader cuts out of a screenshot, and how it reads them.
+        var frame = await Frame.LoadAsync(args[1]);
+        var classifier = GlyphClassifier.LoadPickupFont();
+        Console.WriteLine($"pickup templates: {classifier.Templates.Count}");
+        foreach (var line in ShadowTextLines.Find(frame, PickupArea(frame), ShadowTextLines.DefaultGridPhase(frame.Height)))
+        {
+            Console.WriteLine($"[{line.Box.X},{line.Box.Y} {line.Box.Width}x{line.Box.Height}] {line.Glyphs.Count} glyphs: {line.Read(classifier)}");
+            if (args.Contains("--dist"))
+                Console.WriteLine("   " + string.Join(" ", line.Features.Select(f => classifier.Classify(f)).Select(c => $"{c.Char}:{Math.Min(c.Distance, 9):0.00}")));
+            if (args.Contains("--boxes"))
+                Console.WriteLine("   " + string.Join(" ", line.Glyphs.Select((g, i) => $"{(line.SpaceBefore[i] ? "| " : "")}{g.Left}+{g.Width}x{g.Height}@{g.Top}")));
+            if (args.Contains("--art"))
+                foreach (var g in line.Glyphs) Console.Write(g + "\n");
+        }
+        return 0;
+    }
+
+    case "synth-read":
+    {
+        // Draws lines in the pickup log's font over several backgrounds and reads them back.
+        foreach (var line in PickupSynth.ReadBack(args.Skip(1), GlyphClassifier.LoadPickupFont()))
+            Console.WriteLine(line);
+        return 0;
+    }
+
+    case "build-pickup":
+    {
+        // Manifest: [{ "image": "path", "lines": ["You received EXP (+26)", ...] }], lines top to bottom.
+        // Found lines whose glyph count doesn't match the next expected line are skipped (scenery).
+        var manifest = JsonSerializer.Deserialize<List<PickupSample>>(File.ReadAllText(args[1]),
+            new JsonSerializerOptions { PropertyNameCaseInsensitive = true })!;
+        var all = new List<GlyphTemplate>();
+        var ok = true;
+        foreach (var entry in manifest)
+        {
+            var frame = await Frame.LoadAsync(entry.Image);
+            var found = ShadowTextLines.Find(frame, PickupArea(frame), ShadowTextLines.DefaultGridPhase(frame.Height));
+            var next = 0;
+            foreach (var expected in entry.Lines)
+            {
+                var count = expected.Count(c => !char.IsWhiteSpace(c));
+                while (next < found.Count && found[next].Glyphs.Count != count) next++;
+                if (next == found.Count)
+                {
+                    Console.WriteLine($"{Path.GetFileName(entry.Image)}: no line with {count} glyphs for '{expected}' " +
+                                      $"(found: {string.Join(", ", found.Select(f => f.Glyphs.Count))})");
+                    ok = false;
+                    break;
+                }
+                var built = GlyphClassifier.BuildTemplates(found[next].Features, expected,
+                    $"{Path.GetFileName(entry.Image)}:{found[next].Box.Y}")!;
+                all.AddRange(built);
+                Console.WriteLine($"{Path.GetFileName(entry.Image)} y={found[next].Box.Y}: +{built.Count}  {expected}");
+                next++;
+            }
+        }
+        // Every other character, drawn in the log's font (see PickupSynth). Check first that the drawn font
+        // reads the live glyphs: each live template, classified with the synthetic ones only.
+        var synth = PickupSynth.Templates(Console.WriteLine);
+        var synthFont = new GlyphClassifier(synth, maxDistance: 0.13,
+            separatorMaxRelHeight: GlyphClassifier.PickupSeparatorMaxRelHeight, smallHigh: '\'');
+        var checks = all.Select(t => (t.Char, Read: synthFont.Classify(new GlyphFeatures(t.Grid, t.Aspect, t.RelHeight, t.RelTop)).Char, t.Source)).ToList();
+        var wrong = checks.Where(c => c.Read != c.Char && c.Read != '?').ToList();
+        Console.WriteLine($"live glyphs read with the drawn font: {checks.Count(c => c.Read == c.Char)} right, " +
+                          $"{checks.Count(c => c.Read == '?')} unknown, {wrong.Count} wrong");
+        foreach (var w in wrong.GroupBy(w => (w.Char, w.Read)).OrderByDescending(g => g.Count()))
+            Console.WriteLine($"   '{w.Key.Char}' read as '{w.Key.Read}' x{w.Count()} ({w.First().Source})");
+        if (!args.Contains("--no-synth")) all.AddRange(synth);
+
+        File.WriteAllText(args[2], JsonSerializer.Serialize(all));
+        Console.WriteLine($"wrote {all.Count} templates ({string.Concat(all.Select(t => t.Char).Distinct().Order())}) to {args[2]}");
+        return ok ? 0 : 3;
+    }
+
+    case "replay":
+    {
+        // A pickup-log recording (tray menu "Record pickup log"), replayed with the current reader and tracker.
+        var dir = args[1];
+        var result = await MapleTracker.Vision.Diagnostics.PickupReplay.RunAsync(dir, ocr: finder,
+            keepCrops: args.Contains("--sheet"));
+        string? previous = null;
+        foreach (var s in result.Steps)
+        {
+            var text = string.Join(" | ", s.Lines.Select(l => $"{l.Row}:{l.Text}"));
+            var counted = s.Counted.Select(MapleTracker.Core.Diagnostics.PickupScore.Describe).ToList();
+            if (args.Contains("--list") && (text != previous || counted.Count > 0))
+                Console.WriteLine($"#{s.Record.Index:00000} {s.Record.At:HH:mm:ss.f} {text}" +
+                                  (counted.Count > 0 ? $"\n        => {string.Join(", ", counted)}" : ""));
+            previous = text;
+        }
+        if (result.AtEnd.Count > 0)
+            Console.WriteLine($"at the end: {string.Join(", ", result.AtEnd.Select(MapleTracker.Core.Diagnostics.PickupScore.Describe))}");
+        var all = result.Counted;
+        Console.WriteLine($"{result.Steps.Count} reads, {all.Count} counted");
+
+        var live = result.Steps.SelectMany(s => s.Record.Counted)
+            .Select(MapleTracker.Core.Diagnostics.PickupScore.ParseDescription).OfType<MapleTracker.Core.Parsing.PickupEvent>().ToList();
+        Console.WriteLine($"against the live count ({live.Count}): {MapleTracker.Core.Diagnostics.PickupScore.Compare(live, all)}");
+
+        var truthFile = MapleTracker.Vision.Diagnostics.PickupRecorder.LoadTruthFile(dir);
+        if (truthFile is not null)
+        {
+            var score = MapleTracker.Core.Diagnostics.PickupScore.Compare(
+                MapleTracker.Vision.Diagnostics.PickupRecorder.LoadTruth(dir)!, all);
+            Console.WriteLine($"against truth.json: {score}  (baseline: {truthFile.Baseline})");
+            if (args.Contains("--write-baseline"))
+            {
+                MapleTracker.Vision.Diagnostics.PickupRecorder.SaveTruthFile(dir,
+                    truthFile with { Baseline = new(score.Right, score.Extra) });
+                Console.WriteLine("baseline written");
+            }
+        }
+        else if (args.Contains("--draft-truth"))
+        {
+            // A starting point for labelling: what the replay counted. Check it against the sheet.
+            MapleTracker.Vision.Diagnostics.PickupRecorder.SaveTruthFile(dir, new(
+                all.Select(MapleTracker.Core.Diagnostics.PickupScore.Describe).ToList(), null,
+                "DRAFT from the replay: check every message against the sheet before writing a baseline"));
+            Console.WriteLine("draft truth.json written");
+        }
+
+        if (args.SkipWhile(a => a != "--sheet").Skip(1).FirstOrDefault() is { } sheetPrefix)
+            foreach (var page in RecordingSheet.Draw(result.Steps, sheetPrefix))
+                Console.WriteLine($"sheet: {page}");
         return 0;
     }
 
@@ -129,3 +272,10 @@ switch (args[0])
         Console.WriteLine($"unknown command {args[0]}");
         return 1;
 }
+
+// Where the tracker looks for the pickup log before it has seen any (no status bar known).
+static PixelRect PickupArea(Frame frame) =>
+    new PickupLogReader(new TextFinder(), new MapleTracker.Core.Parsing.PickupLogParser())
+        .SearchArea(frame.Width, frame.Height, null, DateTimeOffset.UtcNow);
+
+internal sealed record PickupSample(string Image, List<string> Lines);

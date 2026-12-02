@@ -15,7 +15,7 @@ It must:
 |---|---|---|
 | `MapleTracker.Core` | net10.0 | Pure logic: text parsing, trackers, EXP math, prices, settings, meowdb client, network gate |
 | `MapleTracker.Vision` | net10.0-windows | Pixels to readings: window locator, screen capture, landmark finder (Windows OCR), digit reader (glyph matching), readers |
-| `MapleTracker.App` | net10.0-windows (WPF) | Tray icon, overlay panels, edit mode, settings window |
+| `MapleTracker.App` | net10.0-windows (WPF) | Main window (status and settings; closing it exits), tray icon, overlay panels, stats window, edit mode |
 | `tools/MapleTracker.Calibrate` | net10.0-windows | Builds digit templates from screenshots; prints what the readers see in a screenshot |
 
 ## Reading the screen
@@ -82,8 +82,46 @@ and will need their own, shorter refresh once NiaDB says which data to use.
   always has two decimals.
 - Pickup messages fade within seconds and sit over the game scene, so they are checked 4 times a second and read
   as soon as a new one appears, while still bright. (How fast they fade in Classic hasn't been measured.)
-- The only OCR language installed on the development PC is Dutch. It reads English game text well enough; an
-  English OCR language pack would help.
+- Windows OCR results depend on the installed OCR language (the tracker prefers English, else any Latin one), and
+  English and Dutch OCR misread the small labels differently ("rn•nl map" vs "mml map" for MINI MAP). The sample
+  tests run with every installed OCR language; the Calibrate tool takes `--lang`.
+- `WDA_EXCLUDEFROMCAPTURE` fails (error 8) for per-pixel transparent windows (WPF `AllowsTransparency`) on
+  Windows 10, so the first panels showed up in every capture: they covered the pickup log, and their "You received
+  EXP" and "Mesos" text was taken for the status bar and the inventory. Panels are now normal WPF windows made
+  layered with one opacity and a colour key (`OverlayWindows`); WPF strips `WS_EX_LAYERED` from those, so a hook
+  keeps it. A failure to hide a window is logged in diag.log.
+- The status bar labels are found by OCR at different passes depending on size and language; the EXP label that
+  has HP and MP next to it wins, and a layout that reads is kept over a new one that doesn't.
+- Classic's inventory shows the mesos as dark digits in a white field with a tiny "MESOS" label right of it. OCR on
+  the whole window reads the number but not the label, so numbers in a white field are found first and the label
+  is checked enlarged. The number reads best at its own size with dark pixels kept only.
+- The minimap names (white, outlined, on a light panel) read best with only the brightest pixels kept; plain
+  enlargement drops the thin "II". Text from a window over the minimap ("ITEM INVENTORY", tab names) is rejected:
+  names are two left-aligned, not all-caps lines right of the map icon.
+- At 1366×768 the first templates read 9 as 8; 8 live frames were added to the templates (4 were first held out
+  and read correctly).
+- Classic's pickup log (1366×768) is a 9-pixel bitmap font, white with a 1-pixel dark shadow down-right, fading
+  over the game scene. Windows OCR reads it as noise ("Yau frag gafrrgd") however it is cleaned up or enlarged.
+  The glyph reader reads it instead (`ShadowTextLines`, `pickup-font.json`): a pixel is ink when its shadow is
+  clearly darker, which removes clouds and sky; lines are found where ink reaches the window's right edge; pieces
+  of a letter that the mask breaks apart are joined by rules about the 2-column letter spacing. An m broken into
+  "rn" can't be told from "rn" ("rnesos" is read as mesos). The threshold is tight (0.13): characters without
+  a template come out as '?' instead of a look-alike digit, so such lines are dropped. Diagnostics log every line
+  read, '?' included, and save "pickup-unrecognized" screenshots; `Calibrate build-pickup` adds them to the font.
+- A second session showed two more things. Over grass, leaves and hay the shadow rule alone also keeps sharp
+  scenery edges, which joined the lines into one tall band: the mask now also requires white-ish pixels
+  (luminance minus saturation ≥ 90; faded text over blue sky is ≈ 110, scenery ≈ 40), and the lines are cut on
+  the log's fixed grid (14 rows apart, the bottom line 162 rows above the window's bottom, learned from lines that
+  read). And most item names contain capitals that had no template yet ("?ree ?ranch"): item lines whose
+  quantity and "earned" read cleanly now count with '?' in the name, and the drop list merges spellings that
+  differ only in '?'.
+- The log's font is Arial 12px without anti-aliasing (identical pixel for pixel to rendered Arial; letter
+  spacing differs by a column here and there). `PickupSynth` (in Calibrate) draws every letter and digit that
+  way, white with a black shadow, over plain grass, dirt, sky and cloud colours at three fades, and cuts them with
+  the same mask and line code as live frames, so the templates have the live artefacts. Check: the drawn font
+  alone reads 475 of 536 live glyphs right, 57 unknown, 4 wrong (I/l, which are the same bar in Arial and are
+  told apart by their neighbours, and one g/q). `Calibrate synth-read "<line>"` reads any line drawn that way:
+  unseen item names read correctly over grass, dirt and sky; over near-white clouds W, N, A and U can break apart.
 
 ## Needs live data
 

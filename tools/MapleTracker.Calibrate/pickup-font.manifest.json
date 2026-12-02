@@ -1,0 +1,19 @@
+[
+  { "image": "samples/user/diag-frames/frame-20261201-131117-potion.png", "lines": [
+    "Maple Leaf x1 earned. (Etc)", "Green Mushroo... x1 earned. (Etc)", "You have gained mesos (+29)",
+    "Maple Leaf x1 earned. (Etc)", "You have gained mesos (+29)", "You received EXP (+26)" ] },
+  { "image": "samples/user/diag-frames/frame-20261201-131048-pickup.png", "lines": [
+    "??? Maple Leaf x1 earned. (Etc)", "You have gained mesos (+32)", "You received EXP (+10)",
+    "You have gained ??esos (+13)", "You have gained ??esos (+13)", "You received EXP (+26)" ] },
+  { "image": "samples/user/diag-frames/frame-20261201-131137-inventory.png", "lines": [
+    "You can? get any??ore ite??s.", "You can? get any??ore items." ] },
+  { "image": "samples/user/diag-frames/frame-20261201-142143-pickup-unrecognized.png", "lines": [
+    "You received EXP (+15)", "You can? get any??ore ite??s.", "You received EXP (+6)",
+    "You have gained ??esos (+14)", "Tree Branch x1 earned. (Etc)", "You can? get an?more ite??s." ] },
+  { "image": "samples/user/diag-frames/frame-20261201-142205-map.png", "lines": [
+    "You have gained ??esos (+14)", "You received EXP (+4)" ] },
+  { "image": "samples/user/diag-frames/frame-20261201-142021-pickup.png", "lines": [
+    "You have gained mesos (+6)", "You received EXP (+6)" ] },
+  { "image": "samples/user/diag-frames/frame-20261201-142225-inventory.png", "lines": [
+    "You received EXP (+8)", "You received EXP (+8)" ] }
+]

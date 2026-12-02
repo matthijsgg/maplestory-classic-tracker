@@ -27,7 +27,6 @@ public sealed class MeowDbClientTests : IDisposable
     {
         PermissionGranted = true,
         Contact = "contact@example.org",
-        ProjectUrl = "https://github.com/example/maplestory-classic-tracker",
         Enabled = enabled,
     };
 
@@ -74,11 +73,29 @@ public sealed class MeowDbClientTests : IDisposable
     {
         var client = Create(new MeowDbSettings(), new FakeHandler());
 
-        client.ConfirmPermission("contact@example.org", "https://github.com/example/repo", "approved 2026-12-01");
+        client.ConfirmPermission("contact@example.org");
 
         Assert.Equal(MeowDbStatus.Off, client.Status);
         Assert.True(client.TrySetEnabled(true));
         Assert.Equal(MeowDbStatus.On, client.Status);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("not an email")]
+    [InlineData("me@localhost")]
+    [InlineData("a@b.c; evil")]
+    public async Task Lookups_need_a_valid_contact_email(string contact)
+    {
+        var handler = new FakeHandler();
+        var client = Create(new MeowDbSettings(), handler);
+
+        client.ConfirmPermission(contact);
+
+        Assert.Equal(MeowDbStatus.MissingContactDetails, client.Status);
+        Assert.False(client.TrySetEnabled(true));
+        await client.GetMonsterAsync("54");
+        Assert.Equal(0, handler.Count);
     }
 
     [Fact]
@@ -93,7 +110,7 @@ public sealed class MeowDbClientTests : IDisposable
         var request = Assert.Single(handler.Requests);
         Assert.Equal(new Uri("https://meowdb.com/msclassic/monsters/54"), request.RequestUri);
         Assert.Equal(
-            "maplestory-classic-tracker/0.1.0 (+https://github.com/example/maplestory-classic-tracker; contact@example.org)",
+            "maplestory-classic-tracker/0.1.0 (+https://github.com/matthijsgg/maplestory-classic-tracker; contact@example.org)",
             string.Join(" ", request.Headers.GetValues("User-Agent")));
     }
 

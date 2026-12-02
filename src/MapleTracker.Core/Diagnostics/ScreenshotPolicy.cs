@@ -1,15 +1,18 @@
 namespace MapleTracker.Core.Diagnostics;
 
 /// <summary>What happened in one reading of the game window, as far as screenshots are concerned.</summary>
+/// <param name="PickupLineUnread">A line of the pickup log looked like text but did not read as a pickup.</param>
+/// <param name="QuickSlotUnknownDigit">A quick slot count has a digit without a template (8 and 9 at first).</param>
 public sealed record ScreenshotSignals(
     bool StatusReadable,
-    bool PickupTextSeen,
+    bool PickupLineUnread,
     bool PickupRecognized,
     bool InventoryOpen,
     bool HpOrMpJumped,
     bool MapChanged,
     bool LevelUp,
-    bool Death);
+    bool Death,
+    bool QuickSlotUnknownDigit = false);
 
 /// <summary>
 /// Decides when a diagnostics screenshot of the game window is worth saving: at moments that show something
@@ -33,6 +36,7 @@ public sealed class ScreenshotPolicy
         ("death", TimeSpan.Zero),
         ("unreadable", TimeSpan.FromMinutes(1)),
         ("pickup-unrecognized", TimeSpan.FromMinutes(1)),
+        ("quickslot-unknown-digit", TimeSpan.FromMinutes(1)),
         ("potion", TimeSpan.FromMinutes(1)),
         ("inventory", TimeSpan.FromMinutes(2)),
         ("map", TimeSpan.FromSeconds(30)),
@@ -80,7 +84,8 @@ public sealed class ScreenshotPolicy
         "levelup" => s.LevelUp,
         "death" => s.Death,
         "unreadable" => !s.StatusReadable,
-        "pickup-unrecognized" => s.PickupTextSeen && !s.PickupRecognized,
+        "pickup-unrecognized" => s.PickupLineUnread,
+        "quickslot-unknown-digit" => s.QuickSlotUnknownDigit,
         "potion" => s.HpOrMpJumped,
         "inventory" => s.InventoryOpen,
         "map" => s.MapChanged,

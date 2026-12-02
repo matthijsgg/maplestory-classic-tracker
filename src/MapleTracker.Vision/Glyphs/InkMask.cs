@@ -46,6 +46,52 @@ public sealed class InkMask(int width, int height, bool[] ink)
         return new InkMask(r.Width, r.Height, mask);
     }
 
+    /// <summary>
+    /// Text drawn with a dark drop shadow one pixel down and right, such as the pickup log: a pixel is ink
+    /// when the pixel diagonally below-right of it (its shadow) is clearly darker, or when both the pixel to
+    /// its right and the one below are. Light scenery (clouds, sky) has no such shadow and drops out, and
+    /// fading text still counts because text and shadow fade together. Pixels whose diagonal neighbour is
+    /// more text (in '\' strokes) are missed, the same way every time, so glyph shapes stay consistent.
+    /// <para>
+    /// Text pixels are also white, or white fading into the background: their luminance minus their
+    /// saturation (max − min channel) stays high (faded text over blue sky ≈ 110, opaque text ≈ 240), while
+    /// sky, grass, leaves and hay are far lower (≈ 40), so their sharp edges don't count as text.
+    /// </para>
+    /// </summary>
+    public static InkMask ShadowedText(Frame frame, PixelRect region, int minContrast = 40, int minLuminance = 90,
+        int minWhiteness = 90)
+    {
+        var r = region.ClampTo(frame.Width, frame.Height);
+        // Luminance of the region plus a 3-pixel border (for the background samples below).
+        const int border = 3;
+        int lw = r.Width + 2 * border, lh = r.Height + 2 * border;
+        var lum = new int[lw * lh];
+        var sat = new int[lw * lh];
+        for (var y = 0; y < lh; y++)
+        for (var x = 0; x < lw; x++)
+        {
+            int fx = Math.Clamp(r.X - border + x, 0, frame.Width - 1), fy = Math.Clamp(r.Y - border + y, 0, frame.Height - 1);
+            var (b, g, rd) = frame.Pixel(fx, fy);
+            lum[y * lw + x] = (rd * 77 + g * 150 + b * 29) >> 8;
+            sat[y * lw + x] = Math.Max(rd, Math.Max(g, b)) - Math.Min(rd, Math.Min(g, b));
+        }
+        int Lum(int x, int y) => lum[(y + border) * lw + x + border];
+
+        var mask = new bool[r.Width * r.Height];
+        for (var y = 0; y < r.Height; y++)
+        for (var x = 0; x < r.Width; x++)
+        {
+            if (r.X + x + 1 >= frame.Width || r.Y + y + 1 >= frame.Height) continue;
+            var l = Lum(x, y);
+            if (l < minLuminance) continue;
+            // The text is white (fading into the background): grass, hay and leaves are far more colourful.
+            if (l - sat[(y + border) * lw + x + border] < minWhiteness) continue;
+            mask[y * r.Width + x] = l - Lum(x + 1, y + 1) >= minContrast ||
+                                    (l - Lum(x + 1, y) >= minContrast && l - Lum(x, y + 1) >= minContrast);
+        }
+        return new InkMask(r.Width, r.Height, mask);
+    }
+
     private static int Percentile(int[] histogram, int total, double p)
     {
         var target = (int)(total * p);

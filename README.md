@@ -43,30 +43,36 @@ powershell -ExecutionPolicy Bypass -File .\build.ps1
 This makes `publish\MapleTracker\MapleTracker.exe` (one file, about 80 MB, needs nothing installed) and
 `publish\MapleTracker.zip` (about 6 MB, needs the .NET 10 Desktop Runtime).
 
-- While it starts, a notice in the middle of the screen says so, then whether the game was found. It fades out
-  after a few seconds and never takes focus from the game.
-- A tray icon (orange "M") appears. Right-click it for everything below, and *Settings*. Double-click it to open
-  the stats window.
-- **Show stats as** (tray menu or Settings → *Display*): *panels over the game*, a *stats window* (a normal window,
+- The **main window** opens at start. Its header shows whether the game is being read, with buttons for the
+  stats window and arranging the panels; the pages on the left hold all settings (changes apply when you press
+  *Save*). **Closing it exits MapleTracker**: minimize it to keep tracking.
+- While MapleTracker runs, a tray icon (orange "M") is there too. Right-click it for everything below;
+  double-click it to bring back the main window.
+- **Show stats as** (tray menu or main window → *Display*): *panels over the game*, a *stats window* (a normal window,
   e.g. for a second screen, that stays visible when the game is not in front), or *both*. *Show these stats*
   picks which sections (EXP, Mesos, Drops, Profit, Timers, Kills, Map) appear, in both the panels and the window.
 - **Reset session** (tray menu or stats window) saves the session to `sessions.jsonl` and starts a new one.
-- **Two timers** count EXP, kills, mesos, items and profit only while they run, e.g. one per training spot or buff.
-  Start, pause and reset them from the tray menu or the stats window; rename them in Settings → *Display*.
-  Resetting the session doesn't reset them.
+- **Timers** count EXP, kills, mesos, items and profit only while they run, e.g. one per training spot or buff.
+  There are none at first: add up to five, rename or remove them in main window → *Timers*. Start, pause and
+  reset them from the stats window or the tray menu. Resetting the session doesn't reset them.
 - **Kills**: every "You received EXP (+N)" message in the pickup log is one kill that gave you EXP (in a party
   also your party's kills on the same map). Messages that faded before they were read are filled in from the
   status bar, which is exact (shown as "~N missed"); big jumps no message explains (quests, events) are not
-  counted. Kills are listed per map. Mobs are only named once meowdb data is available: solo by the exact EXP
+  counted. Kills are listed over all maps, one line per EXP amount ("5× 10 EXP", "4× 4 EXP"); once meowdb data
+  is available each line becomes a mob ("5× Mob X"). Mobs are named solo by the exact EXP
   per kill (an EXP event multiplier is detected), in a party only when the share fits just one mob on the map
   ("≈"). `sessions.jsonl` keeps the EXP per kill for each map, so earlier sessions can be named later too.
-- **Ctrl+Shift+F10** toggles arrange mode. In arrange mode, drag the panels; they then stay put relative to the
-  game window.
+- **Ctrl+Shift+F10** (or *Arrange panels* in the main window) toggles arrange mode. In arrange mode, drag the
+  panels; they then stay put relative to the game window. They snap to the edges of nearby panels and of the
+  game window, otherwise to a grid (hold Alt to place freely). A panel dropped just under another one hangs
+  under it: it stays right below it however tall it gets, and moves along when you drag the top one. Panels never
+  overlap: when one grows during play, the panels below it move down, and come back when it shrinks.
+  Opacity and text size are in main window → *Display*.
 - The panels are click-through, never take focus, hide when the game is not in front, and stay out of
   screenshots and recordings. *HideFromCapture* in settings.json turns that last part off for streaming.
-- Settings → *Game window*: if the game isn't found, pick its window from the list. The Steam and Nexon
+- Main window → *Game window*: if the game isn't found, pick its window from the list. The Steam and Nexon
   Launcher builds may use different program names.
-- Settings → *Prices*: NPC sell prices for drop value, and NPC buy prices for potion cost.
+- Main window → *Prices*: NPC sell prices for drop value, and NPC buy prices for potion cost.
 - Your data (settings, prices, `sessions.jsonl` with one line per session) lives in
   `%APPDATA%\maplestory-classic-tracker`.
 
@@ -75,13 +81,13 @@ This makes `publish\MapleTracker\MapleTracker.exe` (one file, about 80 MB, needs
 | Part | State |
 |---|---|
 | Game window detection (process name or title, browsers excluded) | Works (tested with a stand-in window) |
-| Screen capture of the game window only, overlay excluded | Works |
-| **EXP, HP, MP from the status bar** | Works on all 4 usable screenshots. This includes 2 old-GMS screenshots the digit templates were *not* built from (one HP digit misread there, EXP exact) |
+| Screen capture of the game window only, overlay excluded | Works (checked: a panel changes 0 captured pixels). Earlier builds did *not* exclude the panels (they covered the pickup log); diag.log now lists any overlay window Windows refuses to hide (`overlayInCapture`) |
+| **EXP, HP, MP from the status bar** | Works on all 12 usable screenshots (8 live Classic frames at 1366×768), with English and Dutch Windows OCR. This includes 2 old-GMS screenshots the digit templates were *not* built from (one HP digit misread there, EXP exact) |
 | EXP/hour, time to level, level-ups, deaths | Works (unit tests). EXP needed per level is learned from the screen, so no EXP table is needed |
 | Overlay panels, arrange mode, tray, settings | Works (end-to-end run against a screenshot) |
-| Pickup log (mesos and items) | Reads old-GMS messages. **Needs live Classic screenshots**: the wording and the faded text are unverified |
-| Inventory meso count | **Unverified**: no readable Classic inventory screenshot yet |
-| Map name (minimap) | Finds the minimap, but reads "ibis" for "Orbis". **Needs a live screenshot** |
+| Pickup log (mesos, EXP, items) | Reads live Classic lines at 1366×768 with its own glyph reader (Windows OCR can't read this pixel font), also over grass and hay. Knows every letter and digit: the log is Arial 12px, so the characters no screenshot showed yet are drawn in that font (`Calibrate build-pickup`). Over near-white clouds some capitals (W, N, A) break apart and show as `?`; such item lines still count. Lines with scenery right in front of them can be missed |
+| Inventory meso count | Works on 3 live Classic frames (1366×768), English and Dutch OCR |
+| Map name (minimap) | Works on live Classic frames, including "Hunting Ground I/II/III". A window over the minimap is ignored (the last map is kept) |
 | Potion use (quick slot counts) | Counting logic done, **reader not built**: needs controller-mode screenshots |
 | meowdb (mob info, NPC and Free Market prices) | Client done and **locked off until NiaDB approves**. Page parsing waits for NiaDB to say which pages or data to use |
 
@@ -102,7 +108,7 @@ dotnet test
   - `inspect <image> --glyphs` shows what the status-bar reader sees.
   - `read <image>` runs every reader.
   - `build <manifest> <out.json>` rebuilds the digit templates (`tools/MapleTracker.Calibrate/status-font.manifest.json`).
-- `tools/FakeGame` shows screenshots in a window titled "MapleStory (sample)", for end-to-end runs without the game.
+- `tools/FakeGame` shows screenshots in a window titled "MapleStory", for end-to-end runs without the game.
 - **Diagnostics** (tray menu → *Diagnostics: save log and screenshots*, remembered between restarts; or start
   with `--diag`): every 5 s the app writes what it reads, including the raw text, to `diag.log`. It also saves
   screenshots of the game window to `diag-frames` at useful moments: unrecognized pickup messages, a potion

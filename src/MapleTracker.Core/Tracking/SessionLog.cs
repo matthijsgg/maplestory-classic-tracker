@@ -34,7 +34,7 @@ public sealed class SessionLog(string path)
                     estimatedMissed = k.EstimatedMissed,
                     expFromKills = k.Exp,
                     otherExp = k.OtherExp,
-                    byMob = k.Lines.Select(l => new { map = l.Map, mob = l.Mob, kills = l.Kills, exp = l.Exp, probable = l.Probable, estimated = l.Estimated }),
+                    byMob = k.Lines.Select(l => new { mob = l.Mob, expEach = l.ExpEach, kills = l.Kills, exp = l.Exp, probable = l.Probable, estimated = l.Estimated }),
                     // EXP per kill → how many, per map: lets the mobs be named later, once mob data is available.
                     expAmountsByMap = k.AmountsByMap.ToDictionary(m => m.Key, m => m.Value.ToDictionary(a => a.Key.ToString(), a => a.Value)),
                 }

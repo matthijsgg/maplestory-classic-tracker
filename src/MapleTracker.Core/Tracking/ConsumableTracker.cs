@@ -12,6 +12,16 @@ public sealed class ConsumableTracker
 
     public IReadOnlyDictionary<string, long> Used => _used;
 
+    /// <summary>The counts confirmed (read the same twice), per item.</summary>
+    public IReadOnlyDictionary<string, int> Counts => _last;
+
+    /// <summary>Starts over for this item (its slot now holds something else); what was used is kept.</summary>
+    public void Forget(string item)
+    {
+        _last.Remove(item);
+        _pending.Remove(item);
+    }
+
     public void Feed(string item, int count)
     {
         if (count < 0) return;

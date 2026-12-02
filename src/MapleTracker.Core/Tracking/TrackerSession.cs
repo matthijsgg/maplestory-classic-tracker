@@ -35,15 +35,14 @@ public sealed class TrackerSession
 {
     private readonly TimeProvider _time;
     private readonly PriceBook _prices;
-    private readonly PickupLogParser _parser;
-    private readonly PickupLogDeduplicator _dedup = new();
+    private readonly PickupLogTracker _pickupLog;
     private readonly object _lock = new();
 
     public TrackerSession(PriceBook prices, PickupPatterns? patterns = null, TimeProvider? time = null)
     {
         _time = time ?? TimeProvider.System;
         _prices = prices;
-        _parser = new PickupLogParser(patterns);
+        _pickupLog = new PickupLogTracker(new PickupLogParser(patterns), _time);
         StartedAt = _time.GetUtcNow();
         Exp = new ExpTracker(_time);
         Mesos = new MesoTracker(_time);
@@ -79,16 +78,21 @@ public sealed class TrackerSession
         }
     }
 
-    /// <summary>The pickup log as currently on screen, top to bottom. Returns the events that were new.</summary>
-    public IReadOnlyList<PickupEvent> FeedPickupLog(IReadOnlyList<string> lines)
+    /// <summary>
+    /// The pickup log as currently on screen, top to bottom, its last line at the log's bottom row
+    /// (for callers that don't know rows).
+    /// </summary>
+    public IReadOnlyList<PickupEvent> FeedPickupLog(IReadOnlyList<string> lines) =>
+        FeedPickupLog(lines.Select((text, i) => new PickupLogLine(i - lines.Count, text)).ToList());
+
+    /// <summary>The pickup log as currently on screen. Returns the messages counted now.</summary>
+    public IReadOnlyList<PickupEvent> FeedPickupLog(IReadOnlyList<PickupLogLine> lines)
     {
         lock (_lock)
         {
-            var events = new List<PickupEvent>();
-            foreach (var line in _dedup.Feed(lines))
+            var events = _pickupLog.Feed(lines);
+            foreach (var ev in events)
             {
-                if (_parser.Parse(line) is not { } ev) continue;
-                events.Add(ev);
                 switch (ev.Kind)
                 {
                     case PickupKind.Mesos:
@@ -117,10 +121,13 @@ public sealed class TrackerSession
         lock (_lock) Potions.Feed(item, count);
     }
 
+    /// <summary>The map name as read. Another reading of the same map ("Groundl" for "Ground I") keeps the better spelling.</summary>
     public void FeedMapName(string? name)
     {
+        if (string.IsNullOrWhiteSpace(name)) return;
+        var read = name.Trim();
         lock (_lock)
-            if (!string.IsNullOrWhiteSpace(name)) MapName = name.Trim();
+            MapName = MapName is { } current && MapNames.Same(current, read) ? MapNames.Better(current, read) : read;
     }
 
     public SessionSnapshot Snapshot()
