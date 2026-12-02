@@ -99,8 +99,9 @@ internal sealed partial class SettingsWindow
         levelRow.Children.Add(_mapLevelBox);
         levelRow.Children.Add(setLevel);
         _mapLevelPrompt.Child = CardContent("What level are you?",
-            "Raw EXP/h of different levels can't be compared, so this list keeps only data from around your level. Type it " +
-            "once: MapleTracker counts level-ups from there (also on the Display tab).", levelRow, levelError);
+            "Raw EXP/h of different levels can't be compared, so this list keeps only data from around your level. " +
+            "MapleTracker reads your level from the status bar (the orange boxes next to \"LV.\") once the game is in " +
+            "front; until then you can type it here or on the Display tab.", levelRow, levelError);
         StyleCard(_mapLevelPrompt);
         _mapLevelPrompt.BorderBrush = Palette.Accent;
 

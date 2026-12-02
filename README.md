@@ -66,10 +66,11 @@ This makes `publish\MapleTracker\MapleTracker.exe` (one file, about 80 MB, needs
   stop, back to the last thing that happened, and the EXP panel says "Idle, paused". The next kill, pickup or map
   change starts them again. The minutes (1–30) and whether timers pause are on the Display page. Off, AFK time
   counts as play time; time with the game not in front never counts.
-- **Your level** (main window → *Display*): type it once; MapleTracker adds one at every level-up it sees and
-  saves sessions with it. *Keep each map's stats per level* (on by default) gives a map a separate line for each
-  level played there; off, one line per map per session. If the EXP needed for your level doesn't match what it
-  saw before (you levelled while it wasn't running), it asks you to check it.
+- **Your level** is read from the status bar (the orange boxes next to "LV.") while the game is in front, and
+  sessions are saved with it. If it can't be read, type it on the *Display* page: MapleTracker then adds one at
+  every level-up it sees, and if the EXP needed for your level doesn't match what it saw before (you levelled while
+  it wasn't running), it asks you to check it. *Keep each map's stats per level* (on by default) gives a map a
+  separate line for each level played there; off, one line per map per session.
 - **Timers** count EXP, kills, mesos, items and profit only while they run, e.g. one per training spot or buff.
   There are none at first: add up to five, rename or remove them in main window → *Timers*. Start, pause and
   reset them on the Overview page, in the stats window, the tray menu, or with hotkeys. Resetting the session doesn't reset them.
@@ -126,6 +127,7 @@ This makes `publish\MapleTracker\MapleTracker.exe` (one file, about 80 MB, needs
 | EXP/hour, time to level, level-ups, deaths | Works (unit tests). EXP needed per level is learned from the screen, so no EXP table is needed. A reading whose EXP and % disagree (a misread digit) is never counted as a gain. No rate is shown for the first minute |
 | Overlay panels, arrange mode, tray, settings | Works (end-to-end run against a screenshot) |
 | Pickup log (mesos, EXP, items) | Reads live Classic lines at 1366×768 with its own glyph reader (Windows OCR can't read this pixel font), also over grass and hay. Knows every letter and digit: the log is Arial 12px, so the characters no screenshot showed yet are drawn in that font (`Calibrate build-pickup`). Over near-white clouds some capitals (W, N, A) break apart and show as `?`; such item lines still count. Lines with scenery right in front of them can be missed. A fixed word with one unreadable letter ("rece?ved") still counts; an unreadable amount never does. At 1920×1080: about 3 in 4 of the lines read at 1366×768 (tested on live frames stretched the way the game does) |
+| Character level (the "LV." boxes) | Works on 7 live Classic frames (levels 22 and 25, also in the 1920×1080 mode) and a level-100 screenshot. Digits 0, 1, 2, 3 and 5 are checked against screenshots; 4, 6, 7, 8 and 9 are drawn in the same style and not confirmed yet. A digit that fits no template is never guessed: the level then stays as typed or counted, and diagnostics save a screenshot (`level-unknown-digit`) |
 | Inventory meso count | Works on 3 live Classic frames (1366×768), English and Dutch OCR |
 | Map name (minimap) | Works on live Classic frames, including "Hunting Ground I/II/III". A window over the minimap is ignored (the last map is kept) |
 | Potion use (quick slot counts) | Counting logic done, **reader not built**: needs controller-mode screenshots |

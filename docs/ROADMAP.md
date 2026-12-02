@@ -57,8 +57,11 @@ every level-up it sees and saves it.
   you levelled), the requirement jumps more than one level's worth or doesn't match. Then the level is marked
   "check your level" instead of being trusted silently.
 - Until the level is set, data is logged without a level.
-- Reading `LV. 57` from the status bar can replace typing later; the glyph reader already finds the `LV.`
-  landmark.
+- **Since built:** the level is read from the status bar's orange level boxes (`LevelReader`), and the screen
+  then decides: `CharacterLevel.Read` follows it, level-ups aren't counted on top while it is read, and the
+  requirement checks don't apply. Typing (and counting) remains for when the boxes can't be read. Digits 4, 6, 7,
+  8 and 9 are drawn templates, not yet checked against a screenshot. Tests: `LevelReaderTests.cs`,
+  `LevelFromScreenTests.cs`.
 
 **Session autosave.** A session is only written when it is reset or the app exits normally, so a crash or
 shutdown loses it. Every 5 minutes, write the current session to `current-session.json`. On startup, if that

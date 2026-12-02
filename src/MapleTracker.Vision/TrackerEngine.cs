@@ -47,7 +47,8 @@ public sealed record EngineDiagnostics(
     IReadOnlyList<string>? PickupCounted = null,
     IReadOnlyList<string>? QuickSlots = null,
     IReadOnlyDictionary<string, long>? QuickSlotsUsed = null,
-    string? StretchedFrom = null); // the window's size when the game stretches its picture to fill it
+    string? StretchedFrom = null, // the window's size when the game stretches its picture to fill it
+    string? RawLevel = null);
 
 /// <summary>
 /// The read loop: locate the game window → find UI elements (every few seconds, or when readings fail) →
@@ -222,6 +223,7 @@ public sealed class TrackerEngine
             if (reading.HasExp) _lastStatusOk = now;
             _lastReading = reading;
             session.FeedStatus(reading.Exp, reading.ExpPercent, reading.Hp, reading.HpMax, reading.Mp, reading.MpMax);
+            if (reading.Level is { Level: { } level }) session.FeedLevel(level);
         }
 
         // Pickup log.
@@ -349,7 +351,8 @@ public sealed class TrackerEngine
             MapChanged: mapRead is not null && mapRead != _prevMap,
             LevelUp: session.Exp.LevelUps > _prevLevelUps,
             Death: session.Exp.Deaths > _prevDeaths,
-            QuickSlotUnknownDigit: slotReads.Any(r => r.HasUnknownDigit));
+            QuickSlotUnknownDigit: slotReads.Any(r => r.HasUnknownDigit),
+            LevelUnknownDigit: reading?.Level?.HasUnknownDigit == true);
         if (reading?.Hp is not null) _prevHp = reading.Hp;
         if (reading?.Mp is not null) _prevMp = reading.Mp;
         if (mapRead is not null) _prevMap = mapRead;
@@ -397,7 +400,8 @@ public sealed class TrackerEngine
                 _minimapTitle is not null, mapRead ?? _diag?.MinimapRead, _mesoLabel is not null,
                 inventoryMesos ?? _diag?.InventoryMesos, [], [],
                 QuickSlots: slotsNow, QuickSlotsUsed: new Dictionary<string, long>(_slotCounts.Used),
-                StretchedFrom: _windowSize != _frameSize ? $"{_windowSize.W}x{_windowSize.H}" : null);
+                StretchedFrom: _windowSize != _frameSize ? $"{_windowSize.W}x{_windowSize.H}" : null,
+                RawLevel: r?.Level?.Raw ?? _diag?.RawLevel);
         }
     }
 

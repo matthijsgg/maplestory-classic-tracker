@@ -276,6 +276,8 @@ internal sealed partial class SettingsWindow : Window
     public void ShowLive(LiveView live, bool tabChanged = false)
     {
         _live = live;
+        // The level was read from the screen (or counted up): show it, unless something here is being edited.
+        if (_host.Level.Level != _loadedLevel && !_level.IsKeyboardFocused && !IsDirty(commitGridEdit: false)) LoadValues();
         if (!IsVisible || WindowState == WindowState.Minimized) return;
         switch (SelectedTab)
         {
@@ -483,8 +485,9 @@ internal sealed partial class SettingsWindow : Window
 
         var character = Card("Character", null,
             Field("Your level", _level), _levelNote, _levelConfirm,
-            Hint("Type it once: MapleTracker adds one at every level-up it sees. Sessions are saved with the level, " +
-                 "so maps can be compared at your level."),
+            Hint("Read from the game's status bar (the orange boxes next to \"LV.\") while the game is in front. If that " +
+                 "can't be read, type it once: MapleTracker then adds one at every level-up it sees. Sessions are saved " +
+                 "with the level, so maps can be compared at your level."),
             _splitByLevel,
             Hint("On: a level-up starts a new line for the map you're on, so each line is one level. Off: one line per " +
                  "map per session, at the level you had when you got there."));
@@ -787,7 +790,10 @@ internal sealed partial class SettingsWindow : Window
             : unchanged && _host.Level.NeedsCheck
                 ? ("Check your level: the EXP needed for it doesn't match what MapleTracker saw before, so a level-up " +
                    "may have happened while it wasn't running. Correct it and save, or confirm it.", Palette.Bad)
-            : typed is null ? ("Not set: sessions are saved without a level.", Palette.TextMuted)
+            : typed is null ? ("Not set yet: it is read from the status bar once the game is in front.", Palette.TextMuted)
+            : unchanged && _host.Level.FromScreen ? ("✓ Read from the game's status bar.", Palette.Good)
+            : !unchanged && _host.Level.FromScreen ? ("The game's status bar shows another level; it will set it back " +
+                                                      "while it can be read.", Palette.Warn)
             : ("", Palette.TextMuted);
         _levelNote.Visibility = _levelNote.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
     }

@@ -123,6 +123,7 @@ switch (args[0])
         var layout = await StatusBarReader.FindAsync(finder, frame, lines);
         var status = layout is null ? null : new StatusBarReader(GlyphClassifier.LoadDefault()).Read(frame, layout);
         Console.WriteLine($"status:  {(status is null ? "not found" : $"EXP {status.Exp} [{status.ExpPercent}%]  HP {status.Hp}/{status.HpMax}  MP {status.Mp}/{status.MpMax}")}");
+        Console.WriteLine($"level:   {(status?.Level is { } lv ? $"{lv.Level?.ToString() ?? "unknown"} (read '{lv.Raw}')" : "boxes not found")}");
 
         var title = await MinimapReader.FindTitleAsync(finder, frame, lines);
         var map = title is null ? null : await new MinimapReader(finder).ReadAsync(frame, title);
