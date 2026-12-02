@@ -37,7 +37,7 @@ internal sealed class TrayIcon : IDisposable
 {
     private readonly NotifyIcon _icon;
 
-    public TrayIcon(TrayActions a, string hotkeyText)
+    public TrayIcon(TrayActions a, string hotkeyText, string resetKey)
     {
         var menu = new ContextMenuStrip();
 
@@ -45,6 +45,11 @@ internal sealed class TrayIcon : IDisposable
         open.Font = new Font(open.Font, System.Drawing.FontStyle.Bold);
         menu.Items.Add(open);
         menu.Items.Add(new ToolStripMenuItem("Open stats window", null, (_, _) => a.OpenStatsWindow()));
+        menu.Items.Add(new ToolStripMenuItem("Reset session" + (resetKey.Length > 0 ? $" ({resetKey})" : ""), null,
+            (_, _) => a.ResetSession())
+        {
+            ToolTipText = "Saves this session to sessions.jsonl and starts a new one. The timers are not affected.",
+        });
         menu.Items.Add(new ToolStripSeparator());
 
         var arrange = new ToolStripMenuItem($"Arrange panels ({hotkeyText})", null, (_, _) => a.ToggleEdit());
@@ -78,11 +83,6 @@ internal sealed class TrayIcon : IDisposable
         // Filled when the menu opens: timers can be added and removed in the main window.
         var timers = new ToolStripMenuItem("Timers");
         menu.Items.Add(timers);
-
-        menu.Items.Add(new ToolStripMenuItem("Reset session", null, (_, _) => a.ResetSession())
-        {
-            ToolTipText = "Saves this session to sessions.jsonl and starts a new one. The timers are not affected.",
-        });
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add(new ToolStripMenuItem("Open data folder", null, (_, _) => a.OpenDataFolder()));
         var diag = new ToolStripMenuItem("Diagnostics: save log and screenshots")

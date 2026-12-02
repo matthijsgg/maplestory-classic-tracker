@@ -33,6 +33,7 @@ internal sealed class TrackerApp : Application
     private OverlayManager _overlay = null!;
     private TrayIcon _tray = null!;
     private HotkeyListener? _hotkey;
+    private bool _arrangeHotkey, _resetHotkey;
     private DispatcherTimer? _refresh;
     private SettingsWindow _mainWindow = null!;
     private StatsWindow? _statsWindow;
@@ -82,12 +83,9 @@ internal sealed class TrackerApp : Application
         _overlay = new OverlayManager(_settings, Save);
         if (_settings.Overlay.HotkeyEnabled)
         {
-            _hotkey = new HotkeyListener(ToggleEdit);
-            if (!_hotkey.IsRegistered)
-            {
-                _hotkey.Dispose();
-                _hotkey = null;
-            }
+            _hotkey = new HotkeyListener();
+            _arrangeHotkey = _hotkey.Register(HotkeyListener.VK_F10, ToggleEdit);
+            _resetHotkey = _hotkey.Register(HotkeyListener.VK_F9, ResetSessionFromHotkey);
         }
 
         _tray = new TrayIcon(new TrayActions(
@@ -113,7 +111,7 @@ internal sealed class TrackerApp : Application
             },
             Recording: () => _engine?.PickupRecording is not null,
             SetRecording: SetRecording,
-            Exit: RequestExit), HotkeyText);
+            Exit: RequestExit), HotkeyText, ResetHotkeyText);
 
         // The main window: closing it exits MapleTracker.
         _mainWindow = new SettingsWindow(_settings, new SettingsHost(
@@ -134,7 +132,9 @@ internal sealed class TrackerApp : Application
             ToggleArrange: ToggleEdit,
             Arranging: () => _overlay.EditMode,
             OpenDataFolder: OpenDataFolder,
-            HotkeyText: HotkeyText));
+            HotkeyText: HotkeyText,
+            ResetSession: ResetSession,
+            ResetHotkeyText: ResetHotkeyText));
         _mainWindow.Closed += (_, _) =>
         {
             _mainWindowClosed = true;
@@ -147,7 +147,10 @@ internal sealed class TrackerApp : Application
         Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(StartEngine));
     }
 
-    private string HotkeyText => _hotkey is null ? "tray menu only" : "Ctrl+Shift+F10";
+    private string HotkeyText => _arrangeHotkey ? "Ctrl+Shift+F10" : "tray menu only";
+
+    /// <summary>The reset-session hotkey, or "" if it couldn't be registered.</summary>
+    private string ResetHotkeyText => _resetHotkey ? "Ctrl+Shift+F9" : "";
 
     private void StartEngine()
     {
@@ -354,6 +357,13 @@ internal sealed class TrackerApp : Application
         _session = new TrackerSession(_prices, _settings.PickupPatterns);
         _timers.SessionReset();
         RefreshStats();
+    }
+
+    /// <summary>The reset hotkey works while playing, so show briefly that it happened.</summary>
+    private void ResetSessionFromHotkey()
+    {
+        ResetSession();
+        _tray.Notify("Session reset", "Saved to sessions.jsonl. A new session has started.");
     }
 
     /// <summary>Once a second, and right after a button: fill the panels and the stats window.</summary>
