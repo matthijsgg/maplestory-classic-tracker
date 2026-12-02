@@ -1,9 +1,9 @@
 # Roadmap: next features
 
-Plan only, nothing here is built yet. The features in the order they should be built, because later ones depend
-on earlier ones:
+The features in the order they should be built, because later ones depend on earlier ones. Step 1 is built;
+the rest is plan only.
 
-1. Data groundwork (per-map stats, session autosave, history reader)
+1. Data groundwork (per-map stats, session autosave, history reader): **built**
 2. Auto-pause
 3. Rebindable hotkeys
 4. Compact panels
@@ -18,6 +18,22 @@ see, and stays in the data folder.
 ---
 
 ## 1. Data groundwork
+
+**Built** (2026-12-02). Where it differs from the plan below:
+
+- `MapStats` keys its lines by map **and level**, so a session that levels up on one map has a line per level.
+  Each line (`MapLine`, in `SessionSnapshot.ByMap`) has the level, the EXP needed for it when learned, play time,
+  EXP, mesos, item value (NPC, and FM when known), potion cost and kills. Kills there are the EXP messages read on
+  that map; kills estimated from the status bar are not split by map.
+- `CharacterLevel` keeps the level in settings (`Character` in settings.json). Its check: the same level must
+  give the same requirement (catches a level-up while the tracker was off, also across restarts), and after a
+  level-up the requirement must grow, at most 3× (level 5 → 6 nearly triples). Where the EXP table grows
+  slowly, one missed level still fits, so it isn't always caught. The level box and a *My level is right*
+  button are on the Display page; the prompt on the Maps tab comes with step 6.
+- sessions.jsonl lines are typed now (`SessionRecord`), with the new fields `level`, `byMap` and `recovered`;
+  the old fields are unchanged. `SessionHistory` turns an old line into one approximate map line, valuing its
+  items as `profit − mesosPickedUp` (potions weren't tracked then).
+- Tests: `DataGroundworkTests.cs`.
 
 Three features below need data the tracker doesn't keep yet.
 

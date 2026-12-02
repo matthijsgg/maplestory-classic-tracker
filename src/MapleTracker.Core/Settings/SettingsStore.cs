@@ -10,6 +10,7 @@ public sealed class AppSettings
     public GameWindowSettings GameWindow { get; set; } = new();
     public OverlaySettings Overlay { get; set; } = new();
     public PickupPatterns PickupPatterns { get; set; } = new();
+    public CharacterSettings Character { get; set; } = new();
 
     /// <summary>
     /// How often the tracker copies the areas it reads and checks whether their text changed (cheap). Text is
@@ -25,6 +26,22 @@ public sealed class AppSettings
     /// PC. Off by default; switched on from the tray menu.
     /// </summary>
     public bool Diagnostics { get; set; }
+}
+
+/// <summary>The character's level, typed once and counted up on level-ups (see <see cref="Tracking.CharacterLevel"/>).</summary>
+public sealed class CharacterSettings
+{
+    /// <summary>Null until the player sets it.</summary>
+    public int? Level { get; set; }
+
+    /// <summary>The EXP needed for <see cref="Level"/>, once learned from the status bar.</summary>
+    public long? Requirement { get; set; }
+
+    /// <summary>The EXP needed for the level before, kept at a level-up to check the next one against.</summary>
+    public long? PreviousRequirement { get; set; }
+
+    /// <summary>The level may be wrong (a level-up while the tracker was off): ask the player to check it.</summary>
+    public bool NeedsCheck { get; set; }
 }
 
 /// <summary>

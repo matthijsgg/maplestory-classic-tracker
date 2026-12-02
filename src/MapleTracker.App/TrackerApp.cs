@@ -29,6 +29,8 @@ internal sealed class TrackerApp : Application
     private MeowDbClient _meowDb = null!;
     private GatedHttpClient _http = null!;
     private TrackerSession _session = null!;
+    private CharacterLevel _level = null!;
+    private DispatcherTimer? _autosave;
     private TrackerEngine? _engine; // created once the main window shows: setting up OCR takes a moment
     private OverlayManager _overlay = null!;
     private TrayIcon _tray = null!;
@@ -76,7 +78,10 @@ internal sealed class TrackerApp : Application
         _meowDb = new MeowDbClient(_settings.MeowDb, _http,
             new PageCache(Path.Combine(AppInfo.CacheDirectory, "meowdb"), CacheMaxAge.Default, TimeProvider.System),
             saveSettings: _ => Save());
-        _session = new TrackerSession(_prices, _settings.PickupPatterns);
+        _level = new CharacterLevel(_settings.Character);
+        _level.Changed += () => Dispatcher.BeginInvoke(Save); // level-ups come from the engine's thread
+        RecoverSession();
+        _session = NewSession();
         _timers = new StatTimers(_settings.Overlay.TimerNames);
 
         _overlay = new OverlayManager(_settings, Save);
@@ -134,7 +139,8 @@ internal sealed class TrackerApp : Application
             ToggleArrange: ToggleEdit,
             Arranging: () => _overlay.EditMode,
             OpenDataFolder: OpenDataFolder,
-            HotkeyText: HotkeyText));
+            HotkeyText: HotkeyText,
+            Level: _level));
         _mainWindow.Closed += (_, _) =>
         {
             _mainWindowClosed = true;
@@ -179,6 +185,9 @@ internal sealed class TrackerApp : Application
         _refresh = new DispatcherTimer(TimeSpan.FromSeconds(1), DispatcherPriority.Background,
             (_, _) => RefreshStats(), Dispatcher);
         _refresh.Start();
+        _autosave = new DispatcherTimer(SessionLog.AutosaveInterval, DispatcherPriority.Background,
+            (_, _) => SaveSession(end: false), Dispatcher);
+        _autosave.Start();
         _ = Task.Run(() => engine.RunAsync(_cts.Token));
     }
 
@@ -202,7 +211,8 @@ internal sealed class TrackerApp : Application
     {
         _cts.Cancel();
         _refresh?.Stop();
-        if (_session is not null) SessionLog.Default().Append(_session.StartedAt, _session.Snapshot());
+        _autosave?.Stop();
+        if (_session is not null) SaveSession(end: true);
         _statsWindow?.CloseForGood(); // remembers its position before settings are saved
         if (_settings is not null) Save();
         _hotkey?.Dispose();
@@ -347,11 +357,45 @@ internal sealed class TrackerApp : Application
         RefreshStats();
     }
 
+    private TrackerSession NewSession() => new(_prices, _settings.PickupPatterns, level: _level);
+
+    /// <summary>
+    /// A session that was running when MapleTracker last stopped without exiting (crash, shutdown) is in
+    /// current-session.json: add it to sessions.jsonl.
+    /// </summary>
+    private static void RecoverSession()
+    {
+        try
+        {
+            SessionLog.Default().RecoverCurrent();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+        }
+    }
+
+    /// <summary>
+    /// end: the session is over (reset, exit): append it to sessions.jsonl. Otherwise the autosave: keep it in
+    /// current-session.json, so a crash loses at most <see cref="SessionLog.AutosaveInterval"/>.
+    /// </summary>
+    private void SaveSession(bool end)
+    {
+        try
+        {
+            var log = SessionLog.Default();
+            if (end) log.Append(_session.StartedAt, _session.Snapshot());
+            else log.SaveCurrent(_session.StartedAt, _session.Snapshot());
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+        }
+    }
+
     /// <summary>Saves the session to sessions.jsonl and starts a new one. The timers keep running.</summary>
     private void ResetSession()
     {
-        SessionLog.Default().Append(_session.StartedAt, _session.Snapshot());
-        _session = new TrackerSession(_prices, _settings.PickupPatterns);
+        SaveSession(end: true);
+        _session = NewSession();
         _timers.SessionReset();
         RefreshStats();
     }
