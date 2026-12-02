@@ -244,7 +244,7 @@ internal sealed class StatsWindow : Window
         {
             _name.Text = t.Name;
             var started = t.Running || t.Elapsed > TimeSpan.Zero;
-            _state.Text = t.Running ? "● running" : started ? "paused" : "";
+            _state.Text = t.Running ? "● running" : t.AutoPaused ? "idle, paused" : started ? "paused" : "";
             _state.Foreground = t.Running ? Palette.Good : Palette.TextMuted;
             _time.Text = Format.Clock(t.Elapsed);
             _time.Foreground = t.Running ? Palette.Text : Palette.TextDim;

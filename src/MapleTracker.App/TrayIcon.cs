@@ -23,6 +23,8 @@ internal sealed record TrayActions(
     Action ResetSession,
     Action<string?> OpenMainWindow,
     Action OpenDataFolder,
+    Func<bool> AutoPause,
+    Action<bool> SetAutoPause,
     Func<bool> Diagnostics,
     Action<bool> SetDiagnostics,
     Func<bool> Recording,
@@ -83,6 +85,14 @@ internal sealed class TrayIcon : IDisposable
         // Filled when the menu opens: timers can be added and removed in the main window.
         var timers = new ToolStripMenuItem("Timers");
         menu.Items.Add(timers);
+        var autoPause = new ToolStripMenuItem("Auto-pause when idle")
+        {
+            CheckOnClick = true,
+            ToolTipText = "Stops counting play time (and the timers) when nothing happens in the game for a few minutes, " +
+                          "and starts again at the next kill, pickup or map change. The minutes are in MapleTracker → Display.",
+        };
+        autoPause.Click += (_, _) => a.SetAutoPause(autoPause.Checked);
+        menu.Items.Add(autoPause);
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add(new ToolStripMenuItem("Open data folder", null, (_, _) => a.OpenDataFolder()));
         var diag = new ToolStripMenuItem("Diagnostics: save log and screenshots")
@@ -111,6 +121,7 @@ internal sealed class TrayIcon : IDisposable
             foreach (var (m, item) in modes) item.Checked = m == mode;
             foreach (var (id, item) in sectionItems) item.Checked = a.IsVisible(id);
             FillTimers(timers, a);
+            autoPause.Checked = a.AutoPause();
             diag.Checked = a.Diagnostics();
             record.Checked = a.Recording();
         };

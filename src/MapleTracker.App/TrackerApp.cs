@@ -107,6 +107,14 @@ internal sealed class TrackerApp : Application
             ResetSession: ResetSession,
             OpenMainWindow: tab => _mainWindow.ShowAndActivate(tab),
             OpenDataFolder: OpenDataFolder,
+            AutoPause: () => _settings.AutoPause.Enabled,
+            SetAutoPause: on =>
+            {
+                _settings.AutoPause.Enabled = on;
+                Save();
+                RefreshStats();
+                _mainWindow.SyncState();
+            },
             Diagnostics: () => _diagnostics,
             SetDiagnostics: on =>
             {
@@ -298,6 +306,7 @@ internal sealed class TrackerApp : Application
             drops = s.Drops,
             kills = s.Kills is { } k ? new { k.Seen, k.EstimatedMissed, k.Exp, k.OtherExp, k.OverCountedExp, k.Lines } : null,
             map = s.MapName,
+            idle = s.Idle,
             hp = $"{s.Hp}/{s.HpMax}",
             mp = $"{s.Mp}/{s.MpMax}",
         });
@@ -360,7 +369,7 @@ internal sealed class TrackerApp : Application
         RefreshStats();
     }
 
-    private TrackerSession NewSession() => new(_prices, _settings.PickupPatterns, level: _level);
+    private TrackerSession NewSession() => new(_prices, _settings.PickupPatterns, level: _level, autoPause: _settings.AutoPause);
 
     /// <summary>
     /// A session that was running when MapleTracker last stopped without exiting (crash, shutdown) is in
@@ -415,7 +424,7 @@ internal sealed class TrackerApp : Application
     {
         if (_engine?.PickupRecording is { } recording && recording.IsOver(DateTimeOffset.UtcNow)) SetRecording(false);
         var snapshot = _session.Snapshot();
-        _timers.Observe(snapshot);
+        _timers.Observe(snapshot, _settings.AutoPause.PauseTimers);
         var timers = TimerSnapshots();
         var meow = _meowDb.Status;
         _overlay.Refresh(StatsContent.Build(snapshot, meow, _lastStatus, timers, maxLines: 8));

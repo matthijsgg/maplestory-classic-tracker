@@ -1,10 +1,10 @@
 # Roadmap: next features
 
-The features in the order they should be built, because later ones depend on earlier ones. Step 1 is built;
-the rest is plan only.
+The features in the order they should be built, because later ones depend on earlier ones. Steps 1 and 2 are
+built; the rest is plan only.
 
 1. Data groundwork (per-map stats, session autosave, history reader): **built**
-2. Auto-pause
+2. Auto-pause: **built**
 3. Rebindable hotkeys
 4. Compact panels
 5. Main screen: headline stats and time to next level
@@ -69,6 +69,25 @@ and returns typed records. The tier list, the graph and the goals all read throu
 lines, broken lines, a missing file.
 
 ## 2. Auto-pause
+
+**Built** (2026-12-02). Where it differs from the plan below:
+
+- `ActivityMonitor` (Core) decides idle; `TrackerSession` takes the play time since the last activity off
+  (`ExpTracker.TakeOffPlayTime`, and off that map's line) and stops counting (`ExpTracker.Paused`) until the next
+  activity. Settings: `AutoPause` in settings.json (`Enabled`, `IdleMinutes` 1–30, `PauseTimers`), on the Display
+  page, and *Auto-pause when idle* in the tray menu.
+- The 5-minute EXP/h window now counts **play time**, not clock time: gains are stamped with the play time they
+  were made at. So idle time and time with the game not in front no longer push gains out of it; it keeps
+  showing the last 5 minutes played.
+- Timers: `StatTimers.Observe(snapshot, pauseWhenIdle)` pauses running timers back to the last activity and
+  starts them again with the session. A timer paused by hand stays paused; one started by hand while idle runs.
+  Panels and the stats window show auto-paused timers as "idle".
+- Shown: "Idle, paused" on the EXP panel and the stats window. The Overview tab (5) and compact mode (4) come
+  later, and so does the hotkey (3).
+- Session lines get `idleMinutes` and `autoPause` (false when it was off at any point). `idleMinutes` is all time
+  taken off, so a session where auto-pause was switched off halfway keeps what was taken off before; when it was
+  never on, it is 0. `diag.log` has `idle` too.
+- Tests: `AutoPauseTests.cs`.
 
 **Today:** session play time already skips gaps of over 60 s between readings (game not in front), but standing
 AFK with the game in front still counts. The two timers count wall-clock time.

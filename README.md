@@ -55,6 +55,11 @@ This makes `publish\MapleTracker\MapleTracker.exe` (one file, about 80 MB, needs
   the session to `sessions.jsonl` and starts a new one. With the hotkey, a tray notification confirms it.
   The running session is also saved every 5 minutes, so a crash or shutdown loses little: it is added (marked
   `recovered`) the next time MapleTracker starts. Each session line has what was gained on each map.
+- **Auto-pause** (on by default; main window → *Display*, or the tray menu): when nothing happens in the game for
+  3 minutes (no EXP, pickup or map change; HP/MP regen doesn't count), play time, the /h rates and running timers
+  stop, back to the last thing that happened, and the EXP panel says "Idle, paused". The next kill, pickup or map
+  change starts them again. The minutes (1–30) and whether timers pause are on the Display page. Off, AFK time
+  counts as play time; time with the game not in front never counts.
 - **Your level** (main window → *Display*): type it once; MapleTracker adds one at every level-up it sees and
   saves sessions with it. *Keep each map's stats per level* (on by default) gives a map a separate line for each
   level played there; off, one line per map per session. If the EXP needed for your level doesn't match what it

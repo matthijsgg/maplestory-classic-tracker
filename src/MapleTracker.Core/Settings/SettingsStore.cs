@@ -11,6 +11,7 @@ public sealed class AppSettings
     public OverlaySettings Overlay { get; set; } = new();
     public PickupPatterns PickupPatterns { get; set; } = new();
     public CharacterSettings Character { get; set; } = new();
+    public AutoPauseSettings AutoPause { get; set; } = new();
 
     /// <summary>
     /// How often the tracker copies the areas it reads and checks whether their text changed (cheap). Text is
@@ -26,6 +27,26 @@ public sealed class AppSettings
     /// PC. Off by default; switched on from the tray menu.
     /// </summary>
     public bool Diagnostics { get; set; }
+}
+
+/// <summary>Auto-pause: stop counting play time (and the timers) while nothing happens in the game.</summary>
+public sealed class AutoPauseSettings
+{
+    public const int MinMinutes = 1, MaxMinutes = 30;
+
+    public bool Enabled { get; set; } = true;
+
+    /// <summary>
+    /// Minutes without activity before the session counts as idle. Meant to match how long the game waits before an
+    /// inactive party member stops getting party EXP; that number isn't confirmed yet, so 3 until it is.
+    /// </summary>
+    public int IdleMinutes { get; set; } = 3;
+
+    /// <summary>Pause running timers while idle too.</summary>
+    public bool PauseTimers { get; set; } = true;
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public TimeSpan IdleAfter => TimeSpan.FromMinutes(Math.Clamp(IdleMinutes, MinMinutes, MaxMinutes));
 }
 
 /// <summary>The character's level, typed once and counted up on level-ups (see <see cref="Tracking.CharacterLevel"/>).</summary>
@@ -149,6 +170,7 @@ public sealed class SettingsStore(string path)
             var settings = JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(path), Options) ?? new AppSettings();
             settings.PickupPatterns.Upgrade();
             settings.Overlay.Upgrade();
+            settings.AutoPause.IdleMinutes = Math.Clamp(settings.AutoPause.IdleMinutes, AutoPauseSettings.MinMinutes, AutoPauseSettings.MaxMinutes);
             return settings;
         }
         catch (JsonException)

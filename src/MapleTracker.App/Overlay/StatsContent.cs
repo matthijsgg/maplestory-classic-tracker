@@ -40,6 +40,8 @@ internal static class StatsContent
                                    (exp.Deaths > 0 ? $" · {exp.Deaths}✝" : "")),
             StatRow.Stat("Played", Format.Clock(s.PlayTime)),
         };
+        // Auto-pause: play time, rates and running timers wait for the next kill, pickup or map change.
+        if (s.Idle is { IsIdle: true }) expRows.Insert(1, StatRow.Note("Idle, paused"));
         if (status is { State: not EngineState.Reading } st) expRows.Add(StatRow.Note(st.Detail));
 
         var m = s.Mesos;
@@ -143,7 +145,7 @@ internal static class StatsContent
         var rows = new List<StatRow>();
         foreach (var t in timers.Where(t => t.Running || t.Elapsed > TimeSpan.Zero))
         {
-            rows.Add(StatRow.Heading($"{(t.Running ? "▶" : "❚❚")}  {t.Name}", Format.Clock(t.Elapsed)));
+            rows.Add(StatRow.Heading($"{(t.Running ? "▶" : "❚❚")}  {t.Name}{(t.AutoPaused ? " · idle" : "")}", Format.Clock(t.Elapsed)));
             rows.AddRange(TimerDetailRows(t));
         }
         if (rows.Count == 0)
