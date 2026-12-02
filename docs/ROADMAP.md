@@ -6,7 +6,7 @@ built; the rest is plan only.
 1. Data groundwork (per-map stats, session autosave, history reader): **built**
 2. Auto-pause: **built**
 3. Rebindable hotkeys: **built**
-4. Compact panels
+4. Compact panels: **built**
 5. Main screen: headline stats and time to next level
 6. Map tier list
 7. Session history graph
@@ -169,7 +169,16 @@ New actions start unbound so they never steal a key the game or other apps alrea
 
 ## 4. Compact panels
 
-A global setting plus its own hotkey (see 3) to switch every panel between **full** and **compact**:
+**Built** (2026-12-02). Where it differs from the plan below:
+
+- `Overlay.Compact`, `Overlay.CompactStrip` and `Overlay.CompactPanels` in settings.json. Compact on/off is in the tray
+  menu, the Overview tab, *Display* and on a hotkey, and applies at once; the strip is a *Display* setting.
+- Each compact line starts with a dot in its section's colour (the title is gone). Kills read `312 kills · 410/h`.
+  Open goals add `· goal 64%` to the EXP line (EXP and level goals) or the profit line (meso goals).
+- Which sections are shown is one choice for full and compact panels (it stays in `Overlay.Panels`).
+- The strip is its own panel (`strip`), placed by default where the first panel goes.
+
+**Plan:** a global setting plus its own hotkey (see 3) to switch every panel between **full** and **compact**:
 
 - Compact shows each panel as one short line with its main number, smaller padding, and no title:
   - EXP: `1.24M/h · Lv 42m`

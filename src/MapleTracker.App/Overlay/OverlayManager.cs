@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Windows.Media;
 using MapleTracker.Core.Layout;
 using MapleTracker.Core.Settings;
 using MapleTracker.Vision;
@@ -12,10 +13,16 @@ namespace MapleTracker.App.Overlay;
 /// Owns the panels: places them relative to the game window (so they move with it), shows them only while
 /// the game is in front (or while arranging), and fills them from session snapshots. Panels snap while they
 /// are dragged and never overlap a panel above them; see <see cref="PanelArranger"/>.
+/// <para>Compact mode shows each panel as one line, or all of them in one strip panel. Compact panels keep their
+/// own positions (<see cref="OverlaySettings.CompactPanels"/>), since their sizes differ; the first time, they start
+/// from the full positions. Which sections are shown is the same choice in both modes.</para>
 /// </summary>
 internal sealed class OverlayManager
 {
     public static (string Id, string Title)[] PanelDefs => StatsContent.Sections;
+
+    /// <summary>The compact strip: every section's line in one panel.</summary>
+    public const string StripId = "strip";
 
     // Snapping, in screen-independent units (scaled to pixels for the panels' screen).
     private const double GridDip = 8, GapDip = 8, SnapDip = 12;
@@ -27,6 +34,7 @@ internal sealed class OverlayManager
     private PixelRect? _gameRect;
     private bool _editMode;
     private bool _showPanels = true;
+    private bool _hidden;
 
     // The panel being dragged, the panels hanging under it (they move along), and where it would land.
     private string? _dragging;
@@ -38,7 +46,7 @@ internal sealed class OverlayManager
     {
         _settings = settings;
         _save = save;
-        foreach (var (id, title) in PanelDefs)
+        foreach (var (id, title) in PanelDefs.Append((StripId, "MapleTracker")))
         {
             var panel = new PanelWindow(id, title, settings.Overlay.FontSize, settings.Overlay.Opacity,
                 settings.Overlay.HideFromCapture);
@@ -47,11 +55,19 @@ internal sealed class OverlayManager
             panel.Dropped += OnDropped;
             panel.SizeChanged += (_, _) => Arrange(); // a panel grew or shrank: the ones below make room or close up
             panel.SetRows([StatRow.Note("…")]);
+            panel.SetSegments([(Palette.Accent, "…")]);
             _panels[id] = panel;
         }
+        ApplyMode();
     }
 
     public bool EditMode => _editMode;
+
+    private bool Compact => _settings.Overlay.Compact;
+    private bool Strip => Compact && _settings.Overlay.CompactStrip;
+
+    /// <summary>The panels of the current mode: the sections, or only the strip.</summary>
+    private IEnumerable<string> ActiveIds => Strip ? [StripId] : PanelDefs.Select(d => d.Id);
 
     /// <summary>False when the stats are shown only in the stats window.</summary>
     public bool ShowPanels
@@ -65,11 +81,23 @@ internal sealed class OverlayManager
         }
     }
 
-    public bool IsVisible(string id) => Layout(id).Visible;
+    /// <summary>Hidden with the show/hide hotkey, until it is pressed again (not saved).</summary>
+    public bool Hidden
+    {
+        get => _hidden;
+        set
+        {
+            _hidden = value;
+            UpdateVisibility();
+        }
+    }
+
+    /// <summary>Whether a section is shown: one choice for full and compact panels and the stats window.</summary>
+    public bool IsVisible(string id) => FullLayout(id).Visible;
 
     public void SetVisible(string id, bool visible)
     {
-        Layout(id).Visible = visible;
+        FullLayout(id).Visible = visible;
         _save();
         UpdateVisibility();
         Arrange();
@@ -83,6 +111,22 @@ internal sealed class OverlayManager
         UpdateVisibility();
     }
 
+    /// <summary>Compact mode or the strip was switched in the settings.</summary>
+    public void ApplyMode()
+    {
+        if (Compact && _settings.Overlay.CompactPanels is null)
+        {
+            // The first time: start from where the full panels are.
+            _settings.Overlay.CompactPanels = _settings.Overlay.Panels.ToDictionary(p => p.Key, p => new PanelLayout
+            {
+                Visible = p.Value.Visible, OffsetX = p.Value.OffsetX, OffsetY = p.Value.OffsetY, Below = p.Value.Below,
+            });
+        }
+        foreach (var p in _panels.Values) p.SetCompact(Compact);
+        UpdateVisibility();
+        Arrange();
+    }
+
     public void OnStatus(EngineStatus status)
     {
         _status = status;
@@ -94,10 +138,31 @@ internal sealed class OverlayManager
         UpdateVisibility();
     }
 
-    public void Refresh(IReadOnlyList<StatsSection> sections)
+    /// <param name="compactLines">Each section's compact line, by id (<see cref="StatsContent.CompactLines"/>).</param>
+    public void Refresh(IReadOnlyList<StatsSection> sections, IReadOnlyDictionary<string, string> compactLines)
     {
-        foreach (var section in sections)
-            if (_panels.TryGetValue(section.Id, out var panel)) panel.SetRows(section.Rows);
+        if (!Compact)
+        {
+            foreach (var section in sections)
+                if (_panels.TryGetValue(section.Id, out var panel)) panel.SetRows(section.Rows);
+            return;
+        }
+        var segments = new List<(Brush, string)>();
+        foreach (var (id, _) in PanelDefs)
+        {
+            if (!compactLines.TryGetValue(id, out var line)) continue;
+            var segment = ((Brush)Palette.SectionAccent(id), line);
+            _panels[id].SetSegments([segment]);
+            if (IsVisible(id)) segments.Add(segment);
+        }
+        _panels[StripId].SetSegments(segments.Count > 0 ? segments : [(Palette.Accent, "no sections shown")]);
+    }
+
+    /// <summary>A goal was reached: the shown panels flash once.</summary>
+    public void Flash()
+    {
+        foreach (var p in _panels.Values)
+            if (p.IsVisible) p.Flash();
     }
 
     /// <summary>Text size and opacity changed in the settings.</summary>
@@ -111,21 +176,29 @@ internal sealed class OverlayManager
         foreach (var p in _panels.Values) p.Close();
     }
 
-    private PanelLayout Layout(string id)
+    /// <summary>The full panels' layout, which also holds whether a section is shown.</summary>
+    private PanelLayout FullLayout(string id) => LayoutIn(_settings.Overlay.Panels, id);
+
+    /// <summary>Where a panel goes in the current mode.</summary>
+    private PanelLayout Layout(string id) =>
+        Compact && _settings.Overlay.CompactPanels is { } compact ? LayoutIn(compact, id) : FullLayout(id);
+
+    private PanelLayout LayoutIn(Dictionary<string, PanelLayout> layouts, string id)
     {
-        if (!_settings.Overlay.Panels.TryGetValue(id, out var layout))
+        if (!layouts.TryGetValue(id, out var layout))
         {
             // Default: one column on the right-hand side, below the quest helper / buff icons, each panel hanging
             // under the one before it. The Map panel starts hidden: without meowdb access it only shows the map name.
-            var index = Array.FindIndex(PanelDefs, d => d.Id == id);
+            // The strip goes where the first panel would.
+            var index = id == StripId ? 0 : Array.FindIndex(PanelDefs, d => d.Id == id);
             var width = _gameRect?.Width ?? 1280;
             var height = _gameRect?.Height ?? 720;
             layout = index <= 0
-                ? new PanelLayout { OffsetX = Math.Max(0, width - 250), OffsetY = (int)(height * 0.22) }
+                ? new PanelLayout { OffsetX = Math.Max(0, width - (id == StripId ? 620 : 250)), OffsetY = (int)(height * 0.22) }
                 : new PanelLayout { Below = PanelDefs[index - 1].Id };
             layout.Visible = id != "map";
             // Only remember a default once the real game window size is known.
-            if (_gameRect is not null) _settings.Overlay.Panels[id] = layout;
+            if (_gameRect is not null) layouts[id] = layout;
         }
         return layout;
     }
@@ -135,18 +208,19 @@ internal sealed class OverlayManager
     private int Px(double dip) => (int)Math.Round(dip * _panels[PanelDefs[0].Id].PixelsPerDip);
 
     /// <summary>
-    /// Puts every panel in its place. While a panel is dragged, only the panels hanging under it move (with it);
-    /// the others stay put until it is dropped.
+    /// Puts every panel of the current mode in its place. While a panel is dragged, only the panels hanging under
+    /// it move (with it); the others stay put until it is dropped.
     /// </summary>
     private void Arrange()
     {
         var origin = Origin;
-        var slots = PanelDefs.Select(d =>
+        var slots = ActiveIds.Select(id =>
         {
-            var layout = Layout(d.Id);
-            if (d.Id == _dragging) layout = new PanelLayout { OffsetX = _dragBox.X, OffsetY = _dragBox.Y, Visible = layout.Visible };
-            var (w, h) = _panels[d.Id].PixelSize;
-            return new PanelSlot(d.Id, _showPanels && layout.Visible, w, h, layout);
+            var layout = Layout(id);
+            var shown = _showPanels && (id == StripId || IsVisible(id));
+            if (id == _dragging) layout = new PanelLayout { OffsetX = _dragBox.X, OffsetY = _dragBox.Y, Visible = layout.Visible };
+            var (w, h) = _panels[id].PixelSize;
+            return new PanelSlot(id, shown, w, h, layout);
         }).ToList();
         foreach (var (id, box) in PanelArranger.Arrange(slots, Px(GapDip), flow: _dragging is null))
             if (_dragging is null || (id != _dragging && _dragGroup.Contains(id)))
@@ -156,7 +230,7 @@ internal sealed class OverlayManager
     private void OnDragStarted(PanelWindow panel)
     {
         _dragging = panel.Id;
-        _dragGroup = PanelArranger.WithHangers(panel.Id, PanelDefs.Select(d => (d.Id, Layout(d.Id).Below)));
+        _dragGroup = PanelArranger.WithHangers(panel.Id, ActiveIds.Select(id => (id, Layout(id).Below)));
         _dragBelow = null;
         if (panel.ScreenBounds is { } b) _dragBox = b with { X = b.X - Origin.X, Y = b.Y - Origin.Y };
     }
@@ -208,11 +282,11 @@ internal sealed class OverlayManager
     private void UpdateVisibility()
     {
         var gameShown = _status is { Window: not null, State: EngineState.Reading or EngineState.Searching };
-        for (var i = 0; i < PanelDefs.Length; i++)
+        var active = ActiveIds.ToHashSet();
+        foreach (var (id, panel) in _panels)
         {
-            var (id, _) = PanelDefs[i];
-            var panel = _panels[id];
-            var show = _showPanels && Layout(id).Visible && (_editMode || gameShown);
+            var show = _showPanels && active.Contains(id) && (id == StripId || IsVisible(id)) &&
+                       (_editMode || (gameShown && !_hidden));
             if (show && !panel.IsVisible)
             {
                 panel.Show();
