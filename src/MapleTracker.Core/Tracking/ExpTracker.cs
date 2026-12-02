@@ -33,7 +33,8 @@ public sealed class ExpTracker(TimeProvider? time = null)
     public static readonly TimeSpan MinRateTime = TimeSpan.FromMinutes(1);
 
     private readonly TimeProvider _time = time ?? TimeProvider.System;
-    private readonly Queue<(DateTimeOffset At, long Gain)> _recentGains = new();
+    // Gains stamped with the play time they were made at, so the recent window only covers time played.
+    private readonly Queue<(TimeSpan At, long Gain)> _recentGains = new();
     private (long Exp, decimal Pct)? _current;
     private (long Exp, decimal Pct)? _pending;
     private double _requirementLow, _requirementHigh = double.PositiveInfinity;
@@ -45,6 +46,15 @@ public sealed class ExpTracker(TimeProvider? time = null)
     public int LevelUps { get; private set; }
     public int Deaths { get; private set; }
     public TimeSpan PlayTime => _playTime;
+
+    /// <summary>While paused (idle, see <see cref="ActivityMonitor"/>), readings add no play time.</summary>
+    public bool Paused { get; set; }
+
+    /// <summary>Takes idle time off the play time (back to the last activity).</summary>
+    public void TakeOffPlayTime(TimeSpan time)
+    {
+        if (time > TimeSpan.Zero) _playTime = time > _playTime ? TimeSpan.Zero : _playTime - time;
+    }
 
     /// <summary>Best estimate of the EXP needed for the current level, once known.</summary>
     public long? Requirement => double.IsPositiveInfinity(_requirementHigh) || _requirementLow <= 0
@@ -61,7 +71,7 @@ public sealed class ExpTracker(TimeProvider? time = null)
     public bool Feed(long exp, decimal percent)
     {
         var now = _time.GetUtcNow();
-        if (_lastReadingAt is { } last && now - last <= MaxGap) _playTime += now - last;
+        if (!Paused && _lastReadingAt is { } last && now - last <= MaxGap) _playTime += now - last;
         _lastReadingAt = now;
 
         if (percent < 0 || percent > 100 || exp < 0) return false;
@@ -86,14 +96,14 @@ public sealed class ExpTracker(TimeProvider? time = null)
         {
             // Normal gain. Must be seen twice if the requirement isn't known well enough to check it.
             if (consistent is null && !ConfirmedTwice(exp, percent)) return false;
-            AddGain(now, exp - oldExp);
+            AddGain(exp - oldExp);
         }
         else if (exp < oldExp && percent < oldPct && IsLevelUp(exp, percent, oldPct, consistent))
         {
             // Level-up: % dropped from high to low. Gain = rest of the old level + EXP into the new one.
             if (!ConfirmedTwice(exp, percent)) return false;
             var rest = Requirement is { } req ? Math.Max(0, req - oldExp) : 0;
-            AddGain(now, rest + exp);
+            AddGain(rest + exp);
             LevelUps++;
             _requirementLow = 0;
             _requirementHigh = double.PositiveInfinity;
@@ -123,8 +133,7 @@ public sealed class ExpTracker(TimeProvider? time = null)
 
     public ExpStats Stats()
     {
-        var now = _time.GetUtcNow();
-        while (_recentGains.Count > 0 && now - _recentGains.Peek().At > RecentWindow) _recentGains.Dequeue();
+        while (_recentGains.Count > 0 && _playTime - _recentGains.Peek().At > RecentWindow) _recentGains.Dequeue();
         // No rate for the first minute: one kill in the first seconds would extrapolate to a huge number.
         var hasRate = _playTime >= MinRateTime;
         var recentSpan = Math.Min(RecentWindow.TotalHours, _playTime.TotalHours);
@@ -146,11 +155,11 @@ public sealed class ExpTracker(TimeProvider? time = null)
     private static bool IsLevelUp(long exp, decimal percent, decimal oldPct, bool? consistent) =>
         oldPct - percent > 20m || consistent == false;
 
-    private void AddGain(DateTimeOffset at, long gain)
+    private void AddGain(long gain)
     {
         if (gain <= 0) return;
         GainedSession += gain;
-        _recentGains.Enqueue((at, gain));
+        _recentGains.Enqueue((_playTime, gain));
     }
 
     private bool ConfirmedTwice(long exp, decimal pct)

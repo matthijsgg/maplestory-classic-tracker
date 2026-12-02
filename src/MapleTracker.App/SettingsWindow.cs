@@ -79,6 +79,12 @@ internal sealed class SettingsWindow : Window
     private readonly Slider _opacity = new() { Minimum = 0.2, Maximum = 1, SmallChange = 0.05, LargeChange = 0.1, IsSnapToTickEnabled = true, TickFrequency = 0.05 };
     private readonly Slider _fontSize = new() { Minimum = 10, Maximum = 18, SmallChange = 1, LargeChange = 1, IsSnapToTickEnabled = true, TickFrequency = 1 };
 
+    // Auto-pause.
+    private readonly CheckBox _autoPause = new() { Content = "Pause when idle", Margin = new Thickness(0, 4, 0, 6) };
+    private readonly TextBox _idleMinutes = new() { Width = 60, HorizontalAlignment = HorizontalAlignment.Left };
+    private readonly TextBlock _idleNote = new() { Foreground = Palette.Bad, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, -4, 0, 8) };
+    private readonly CheckBox _pauseTimers = new() { Content = "Also pause running timers", Margin = new Thickness(0, 0, 0, 6) };
+
     // Character.
     private readonly TextBox _level = new() { Width = 90, HorizontalAlignment = HorizontalAlignment.Left };
     private readonly TextBlock _levelNote = new() { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, -4, 0, 8) };
@@ -354,6 +360,18 @@ internal sealed class SettingsWindow : Window
             _host.Save();
             UpdateLevelNote();
         };
+        _autoPause.Checked += (_, _) => UpdateIdleControls();
+        _autoPause.Unchecked += (_, _) => UpdateIdleControls();
+        _idleMinutes.TextChanged += (_, _) => UpdateIdleControls();
+        var autoPause = Card("Auto-pause", "When nothing happens in the game for a few minutes (no EXP, pickup or map " +
+                                           "change), play time and the rates stop counting, back to the last thing that " +
+                                           "happened, so standing AFK doesn't drag your EXP/h down. The next kill, pickup or " +
+                                           "map change starts them again. Also in the tray menu.",
+            _autoPause,
+            Field($"Idle after (minutes, {AutoPauseSettings.MinMinutes}–{AutoPauseSettings.MaxMinutes})", _idleMinutes), _idleNote,
+            _pauseTimers,
+            Hint("Off, AFK time counts as play time. Time with the game not in front never counts either way."));
+
         var character = Card("Character", null,
             Field("Your level", _level), _levelNote, _levelConfirm,
             Hint("Type it once: MapleTracker adds one at every level-up it sees. Sessions are saved with the level, " +
@@ -362,7 +380,7 @@ internal sealed class SettingsWindow : Window
             Hint("On: a level-up starts a new line for the map you're on, so each line is one level. Off: one line per " +
                  "map per session, at the level you had when you got there."));
 
-        return Page("Display", "How and where MapleTracker shows what it tracks.", mode, shown, look, character);
+        return Page("Display", "How and where MapleTracker shows what it tracks.", mode, shown, look, autoPause, character);
     }
 
     private UIElement TimersPage()
@@ -513,6 +531,11 @@ internal sealed class SettingsWindow : Window
         foreach (var (id, box) in _sectionBoxes) box.IsChecked = _host.IsVisible(id);
         _opacity.Value = o.Opacity;
         _fontSize.Value = o.FontSize;
+        var ap = _settings.AutoPause;
+        _autoPause.IsChecked = ap.Enabled;
+        _idleMinutes.Text = ap.IdleMinutes.ToString();
+        _pauseTimers.IsChecked = ap.PauseTimers;
+        UpdateIdleControls();
         _splitByLevel.IsChecked = _settings.Character.SplitMapsByLevel;
         _loadedLevel = _host.Level.Level;
         _level.Text = _loadedLevel?.ToString() ?? "";
@@ -562,6 +585,9 @@ internal sealed class SettingsWindow : Window
         if (ParseLevel(_level.Text) is { Valid: true, Level: var level } && level != _loadedLevel)
             _host.Level.Set(level);
         _settings.Character.SplitMapsByLevel = _splitByLevel.IsChecked == true;
+        _settings.AutoPause.Enabled = _autoPause.IsChecked == true;
+        if (ParseIdleMinutes(_idleMinutes.Text) is { } minutes) _settings.AutoPause.IdleMinutes = minutes;
+        _settings.AutoPause.PauseTimers = _pauseTimers.IsChecked == true;
 
         _settings.GameWindow.ProcessNames = Split(_processNames.Text).ToList();
         _settings.GameWindow.TitlePrefixes = Split(_titlePrefixes.Text).ToList();
@@ -590,6 +616,7 @@ internal sealed class SettingsWindow : Window
         {
             _showPanels.IsChecked, _showWindow.IsChecked, _showBoth.IsChecked, _windowTopmost.IsChecked,
             Math.Round(_opacity.Value, 2), Math.Round(_fontSize.Value), _level.Text.Trim(), _splitByLevel.IsChecked,
+            _autoPause.IsChecked, _idleMinutes.Text.Trim(), _pauseTimers.IsChecked,
             string.Join(",", _sectionBoxes.Select(b => b.Box.IsChecked)),
             string.Join("\u001e", _timerSlots.Select(s => $"{s.From}:{s.Name.Text}")),
             _processNames.Text, _titlePrefixes.Text, _contact.Text,
@@ -601,6 +628,20 @@ internal sealed class SettingsWindow : Window
     {
         if (commitGridEdit) _priceGrid.CommitEdit(DataGridEditingUnit.Row, true);
         return Fingerprint() != _saved;
+    }
+
+    private static int? ParseIdleMinutes(string text) =>
+        int.TryParse(text.Trim(), out var n) && n is >= AutoPauseSettings.MinMinutes and <= AutoPauseSettings.MaxMinutes ? n : null;
+
+    private void UpdateIdleControls()
+    {
+        var on = _autoPause.IsChecked == true;
+        _idleMinutes.IsEnabled = on;
+        _pauseTimers.IsEnabled = on;
+        _idleNote.Text = on && ParseIdleMinutes(_idleMinutes.Text) is null
+            ? $"Enter whole minutes from {AutoPauseSettings.MinMinutes} to {AutoPauseSettings.MaxMinutes}."
+            : "";
+        _idleNote.Visibility = _idleNote.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
     }
 
     /// <summary>The level box: empty is "not set" (valid), otherwise a whole number from 1 to 250.</summary>

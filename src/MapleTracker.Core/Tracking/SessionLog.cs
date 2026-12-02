@@ -30,6 +30,15 @@ public sealed record SessionRecord
     /// <summary>The character level at the end of the session, when set.</summary>
     public int? Level { get; init; }
 
+    /// <summary>Minutes taken off as idle (auto-pause). Null in lines from older versions.</summary>
+    public double? IdleMinutes { get; init; }
+
+    /// <summary>
+    /// False when auto-pause was off at some point in the session, so its rates may include AFK time. Null in lines
+    /// from older versions (which had no auto-pause).
+    /// </summary>
+    public bool? AutoPause { get; init; }
+
     /// <summary>Gains per map and level. Null in lines from older versions.</summary>
     public List<SessionMapRecord>? ByMap { get; init; }
 
@@ -68,6 +77,8 @@ public sealed record SessionRecord
             }
             : null,
         Level = s.Level,
+        IdleMinutes = s.Idle is { } idle ? Math.Round(idle.Total.TotalMinutes, 1) : null,
+        AutoPause = s.Idle?.AutoPauseOn,
         ByMap = s.ByMap?.Select(m => new SessionMapRecord
         {
             Map = m.Map,

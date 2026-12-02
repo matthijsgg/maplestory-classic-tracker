@@ -13,7 +13,8 @@ public sealed record StatTimerSnapshot(
     double MesosPerHour,
     double ProfitPerHour,
     long Kills = 0,
-    double KillsPerHour = 0);
+    double KillsPerHour = 0,
+    bool AutoPaused = false);
 
 /// <summary>
 /// A stopwatch with its own stats: it counts EXP, kills, mesos, items and profit gained only while it runs. Up to
@@ -30,10 +31,37 @@ public sealed class StatTimer(string name)
 
     public bool Running => _runningSince is not null;
 
-    public void Start(DateTimeOffset now) => _runningSince ??= now;
+    /// <summary>Paused by auto-pause, not by hand: it starts again when the player is back.</summary>
+    public bool AutoPaused { get; private set; }
+
+    public void Start(DateTimeOffset now)
+    {
+        AutoPaused = false;
+        _runningSince ??= now;
+    }
+
+    /// <summary>
+    /// The session went idle at <paramref name="since"/> (the last activity): a running timer stops, with the idle
+    /// time taken off. A timer paused by hand isn't touched, and so stays paused afterwards.
+    /// </summary>
+    internal void AutoPause(DateTimeOffset since)
+    {
+        if (_runningSince is not { } started) return;
+        if (since > started) _accumulated += since - started;
+        _runningSince = null;
+        AutoPaused = true;
+    }
+
+    internal void AutoResume(DateTimeOffset now)
+    {
+        if (!AutoPaused) return;
+        AutoPaused = false;
+        _runningSince = now;
+    }
 
     public void Pause(DateTimeOffset now)
     {
+        AutoPaused = false;
         if (_runningSince is not { } since) return;
         _accumulated += now - since;
         _runningSince = null;
@@ -42,7 +70,7 @@ public sealed class StatTimer(string name)
     public void Toggle(DateTimeOffset now)
     {
         if (Running) Pause(now);
-        else Start(now);
+        else Start(now); // also a timer auto-paused while idle: started by hand, it runs
     }
 
     /// <summary>Back to zero. A running timer keeps running from zero.</summary>
@@ -69,7 +97,7 @@ public sealed class StatTimer(string name)
         var hours = elapsed.TotalHours;
         double PerHour(long v) => hours >= 1.0 / 60 ? v / hours : 0; // no rate for the first minute
         return new StatTimerSnapshot(Name, Running, elapsed, _exp, _mesos, _items, _profit,
-            PerHour(_exp), PerHour(_mesos), PerHour(_profit), _kills, PerHour(_kills));
+            PerHour(_exp), PerHour(_mesos), PerHour(_profit), _kills, PerHour(_kills), AutoPaused);
     }
 }
 
@@ -95,6 +123,7 @@ public sealed class StatTimers
     public const int Max = 5;
 
     private SessionTotals? _last;
+    private bool _autoPaused;
     private List<StatTimer> _timers;
 
     public StatTimers(IReadOnlyList<string>? names = null)
@@ -119,8 +148,16 @@ public sealed class StatTimers
     }
 
     /// <summary>Call with every session snapshot (about once a second).</summary>
-    public void Observe(SessionSnapshot snapshot)
+    /// <param name="pauseWhenIdle">Pause running timers while the session is idle (auto-pause).</param>
+    public void Observe(SessionSnapshot snapshot, bool pauseWhenIdle = true)
     {
+        var pause = pauseWhenIdle && snapshot.Idle is { IsIdle: true, Since: not null };
+        if (pause && !_autoPaused)
+            foreach (var t in _timers) t.AutoPause(snapshot.Idle!.Since!.Value);
+        else if (!pause && _autoPaused)
+            foreach (var t in _timers) t.AutoResume(snapshot.At);
+        _autoPaused = pause;
+
         var now = SessionTotals.From(snapshot);
         var delta = _last is { } last ? now - last : default;
         _last = now;

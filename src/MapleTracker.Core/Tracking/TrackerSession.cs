@@ -1,3 +1,4 @@
+using MapleTracker.Core.Settings;
 using MapleTracker.Core.Parsing;
 using MapleTracker.Core.Pricing;
 
@@ -30,7 +31,14 @@ public sealed record SessionSnapshot(
     int? Hp, int? HpMax, int? Mp, int? MpMax,
     KillStats? Kills = null,
     IReadOnlyList<MapLine>? ByMap = null,
-    int? Level = null);
+    int? Level = null,
+    IdleState? Idle = null);
+
+/// <summary>
+/// Auto-pause (<see cref="ActivityMonitor"/>): whether the session is idle now (and since when), all idle time
+/// taken off, and whether auto-pause was on for the whole session.
+/// </summary>
+public sealed record IdleState(bool IsIdle, DateTimeOffset? Since, TimeSpan Total, bool AutoPauseOn);
 
 /// <summary>Everything tracked in one play session. Fed by the screen readers, read by the overlay.</summary>
 public sealed class TrackerSession
@@ -41,8 +49,9 @@ public sealed class TrackerSession
     private readonly object _lock = new();
 
     /// <param name="level">The character's level, shared by all sessions; null to not track levels.</param>
+    /// <param name="autoPause">Auto-pause settings, read live; null: never idle.</param>
     public TrackerSession(PriceBook prices, PickupPatterns? patterns = null, TimeProvider? time = null,
-        CharacterLevel? level = null)
+        CharacterLevel? level = null, AutoPauseSettings? autoPause = null)
     {
         Level = level;
         _time = time ?? TimeProvider.System;
@@ -54,6 +63,7 @@ public sealed class TrackerSession
         Drops = new DropTracker(_time);
         Kills = new KillTracker(_time);
         Maps = new MapStats(_time);
+        Activity = new ActivityMonitor(autoPause ?? new AutoPauseSettings { Enabled = false }, _time);
     }
 
     public DateTimeOffset StartedAt { get; }
@@ -64,6 +74,11 @@ public sealed class TrackerSession
     public KillTracker Kills { get; }
     public MapStats Maps { get; }
     public CharacterLevel? Level { get; }
+    public ActivityMonitor Activity { get; }
+
+    // At the last activity: the play time, and the map line it went to. Going idle takes the play time since off.
+    private TimeSpan _playTimeAtActivity;
+    private MapStats.Entry? _mapAtActivity;
 
     /// <summary>The mobs on a map with their EXP, to name kills. Null until mob data (meowdb) is available.</summary>
     public Func<string, IReadOnlyList<MobInfo>?>? MobsForMap { get; set; }
@@ -75,9 +90,11 @@ public sealed class TrackerSession
     {
         lock (_lock)
         {
+            UpdateIdle();
             if (exp is { } e && percent is { } p)
             {
                 var (gained, played, levelUps) = (Exp.GainedSession, Exp.PlayTime, Exp.LevelUps);
+                var (lost, deaths) = (Exp.LostSession, Exp.Deaths);
                 Exp.Feed(e, p);
                 var gain = Exp.GainedSession - gained;
                 Kills.BarGain(gain, MapName);
@@ -93,6 +110,7 @@ public sealed class TrackerSession
                     if (CurrentMap is var current && current.Level == Level?.Level) current.ExpRequirement = req;
                     Level?.Learned(req);
                 }
+                if (gain > 0 || Exp.LevelUps != levelUps || Exp.LostSession != lost || Exp.Deaths != deaths) MarkActivity();
             }
             if (hp is not null) _vitals = (hp, hpMax, _vitals.Mp, _vitals.MpMax);
             if (mp is not null) _vitals = (_vitals.Hp, _vitals.HpMax, mp, mpMax);
@@ -112,6 +130,7 @@ public sealed class TrackerSession
         lock (_lock)
         {
             var events = _pickupLog.Feed(lines);
+            if (events.Count > 0) MarkActivity();
             foreach (var ev in events)
             {
                 switch (ev.Kind)
@@ -155,6 +174,30 @@ public sealed class TrackerSession
         }
     }
 
+    /// <summary>Goes idle when nothing happened for a while (taking the play time since then off), or back.</summary>
+    private void UpdateIdle()
+    {
+        switch (Activity.Check())
+        {
+            case IdleChange.Started:
+                var idle = Exp.PlayTime - _playTimeAtActivity;
+                Exp.TakeOffPlayTime(idle);
+                if ((_mapAtActivity ?? CurrentMap) is { } map) map.PlayTime = map.PlayTime > idle ? map.PlayTime - idle : TimeSpan.Zero;
+                Exp.Paused = true;
+                break;
+            case IdleChange.Ended:
+                Exp.Paused = false;
+                break;
+        }
+    }
+
+    private void MarkActivity()
+    {
+        if (Activity.Activity()) Exp.Paused = false;
+        _playTimeAtActivity = Exp.PlayTime;
+        _mapAtActivity = CurrentMap;
+    }
+
     /// <summary>Where gains go now: the current map at the current level.</summary>
     private MapStats.Entry CurrentMap => Maps.For(MapName, Level?.Level, Level?.Settings.SplitMapsByLevel ?? true);
 
@@ -164,13 +207,22 @@ public sealed class TrackerSession
         if (string.IsNullOrWhiteSpace(name)) return;
         var read = name.Trim();
         lock (_lock)
-            MapName = MapName is { } current && MapNames.Same(current, read) ? MapNames.Better(current, read) : read;
+        {
+            if (MapName is { } current && MapNames.Same(current, read))
+            {
+                MapName = MapNames.Better(current, read);
+                return;
+            }
+            MapName = read;
+            MarkActivity();
+        }
     }
 
     public SessionSnapshot Snapshot()
     {
         lock (_lock)
         {
+            UpdateIdle();
             var exp = Exp.Stats();
             var mesos = Mesos.Stats(Exp.PlayTime);
 
@@ -192,7 +244,8 @@ public sealed class TrackerSession
                 new Dictionary<string, long>(Potions.Used), MapName,
                 _vitals.Hp, _vitals.HpMax, _vitals.Mp, _vitals.MpMax,
                 Kills.Stats(Exp.PlayTime, MobsForMap),
-                Maps.Lines(_prices), Level?.Level);
+                Maps.Lines(_prices), Level?.Level,
+                new IdleState(Activity.IsIdle, Activity.IdleSince, Activity.IdleTime, !Activity.WasOff));
         }
     }
 }
