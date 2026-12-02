@@ -8,7 +8,7 @@ built; the rest is plan only.
 3. Rebindable hotkeys: **built**
 4. Compact panels: **built**
 5. Main screen: headline stats and time to next level: **built**
-6. Map tier list
+6. Map tier list: **built**
 7. Session history graph
 8. EXP and meso goals
 
@@ -307,7 +307,18 @@ Mesos/h    86k  ▇▆▆▅▃▃▂▂
 
 ## 6. Map tier list (Maps tab)
 
-Two lists side by side or switched: **EXP/h** and **mesos/h**, one row per map, built from `byMap` in the
+**Built** (2026-12-02). Where it differs from the plan below:
+
+- `MapTierList` (Core). One list, switched between EXP/h and mesos/h. The choices are kept in `Maps` in
+  settings.json and apply at once.
+- The level boxes show your level and the 5 below it until changed; *My level* goes back to that. Without a level
+  set, all levels are shown, with the level prompt above the list.
+- "Unknown map" lines are left out. A map that includes the running session is marked "●".
+- Session lines keep item totals, not items, so *best of both* takes the higher of a line's NPC and FM totals.
+- No *best mob* column yet: it needs meowdb mob data, which waits for NiaDB.
+- Tests: `MapTierListTests.cs`.
+
+**Plan:** two lists side by side or switched: **EXP/h** and **mesos/h**, one row per map, built from `byMap` in the
 history (1) plus the current session.
 
 - **Rate** = total gained ÷ total *active* time on that map (auto-pause matters here), not an average of
