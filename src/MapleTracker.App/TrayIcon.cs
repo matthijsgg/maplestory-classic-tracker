@@ -3,13 +3,17 @@ using System.Collections.Generic;
 using System.Drawing;
 using System.Windows.Forms;
 using MapleTracker.App.Overlay;
+using MapleTracker.Core.Hotkeys;
 using MapleTracker.Core.Settings;
 using MapleTracker.Core.Tracking;
 
 namespace MapleTracker.App;
 
-/// <summary>What the tray menu can do. Supplied by <see cref="TrackerApp"/>.</summary>
-internal sealed record TrayActions(
+/// <summary>
+/// Everything the tray menu, the hotkeys and the main window can do, in one list so they can't drift apart.
+/// Supplied by <see cref="TrackerApp"/>. A test checks that the main window has a control for every tray menu item.
+/// </summary>
+internal sealed record AppActions(
     Action ToggleEdit,
     Func<bool> EditMode,
     Func<StatsDisplay> Display,
@@ -25,10 +29,13 @@ internal sealed record TrayActions(
     Action OpenDataFolder,
     Func<bool> AutoPause,
     Action<bool> SetAutoPause,
+    Func<bool> Compact,
+    Action<bool> SetCompact,
     Func<bool> Diagnostics,
     Action<bool> SetDiagnostics,
     Func<bool> Recording,
     Action<bool> SetRecording,
+    Func<string, string?> HotkeyText,
     Action Exit);
 
 /// <summary>
@@ -39,7 +46,7 @@ internal sealed class TrayIcon : IDisposable
 {
     private readonly NotifyIcon _icon;
 
-    public TrayIcon(TrayActions a, string hotkeyText, string resetKey)
+    public TrayIcon(AppActions a)
     {
         var menu = new ContextMenuStrip();
 
@@ -47,15 +54,22 @@ internal sealed class TrayIcon : IDisposable
         open.Font = new Font(open.Font, System.Drawing.FontStyle.Bold);
         menu.Items.Add(open);
         menu.Items.Add(new ToolStripMenuItem("Open stats window", null, (_, _) => a.OpenStatsWindow()));
-        menu.Items.Add(new ToolStripMenuItem("Reset session" + (resetKey.Length > 0 ? $" ({resetKey})" : ""), null,
-            (_, _) => a.ResetSession())
+        var reset = new ToolStripMenuItem("Reset session", null, (_, _) => a.ResetSession())
         {
             ToolTipText = "Saves this session to sessions.jsonl and starts a new one. The timers are not affected.",
-        });
+        };
+        menu.Items.Add(reset);
         menu.Items.Add(new ToolStripSeparator());
 
-        var arrange = new ToolStripMenuItem($"Arrange panels ({hotkeyText})", null, (_, _) => a.ToggleEdit());
+        var arrange = new ToolStripMenuItem("Arrange panels", null, (_, _) => a.ToggleEdit());
         menu.Items.Add(arrange);
+        var compact = new ToolStripMenuItem("Compact panels")
+        {
+            CheckOnClick = true,
+            ToolTipText = "Each panel as one short line with its main number. The single strip option is in MapleTracker → Display.",
+        };
+        compact.Click += (_, _) => a.SetCompact(compact.Checked);
+        menu.Items.Add(compact);
 
         var display = new ToolStripMenuItem("Show stats as");
         var modes = new (StatsDisplay Mode, ToolStripMenuItem Item)[]
@@ -116,7 +130,14 @@ internal sealed class TrayIcon : IDisposable
         menu.Opening += (_, _) =>
         {
             var mode = a.Display();
+            // The hotkeys can be changed in the main window: show the current ones.
+            arrange.Text = WithKey("Arrange panels", a.HotkeyText(HotkeyActions.Arrange));
+            reset.Text = WithKey("Reset session", a.HotkeyText(HotkeyActions.ResetSession));
+            compact.Text = WithKey("Compact panels", a.HotkeyText(HotkeyActions.Compact));
+            autoPause.Text = WithKey("Auto-pause when idle", a.HotkeyText(HotkeyActions.AutoPause));
             arrange.Checked = a.EditMode();
+            compact.Checked = a.Compact();
+            compact.Enabled = mode != StatsDisplay.Window;
             arrange.Enabled = mode != StatsDisplay.Window;
             foreach (var (m, item) in modes) item.Checked = m == mode;
             foreach (var (id, item) in sectionItems) item.Checked = a.IsVisible(id);
@@ -136,6 +157,8 @@ internal sealed class TrayIcon : IDisposable
         _icon.DoubleClick += (_, _) => a.OpenMainWindow(null);
     }
 
+    private static string WithKey(string label, string? key) => key is null ? label : $"{label} ({key})";
+
     public void Notify(string title, string text) => _icon.ShowBalloonTip(5000, title, text, ToolTipIcon.Info);
 
     public void SetStatus(string text) => _icon.Text = ("MapleTracker — " + text) is { Length: > 63 } t ? t[..63] : "MapleTracker — " + text;
@@ -146,7 +169,7 @@ internal sealed class TrayIcon : IDisposable
         _icon.Dispose();
     }
 
-    private static void FillTimers(ToolStripMenuItem menu, TrayActions a)
+    private static void FillTimers(ToolStripMenuItem menu, AppActions a)
     {
         menu.DropDownItems.Clear();
         var snapshots = a.Timers();
@@ -156,8 +179,8 @@ internal sealed class TrayIcon : IDisposable
             var t = snapshots[i];
             if (i > 0) menu.DropDownItems.Add(new ToolStripSeparator());
             var verb = t.Running ? "Pause" : t.Elapsed > TimeSpan.Zero ? "Resume" : "Start";
-            menu.DropDownItems.Add(new ToolStripMenuItem($"{verb} {t.Name} ({Format.Clock(t.Elapsed)})", null, (_, _) => a.ToggleTimer(index)));
-            menu.DropDownItems.Add(new ToolStripMenuItem($"Reset {t.Name}", null, (_, _) => a.ResetTimer(index)));
+            menu.DropDownItems.Add(new ToolStripMenuItem(WithKey($"{verb} {t.Name} ({Format.Clock(t.Elapsed)})", a.HotkeyText(HotkeyActions.ToggleTimer(i))), null, (_, _) => a.ToggleTimer(index)));
+            menu.DropDownItems.Add(new ToolStripMenuItem(WithKey($"Reset {t.Name}", a.HotkeyText(HotkeyActions.ResetTimer(i))), null, (_, _) => a.ResetTimer(index)));
         }
         if (snapshots.Count > 0) menu.DropDownItems.Add(new ToolStripSeparator());
         menu.DropDownItems.Add(new ToolStripMenuItem(snapshots.Count == 0 ? "Add a timer…" : "Add or rename timers…", null,

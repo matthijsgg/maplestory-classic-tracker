@@ -9,6 +9,16 @@ namespace MapleTracker.App.Overlay;
 
 internal sealed record StatsSection(string Id, string Title, IReadOnlyList<StatRow> Rows);
 
+/// <summary>What the sections show besides the session itself: time to level, trend lines and goals.</summary>
+internal sealed record StatsExtras(
+    LevelEta? Eta = null,
+    IReadOnlyList<TrendPoint>? ExpTrend = null,
+    IReadOnlyList<TrendPoint>? MesoTrend = null,
+    IReadOnlyList<GoalProgress>? Goals = null)
+{
+    public static readonly StatsExtras None = new();
+}
+
 /// <summary>
 /// What each stats section shows. Shared by the overlay panels and the stats window, so both always agree.
 /// </summary>
@@ -26,32 +36,42 @@ internal static class StatsContent
         ("map", "Map"),
     ];
 
+    /// <param name="maxLines">The most drop and kill lines to list.</param>
+    /// <param name="trends">Draw the trend lines (full panels and the stats window; off in Settings → Display).</param>
     public static IReadOnlyList<StatsSection> Build(SessionSnapshot s, MeowDbStatus meowDb, EngineStatus? status,
-        IReadOnlyList<StatTimerSnapshot> timers, int maxLines)
+        IReadOnlyList<StatTimerSnapshot> timers, int maxLines, StatsExtras? extras = null, bool trends = false)
     {
+        extras ??= StatsExtras.None;
         var exp = s.Exp;
         var expRows = new List<StatRow>
         {
             StatRow.Hero(exp.PerHourRecent > 0 ? Format.Compact(exp.PerHourRecent) : "–", "EXP/h · last 5 min"),
             StatRow.Stat("Session", exp.PerHourSession > 0 ? $"{Format.Compact(exp.PerHourSession)}/h" : "–"),
             StatRow.Stat("Level", exp.CurrentPercent is { } pct ? Format.Percent(pct) + (exp.ExpToLevel is { } t ? $" · {Format.Compact(t)} to go" : "") : "–"),
-            StatRow.Stat("Next level", Format.Duration(exp.TimeToLevel)),
+            StatRow.Stat("Next level", Format.Eta(extras.Eta)),
             StatRow.Stat("Gained", Format.Compact(exp.GainedSession) + (exp.LevelUps > 0 ? $" · {exp.LevelUps} lvl" : "") +
                                    (exp.Deaths > 0 ? $" · {exp.Deaths}✝" : "")),
             StatRow.Stat("Played", Format.Clock(s.PlayTime)),
         };
+        if (extras.Eta?.KillsToLevel is { } kills) expRows.Insert(4, StatRow.Stat("Kills to level", "≈ " + Format.Number(kills)));
+        if (trends && extras.ExpTrend is { Count: > 1 } expTrend) expRows.Insert(1, StatRow.TrendLine(expTrend));
         // Auto-pause: play time, rates and running timers wait for the next kill, pickup or map change.
         if (s.Idle is { IsIdle: true }) expRows.Insert(1, StatRow.Note("Idle, paused"));
+        foreach (var g in Goals(extras, expGoals: true)) expRows.Add(StatRow.Stat("Goal", GoalText.Short(g)));
         if (status is { State: not EngineState.Reading } st) expRows.Add(StatRow.Note(st.Detail));
 
         var m = s.Mesos;
         var mesoRows = new List<StatRow>
         {
             StatRow.Hero(Format.Compact(m.PickedUp), m.PickedUpPerHour > 0 ? $"picked up · {Format.Compact(m.PickedUpPerHour)}/h" : "picked up"),
+        };
+        if (trends && extras.MesoTrend is { Count: > 1 } mesoTrend) mesoRows.Add(StatRow.TrendLine(mesoTrend));
+        mesoRows.AddRange(
+        [
             StatRow.Stat("Inventory", m.Inventory is { } inv ? Format.Number(inv) : "open inventory"),
             StatRow.Stat("Net", m.NetChange is { } net ? $"{(net >= 0 ? "+" : "")}{Format.Compact(net)}" +
                                                        (m.NetPerHour is { } nph ? $" ({Format.Compact(nph)}/h)" : "") : "–"),
-        };
+        ]);
 
         var p = s.Profit;
         var profitRows = new List<StatRow>
@@ -63,6 +83,7 @@ internal static class StatsContent
         };
         if (p.DropsFreeMarketValue is { } fm) profitRows.Add(StatRow.Stat("Drops (FM)", Format.Compact(fm)));
         if (p.UnpricedItems > 0) profitRows.Add(StatRow.Note($"{p.UnpricedItems} item(s) without a price: add them in Prices"));
+        foreach (var g in Goals(extras, expGoals: false)) profitRows.Add(StatRow.Stat("Goal", GoalText.Short(g)));
 
         return
         [
@@ -74,6 +95,54 @@ internal static class StatsContent
             new("kills", "Kills", KillRows(s.Kills, maxLines)),
             new("map", "Map", MapRows(s.MapName, meowDb)),
         ];
+    }
+
+    /// <summary>Open goals for the EXP panel (EXP and level goals) or the profit panel (meso goals).</summary>
+    private static IEnumerable<GoalProgress> Goals(StatsExtras extras, bool expGoals) =>
+        (extras.Goals ?? []).Where(g => g.Goal.Done is null && (g.Goal.Kind != GoalKind.MesoWorth) == expGoals);
+
+    /// <summary>
+    /// Compact mode: each section as one short line with its main number ("1.24M/h · Lv 42m"), by section id. Kept
+    /// next to <see cref="Build"/> so compact and full panels agree.
+    /// </summary>
+    public static IReadOnlyDictionary<string, string> CompactLines(SessionSnapshot s, IReadOnlyList<StatTimerSnapshot> timers,
+        StatsExtras? extras = null)
+    {
+        extras ??= StatsExtras.None;
+        var exp = (s.Exp.PerHourRecent > 0 ? Format.Compact(s.Exp.PerHourRecent) + "/h" : "–/h") +
+                  (s.Idle is { IsIdle: true } ? " · idle, paused" : " · Lv " + Format.ShortDuration(extras.Eta?.Time));
+        var expGoal = Goals(extras, expGoals: true).FirstOrDefault();
+        if (expGoal is not null) exp += " · goal " + Format.Fraction(expGoal.Fraction);
+        var profit = (s.Profit.ProfitPerHour >= 0 ? "+" : "") + Format.Compact(s.Profit.ProfitPerHour) + "/h";
+        var mesoGoal = Goals(extras, expGoals: false).FirstOrDefault();
+        if (mesoGoal is not null) profit += " · goal " + Format.Fraction(mesoGoal.Fraction);
+        var kills = s.Kills is { Total: > 0 } k
+            ? Format.Number(k.Total) + (k.Total == 1 ? " kill" : " kills") + (k.KillsPerHour > 0 ? $" · {Format.Compact(k.KillsPerHour)}/h" : "")
+            : "0 kills";
+        var drops = s.Drops.Count == 0
+            ? "no drops"
+            : $"{Format.Number(s.Drops.Sum(d => d.Count))} items · {s.Drops[0].Item}";
+        var timerText = timers.Count == 0
+            ? "no timers"
+            : string.Join(" · ", timers.Select((t, i) => t.Running || t.Elapsed > TimeSpan.Zero
+                ? $"T{i + 1} {Format.Clock(t.Elapsed)}{(t.Running ? " ▶" : t.AutoPaused ? " idle" : "")}"
+                : $"T{i + 1} –"));
+        var map = "map unknown";
+        if (s.MapName is { } name)
+        {
+            var split = name.LastIndexOf(": ", StringComparison.Ordinal);
+            map = split >= 0 ? name[(split + 2)..] : name;
+        }
+        return new Dictionary<string, string>
+        {
+            ["exp"] = exp,
+            ["mesos"] = Format.Compact(s.Mesos.PickedUpPerHour) + "/h",
+            ["drops"] = drops,
+            ["profit"] = profit,
+            ["timers"] = timerText,
+            ["kills"] = kills,
+            ["map"] = map,
+        };
     }
 
     private static List<StatRow> DropRows(IReadOnlyList<DropLine> drops, int maxLines)

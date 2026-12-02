@@ -174,6 +174,43 @@
         </Setter>
     </Style>
 
+    <!-- Segmented choice ("7 days | 30 days | All"): radio buttons drawn as joined buttons; the chosen one is orange. -->
+    <Style x:Key="SegmentButton" TargetType="RadioButton">
+        <Setter Property="Foreground" Value="{x:Static t:Palette.TextDim}" />
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="Padding" Value="12,5" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="RadioButton">
+                    <Grid>
+                        <Border x:Name="Back" Background="{TemplateBinding Background}" CornerRadius="5" />
+                        <Border x:Name="Veil" Background="White" CornerRadius="5" Opacity="0" IsHitTestVisible="False" />
+                        <ContentPresenter Margin="{TemplateBinding Padding}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                    </Grid>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Veil" Property="Opacity" Value="0.06" />
+                            <Setter Property="Foreground" Value="{x:Static t:Palette.Text}" />
+                        </Trigger>
+                        <Trigger Property="IsChecked" Value="True">
+                            <Setter TargetName="Back" Property="Background" Value="{x:Static t:Palette.Accent}" />
+                            <Setter Property="Foreground" Value="{x:Static t:Palette.OnAccent}" />
+                            <Setter Property="FontWeight" Value="SemiBold" />
+                        </Trigger>
+                        <Trigger Property="IsKeyboardFocused" Value="True">
+                            <Setter TargetName="Veil" Property="Opacity" Value="0.1" />
+                        </Trigger>
+                        <Trigger Property="IsEnabled" Value="False">
+                            <Setter Property="Opacity" Value="0.4" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
     <!-- Slider: a thin track, filled in orange up to a round thumb. -->
     <Style x:Key="SliderFill" TargetType="RepeatButton">
         <Setter Property="Focusable" Value="False" />
@@ -251,7 +288,7 @@
                         <Border Background="{x:Static t:Palette.Sidebar}" BorderBrush="{x:Static t:Palette.Line}" BorderThickness="0,0,1,0">
                             <StackPanel IsItemsHost="True" Margin="10,14" KeyboardNavigation.TabNavigation="Once" />
                         </Border>
-                        <ContentPresenter Grid.Column="1" ContentSource="SelectedContent" />
+                        <ContentPresenter x:Name="PART_SelectedContentHost" Grid.Column="1" ContentSource="SelectedContent" />
                     </Grid>
                 </ControlTemplate>
             </Setter.Value>

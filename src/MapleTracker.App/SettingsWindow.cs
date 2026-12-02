@@ -10,7 +10,9 @@ using System.Windows.Data;
 using System.Windows.Media;
 using System.Windows.Shapes;
 using System.Windows.Threading;
+using MapleTracker.App.Overlay;
 using MapleTracker.Core;
+using MapleTracker.Core.Hotkeys;
 using MapleTracker.Core.MeowDb;
 using MapleTracker.Core.Pricing;
 using MapleTracker.Core.Settings;
@@ -30,31 +32,47 @@ public sealed class PriceRow
 }
 
 /// <summary>What the main window can see and do. Supplied by <see cref="TrackerApp"/>.</summary>
+/// <param name="Actions">The same actions as the tray menu and the hotkeys.</param>
+/// <param name="ApplyDisplay">Settings that change the panels or the stats window were saved.</param>
+/// <param name="ApplyHotkeys">The hotkeys were saved: register them again.</param>
+/// <param name="HotkeysInUse">Actions whose hotkey another program already has.</param>
+/// <param name="SuspendHotkeys">While a hotkey box has focus, the hotkeys are off so it can record any combination.</param>
+/// <param name="GoalsChanged">A goal was added or removed, or an item excluded: save goals.json.</param>
+/// <param name="History">The saved sessions (read once, again after a session ends).</param>
 internal sealed record SettingsHost(
+    AppActions Actions,
     MeowDbClient MeowDb,
     PriceBook Prices,
     Func<TrackerSession> Session,
     Action Save,
-    Func<string, bool> IsVisible,
-    Action<string, bool> SetVisible,
     Action ApplyDisplay,
-    Func<IReadOnlyList<StatTimerSnapshot>> Timers,
     Action<IReadOnlyList<TimerSlot>> ArrangeTimers,
-    Action OpenStatsWindow,
-    Action ToggleArrange,
-    Func<bool> Arranging,
-    Action OpenDataFolder,
-    string HotkeyText,
-    Action ResetSession,
-    string ResetHotkeyText,
-    CharacterLevel Level);
+    CharacterLevel Level,
+    Action ApplyHotkeys,
+    Func<IReadOnlySet<string>> HotkeysInUse,
+    Action<bool> SuspendHotkeys,
+    GoalBook Goals,
+    Action GoalsChanged,
+    Func<SessionHistory.Result> History);
+
+/// <summary>What changes every second: shown live on the Overview, Maps, History and Goals tabs.</summary>
+internal sealed record LiveView(
+    SessionSnapshot Snapshot,
+    DateTimeOffset SessionStarted,
+    IReadOnlyList<StatTimerSnapshot> Timers,
+    EngineStatus? Status,
+    LevelEta Eta,
+    RateHistory Trends,
+    IReadOnlyList<GoalProgress> Goals);
 
 /// <summary>
-/// The main window: opens when MapleTracker starts, shows whether the game is being read, and holds all
-/// settings. Closing it exits MapleTracker (the tray icon stays while it runs). Changes apply when saved;
-/// closing with unsaved changes asks first.
+/// The main window: opens when MapleTracker starts and shows whether the game is being read. The first tabs
+/// (Overview, Maps, History, Goals) show what is tracked and update live; the others hold the settings. Closing it
+/// exits MapleTracker (the tray icon stays while it runs). Settings apply when saved, and closing with unsaved
+/// changes asks first; the toggles that are also in the tray menu (where to show the stats, compact panels,
+/// auto-pause, diagnostics) apply at once, like there.
 /// </summary>
-internal sealed class SettingsWindow : Window
+internal sealed partial class SettingsWindow : Window
 {
     private readonly AppSettings _settings;
     private readonly SettingsHost _host;
@@ -65,7 +83,7 @@ internal sealed class SettingsWindow : Window
     private readonly Border _statusPill = new() { CornerRadius = new CornerRadius(12), Padding = new Thickness(10, 4, 12, 4), VerticalAlignment = VerticalAlignment.Center };
     private readonly Ellipse _statusDot = new() { Width = 8, Height = 8, Margin = new Thickness(0, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center };
     private readonly TextBlock _statusText = new() { VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 300 };
-    private readonly Button _arrangeButton = new();
+    private readonly Button _arrangeButton = new() { HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 4, 0, 6) };
     private readonly TextBlock _footerText = new() { Foreground = Palette.TextMuted, VerticalAlignment = VerticalAlignment.Center };
     private readonly Button _saveButton = new() { Content = "Save", MinWidth = 96, IsDefault = true };
     private readonly Button _revertButton = new() { Content = "Revert", MinWidth = 86, Margin = new Thickness(0, 0, 8, 0) };
@@ -78,6 +96,12 @@ internal sealed class SettingsWindow : Window
     private readonly List<(string Id, CheckBox Box)> _sectionBoxes = new();
     private readonly Slider _opacity = new() { Minimum = 0.2, Maximum = 1, SmallChange = 0.05, LargeChange = 0.1, IsSnapToTickEnabled = true, TickFrequency = 0.05 };
     private readonly Slider _fontSize = new() { Minimum = 10, Maximum = 18, SmallChange = 1, LargeChange = 1, IsSnapToTickEnabled = true, TickFrequency = 1 };
+    private readonly CheckBox _compact = new() { Content = "Compact panels: one short line each, no title", Margin = new Thickness(0, 10, 0, 6) };
+    private readonly CheckBox _strip = new() { Content = "…all in one strip", Margin = new Thickness(28, 0, 0, 6) };
+    private readonly CheckBox _trends = new() { Content = "Show trend lines (the last hour of EXP/h and mesos/h)", Margin = new Thickness(0, 10, 0, 8) };
+    private readonly Segmented<LevelEtaBasis> _etaBasis = new(
+        (LevelEtaBasis.Recent, "Last 5 minutes"), (LevelEtaBasis.Session, "Session"),
+        (LevelEtaBasis.Timer1, "Timer 1"), (LevelEtaBasis.Timer2, "Timer 2"));
 
     // Auto-pause.
     private readonly CheckBox _autoPause = new() { Content = "Pause when idle", Margin = new Thickness(0, 4, 0, 6) };
@@ -113,7 +137,14 @@ internal sealed class SettingsWindow : Window
     private readonly CheckBox _approved = new() { Content = "NiaDB has approved my permission request (I have their reply)" };
     private readonly CheckBox _enabled = new() { Content = "Use meowdb lookups" };
 
+    // Privacy: diagnostics, applied at once like the tray menu.
+    private readonly CheckBox _diag = new() { Content = "Diagnostics: save a log and screenshots (applies at once)", Margin = new Thickness(0, 4, 0, 6) };
+    private readonly CheckBox _record = new() { Content = "Record the pickup log for 3 minutes (applies at once)", Margin = new Thickness(0, 6, 0, 6) };
+
     private readonly DispatcherTimer _watch;
+    private EngineStatus? _status;
+    private LiveView? _live;
+    private bool _syncing;
     private string _saved = "";
     private DateTime _savedFlashUntil;
 
@@ -135,8 +166,13 @@ internal sealed class SettingsWindow : Window
         FontSize = 13;
         UseLayoutRounding = true;
 
+        _tabs.Items.Add(new TabItem { Header = "Overview", Content = OverviewPage() });
+        _tabs.Items.Add(new TabItem { Header = "Maps", Content = MapsPage() });
+        _tabs.Items.Add(new TabItem { Header = "History", Content = HistoryPage() });
+        _tabs.Items.Add(new TabItem { Header = "Goals", Content = GoalsPage() });
         _tabs.Items.Add(new TabItem { Header = "Display", Content = DisplayPage() });
         _tabs.Items.Add(new TabItem { Header = "Timers", Content = TimersPage() });
+        _tabs.Items.Add(new TabItem { Header = "Hotkeys", Content = HotkeysPage() });
         _tabs.Items.Add(new TabItem { Header = "Game window", Content = GamePage() });
         _tabs.Items.Add(new TabItem { Header = "Prices", Content = PricesPage() });
         _tabs.Items.Add(new TabItem { Header = "meowdb", Content = MeowPage() });
@@ -151,6 +187,12 @@ internal sealed class SettingsWindow : Window
         root.Children.Add(footer);
         root.Children.Add(_tabs);
         Content = root;
+        _tabs.SelectionChanged += (_, e) =>
+        {
+            if (e.Source != _tabs) return;
+            UpdateFooter();
+            if (_live is { } live) ShowLive(live, tabChanged: true);
+        };
 
         LoadPrices();
         LoadValues();
@@ -181,6 +223,7 @@ internal sealed class SettingsWindow : Window
     /// <summary>What the tracker is doing; null while it starts.</summary>
     public void SetStatus(EngineStatus? status)
     {
+        _status = status;
         var (brush, text) = status switch
         {
             null => (Palette.TextMuted, "Starting…"),
@@ -197,13 +240,72 @@ internal sealed class SettingsWindow : Window
         SyncState();
     }
 
-    /// <summary>Arrange mode can also be switched with the hotkey or the tray menu.</summary>
+    /// <summary>
+    /// The toggles that are also in the tray menu and on hotkeys (arrange mode, where to show the stats, compact,
+    /// auto-pause, diagnostics) follow what was switched there.
+    /// </summary>
     public void SyncState()
     {
-        _arrangeButton.Content = _host.Arranging() ? "Done arranging" : "Arrange panels";
-        _arrangeButton.IsEnabled = _settings.Overlay.Display != StatsDisplay.Window;
-        if (_host.Arranging()) _arrangeButton.Style = Theme.Style("AccentButton");
-        else _arrangeButton.ClearValue(StyleProperty);
+        var a = _host.Actions;
+        _syncing = true;
+        foreach (var button in new[] { _arrangeButton, _ovArrange })
+        {
+            button.Content = a.EditMode() ? "Done arranging" : "Arrange panels";
+            button.IsEnabled = a.Display() != StatsDisplay.Window;
+            button.ToolTip = "Drag the panels over the game; they then stay put relative to the game window." +
+                             (a.HotkeyText(HotkeyActions.Arrange) is { } key ? $" Hotkey: {key}." : "");
+            if (a.EditMode()) button.Style = Theme.Style("AccentButton");
+            else button.ClearValue(StyleProperty);
+        }
+        var display = a.Display();
+        _showPanels.IsChecked = display == StatsDisplay.Panels;
+        _showWindow.IsChecked = display == StatsDisplay.Window;
+        _showBoth.IsChecked = display == StatsDisplay.Both;
+        _ovDisplay.Value = display;
+        _compact.IsChecked = _ovCompact.IsChecked = a.Compact();
+        _compact.IsEnabled = _ovCompact.IsEnabled = display != StatsDisplay.Window;
+        _strip.IsEnabled = a.Compact() && display != StatsDisplay.Window;
+        _autoPause.IsChecked = _ovAutoPause.IsChecked = a.AutoPause();
+        _diag.IsChecked = a.Diagnostics();
+        _record.IsChecked = a.Recording();
+        _syncing = false;
+        UpdateIdleControls();
+    }
+
+    /// <summary>Once a second: the live tabs show the latest numbers (only the one that is open is redrawn).</summary>
+    public void ShowLive(LiveView live, bool tabChanged = false)
+    {
+        _live = live;
+        if (!IsVisible || WindowState == WindowState.Minimized) return;
+        switch (SelectedTab)
+        {
+            case "Overview":
+                RefreshOverview(live);
+                break;
+            case "Maps":
+                RefreshMaps(live, force: tabChanged);
+                break;
+            case "History":
+                RefreshHistory(live, force: tabChanged);
+                break;
+            case "Goals":
+                RefreshGoals(live, rebuild: tabChanged);
+                break;
+        }
+    }
+
+    /// <summary>A session ended: the history (Maps, History tabs) is read again.</summary>
+    public void HistoryChanged()
+    {
+        _mapsShownAt = DateTime.MinValue;
+        _historyShownAt = DateTime.MinValue;
+    }
+
+    private string SelectedTab => (_tabs.SelectedItem as TabItem)?.Header as string ?? "";
+
+    private void SelectTab(string header)
+    {
+        if (_tabs.Items.OfType<TabItem>().FirstOrDefault(t => (string)t.Header == header) is { } item) _tabs.SelectedItem = item;
     }
 
     protected override void OnClosing(CancelEventArgs e)
@@ -234,33 +336,9 @@ internal sealed class SettingsWindow : Window
         pill.Children.Add(_statusText);
         _statusPill.Child = pill;
 
-        var stats = new Button { Content = "Stats window" };
-        stats.Click += (_, _) => _host.OpenStatsWindow();
-        _arrangeButton.Margin = new Thickness(8, 0, 0, 0);
-        _arrangeButton.ToolTip = $"Drag the panels over the game; they then stay put relative to the game window. Hotkey: {_host.HotkeyText}.";
-        _arrangeButton.Click += (_, _) =>
-        {
-            _host.ToggleArrange();
-            SyncState();
-        };
-        var reset = new Button
-        {
-            Content = "Reset session",
-            Margin = new Thickness(0, 0, 8, 0),
-            ToolTip = "Saves this session to sessions.jsonl and starts a new one. The timers are not affected." +
-                      (_host.ResetHotkeyText.Length > 0 ? $" Hotkey: {_host.ResetHotkeyText}." : ""),
-        };
-        reset.Click += (_, _) => _host.ResetSession();
-        var actions = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
-        actions.Children.Add(reset);
-        actions.Children.Add(stats);
-        actions.Children.Add(_arrangeButton);
-
         var row = new DockPanel();
         DockPanel.SetDock(brand, Dock.Left);
-        DockPanel.SetDock(actions, Dock.Right);
         row.Children.Add(brand);
-        row.Children.Add(actions);
         row.Children.Add(new ContentControl { Content = _statusPill, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center });
         return new Border
         {
@@ -305,13 +383,25 @@ internal sealed class SettingsWindow : Window
         };
     }
 
+    /// <summary>The tabs that show data rather than settings: no Save there, unless another tab has unsaved changes.</summary>
+    private static readonly HashSet<string> LiveTabs = ["Overview", "Maps", "History", "Goals"];
+
     private void UpdateFooter()
     {
         var dirty = IsDirty(commitGridEdit: false);
-        _saveButton.IsEnabled = _revertButton.IsEnabled = dirty;
-        if (dirty)
+        var clash = HotkeyClash();
+        _saveButton.IsEnabled = dirty && clash is null;
+        _revertButton.IsEnabled = dirty;
+        var buttons = LiveTabs.Contains(SelectedTab) && !dirty ? Visibility.Collapsed : Visibility.Visible;
+        _saveButton.Visibility = _revertButton.Visibility = buttons;
+        if (clash is not null && dirty)
         {
-            _footerText.Text = "You have unsaved changes.";
+            _footerText.Text = clash;
+            _footerText.Foreground = Palette.Bad;
+        }
+        else if (dirty)
+        {
+            _footerText.Text = LiveTabs.Contains(SelectedTab) ? "You have unsaved changes on a settings tab." : "You have unsaved changes.";
             _footerText.Foreground = Palette.Warn;
         }
         else if (DateTime.UtcNow < _savedFlashUntil)
@@ -331,8 +421,13 @@ internal sealed class SettingsWindow : Window
         RadioOption(_showPanels, "Panels over the game", "Small panels on top of the game window, shown only while the game is in front.");
         RadioOption(_showWindow, "Stats window", "A normal window you can put on a second screen. It stays visible when the game isn't in front.");
         RadioOption(_showBoth, "Both", "Panels over the game and the stats window.");
+        foreach (var (radio, mode) in new[] { (_showPanels, StatsDisplay.Panels), (_showWindow, StatsDisplay.Window), (_showBoth, StatsDisplay.Both) })
+            radio.Checked += (_, _) =>
+            {
+                if (!_syncing) _host.Actions.SetDisplay(mode);
+            };
         _windowTopmost.Margin = new Thickness(28, 6, 0, 0);
-        var mode = Card("Where to show the stats", null, _showPanels, _showWindow, _showBoth, _windowTopmost);
+        var where = Card("Where to show the stats", "Applies at once, like the tray menu.", _showPanels, _showWindow, _showBoth, _windowTopmost);
 
         var sections = new UniformGrid { Columns = 2 };
         foreach (var (id, title) in Overlay.StatsContent.Sections)
@@ -346,12 +441,25 @@ internal sealed class SettingsWindow : Window
         }
         var shown = Card("Sections", "Which stats appear, in both the panels and the stats window.", sections);
 
+        _arrangeButton.Click += (_, _) => _host.Actions.ToggleEdit();
+        _compact.Checked += (_, _) => { if (!_syncing) _host.Actions.SetCompact(true); };
+        _compact.Unchecked += (_, _) => { if (!_syncing) _host.Actions.SetCompact(false); };
         var look = Card("Panels over the game", null,
             SliderField("Opacity", _opacity, v => $"{v * 100:0}%"),
             SliderField("Text size", _fontSize, v => $"{v:0} px"),
-            Hint($"To move the panels, press \"Arrange panels\" at the top (or {_host.HotkeyText}), drag them, then press " +
-                 "\"Done arranging\". They snap to each other and to a grid (hold Alt to place freely). A panel dropped " +
-                 "under another one stays right below it, and panels move down when one above them grows."));
+            _arrangeButton,
+            Hint("To move the panels, press \"Arrange panels\" (also on the Overview tab, in the tray menu, or with its " +
+                 "hotkey), drag them, then press \"Done arranging\". They snap to each other and to a grid (hold Alt to " +
+                 "place freely). A panel dropped under another one stays right below it, and panels move down when one " +
+                 "above them grows."),
+            _compact,
+            _strip,
+            Hint("Compact panels show only the main number (\"1.24M/h · Lv 42m\") and keep their own places: arrange " +
+                 "them separately. Compact on/off applies at once (also in the tray menu and on a hotkey); the strip " +
+                 "joins all lines in one panel."),
+            _trends,
+            Field("Time to next level is based on", _etaBasis),
+            Hint("Last 5 minutes reacts fast; the session is steadier; a timer uses the spot you are timing."));
 
         _level.TextChanged += (_, _) => UpdateLevelNote();
         _levelConfirm.Click += (_, _) =>
@@ -360,13 +468,14 @@ internal sealed class SettingsWindow : Window
             _host.Save();
             UpdateLevelNote();
         };
-        _autoPause.Checked += (_, _) => UpdateIdleControls();
-        _autoPause.Unchecked += (_, _) => UpdateIdleControls();
+        _autoPause.Checked += (_, _) => { if (!_syncing) _host.Actions.SetAutoPause(true); };
+        _autoPause.Unchecked += (_, _) => { if (!_syncing) _host.Actions.SetAutoPause(false); };
         _idleMinutes.TextChanged += (_, _) => UpdateIdleControls();
         var autoPause = Card("Auto-pause", "When nothing happens in the game for a few minutes (no EXP, pickup or map " +
                                            "change), play time and the rates stop counting, back to the last thing that " +
                                            "happened, so standing AFK doesn't drag your EXP/h down. The next kill, pickup or " +
-                                           "map change starts them again. Also in the tray menu.",
+                                           "map change starts them again. On/off applies at once (also in the tray menu, " +
+                                           "on the Overview tab and on a hotkey).",
             _autoPause,
             Field($"Idle after (minutes, {AutoPauseSettings.MinMinutes}–{AutoPauseSettings.MaxMinutes})", _idleMinutes), _idleNote,
             _pauseTimers,
@@ -380,7 +489,7 @@ internal sealed class SettingsWindow : Window
             Hint("On: a level-up starts a new line for the map you're on, so each line is one level. Off: one line per " +
                  "map per session, at the level you had when you got there."));
 
-        return Page("Display", "How and where MapleTracker shows what it tracks.", mode, shown, look, autoPause, character);
+        return Page("Display", "How and where MapleTracker shows what it tracks.", where, shown, look, autoPause, character);
     }
 
     private UIElement TimersPage()
@@ -397,7 +506,8 @@ internal sealed class SettingsWindow : Window
 
         var card = Card("Your timers",
             "Each timer counts EXP, kills, mesos, items and profit only while it runs: time a training spot, a buff or a " +
-            "party quest separately from the session. Start, pause and reset them from the stats window or the tray menu. " +
+            "party quest separately from the session. Start, pause and reset them on the Overview tab, in the stats window, " +
+            "in the tray menu or with hotkeys (Hotkeys tab). " +
             "Resetting the session doesn't reset them.",
             _timerRows, add);
         return Page("Timers", $"Up to {StatTimers.Max} timers. There are none until you add one.", card);
@@ -513,10 +623,22 @@ internal sealed class SettingsWindow : Window
             "It copies the game window's pixels from the screen about once a second while the game is in front, and " +
             "reads text from them with Windows' built-in OCR, on this PC."));
         var open = new Button { Content = "Open data folder", HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 6, 0, 0) };
-        open.Click += (_, _) => _host.OpenDataFolder();
-        var data = Card("Your data", "Settings, prices and the session log stay on this PC, in:",
+        open.Click += (_, _) => _host.Actions.OpenDataFolder();
+        var data = Card("Your data", "Settings, prices, goals and the session log stay on this PC, in:",
             new TextBox { Text = AppInfo.SettingsDirectory, IsReadOnly = true }, open);
-        return Page("Privacy", null, never, does, data);
+        _diag.Checked += (_, _) => { if (!_syncing) _host.Actions.SetDiagnostics(true); };
+        _diag.Unchecked += (_, _) => { if (!_syncing) _host.Actions.SetDiagnostics(false); };
+        _record.Checked += (_, _) => { if (!_syncing) _host.Actions.SetRecording(true); };
+        _record.Unchecked += (_, _) => { if (!_syncing) _host.Actions.SetRecording(false); };
+        var diagnostics = Card("Diagnostics", "For finding out why something isn't read right. Both write local files in " +
+                                              "the data folder; nothing is sent anywhere. Also in the tray menu.",
+            _diag,
+            Hint("Writes what MapleTracker reads to diag.log every 5 seconds, and saves screenshots of the game window at " +
+                 "useful moments (pickups, inventory, potions, new map, level-up) to diag-frames. Stays on until you untick it."),
+            _record,
+            Hint("Saves every read of the pickup log (the picture and what was read) in the 'recordings' folder, to " +
+                 "measure and improve reading. Stops by itself after 3 minutes."));
+        return Page("Privacy", null, never, does, data, diagnostics);
     }
 
     // ── Values ─────────────────────────────────────────────────────────────────────────────────────────────
@@ -524,15 +646,14 @@ internal sealed class SettingsWindow : Window
     private void LoadValues()
     {
         var o = _settings.Overlay;
-        _showPanels.IsChecked = o.Display == StatsDisplay.Panels;
-        _showWindow.IsChecked = o.Display == StatsDisplay.Window;
-        _showBoth.IsChecked = o.Display == StatsDisplay.Both;
         _windowTopmost.IsChecked = o.StatsWindow.Topmost;
-        foreach (var (id, box) in _sectionBoxes) box.IsChecked = _host.IsVisible(id);
+        foreach (var (id, box) in _sectionBoxes) box.IsChecked = _host.Actions.IsVisible(id);
         _opacity.Value = o.Opacity;
         _fontSize.Value = o.FontSize;
+        _strip.IsChecked = o.CompactStrip;
+        _trends.IsChecked = o.ShowTrends;
+        _etaBasis.Value = o.LevelEta;
         var ap = _settings.AutoPause;
-        _autoPause.IsChecked = ap.Enabled;
         _idleMinutes.Text = ap.IdleMinutes.ToString();
         _pauseTimers.IsChecked = ap.PauseTimers;
         UpdateIdleControls();
@@ -543,9 +664,10 @@ internal sealed class SettingsWindow : Window
 
         _timerRows.Children.Clear();
         _timerSlots.Clear();
-        var timers = _host.Timers();
+        var timers = _host.Actions.Timers();
         for (var i = 0; i < timers.Count; i++) AddTimerRow(i, timers[i].Name);
         UpdateTimerControls();
+        LoadHotkeys();
 
         _processNames.Text = string.Join(", ", _settings.GameWindow.ProcessNames);
         _titlePrefixes.Text = string.Join(", ", _settings.GameWindow.TitlePrefixes);
@@ -569,14 +691,14 @@ internal sealed class SettingsWindow : Window
     {
         _priceGrid.CommitEdit(DataGridEditingUnit.Row, true);
         var o = _settings.Overlay;
-        o.Display = _showWindow.IsChecked == true ? StatsDisplay.Window
-            : _showBoth.IsChecked == true ? StatsDisplay.Both
-            : StatsDisplay.Panels;
         o.StatsWindow.Topmost = _windowTopmost.IsChecked == true;
         o.Opacity = Math.Round(_opacity.Value, 2);
         o.FontSize = Math.Round(_fontSize.Value);
+        o.CompactStrip = _strip.IsChecked == true;
+        o.ShowTrends = _trends.IsChecked == true;
+        o.LevelEta = _etaBasis.Value;
         foreach (var (id, box) in _sectionBoxes)
-            if (_host.IsVisible(id) != (box.IsChecked == true)) _host.SetVisible(id, box.IsChecked == true);
+            if (_host.Actions.IsVisible(id) != (box.IsChecked == true)) _host.Actions.SetVisible(id, box.IsChecked == true);
 
         var slots = _timerSlots.Select((s, i) => new TimerSlot(s.From, s.Name.Text.Trim() is { Length: > 0 } n ? n : $"Timer {i + 1}")).ToList();
         o.TimerNames = slots.Select(s => s.Name).ToList();
@@ -585,7 +707,6 @@ internal sealed class SettingsWindow : Window
         if (ParseLevel(_level.Text) is { Valid: true, Level: var level } && level != _loadedLevel)
             _host.Level.Set(level);
         _settings.Character.SplitMapsByLevel = _splitByLevel.IsChecked == true;
-        _settings.AutoPause.Enabled = _autoPause.IsChecked == true;
         if (ParseIdleMinutes(_idleMinutes.Text) is { } minutes) _settings.AutoPause.IdleMinutes = minutes;
         _settings.AutoPause.PauseTimers = _pauseTimers.IsChecked == true;
 
@@ -604,8 +725,11 @@ internal sealed class SettingsWindow : Window
         foreach (var row in _priceRows.Where(r => !string.IsNullOrWhiteSpace(r.Item)))
             prices.Set(new ItemPrice(row.Item.Trim(), row.NpcSellPrice, row.NpcBuyPrice, row.FreeMarketPrice,
                 row.FreeMarketPrice is null ? PriceSource.Manual : PriceSource.MeowDb));
+        var hotkeysChanged = !SameHotkeys(_settings.Hotkeys, _hotkeyEdits);
+        _settings.Hotkeys = new Dictionary<string, string?>(_hotkeyEdits);
         _host.Save();
         _host.ApplyDisplay();
+        if (hotkeysChanged) _host.ApplyHotkeys();
         LoadPrices();
         LoadValues(); // the timers now have their new positions
         SyncState();
@@ -614,9 +738,10 @@ internal sealed class SettingsWindow : Window
     /// <summary>Everything editable as one string, to tell whether anything changed since the last load or save.</summary>
     private string Fingerprint() => string.Join("\u001f", new object?[]
         {
-            _showPanels.IsChecked, _showWindow.IsChecked, _showBoth.IsChecked, _windowTopmost.IsChecked,
-            Math.Round(_opacity.Value, 2), Math.Round(_fontSize.Value), _level.Text.Trim(), _splitByLevel.IsChecked,
-            _autoPause.IsChecked, _idleMinutes.Text.Trim(), _pauseTimers.IsChecked,
+            _windowTopmost.IsChecked, Math.Round(_opacity.Value, 2), Math.Round(_fontSize.Value),
+            _strip.IsChecked, _trends.IsChecked, _etaBasis.Value,
+            _level.Text.Trim(), _splitByLevel.IsChecked, _idleMinutes.Text.Trim(), _pauseTimers.IsChecked,
+            HotkeysFingerprint(),
             string.Join(",", _sectionBoxes.Select(b => b.Box.IsChecked)),
             string.Join("\u001e", _timerSlots.Select(s => $"{s.From}:{s.Name.Text}")),
             _processNames.Text, _titlePrefixes.Text, _contact.Text,
@@ -796,7 +921,7 @@ internal sealed class SettingsWindow : Window
         Margin = new Thickness(0, 0, 0, 4),
     };
 
-    private static UIElement Field(string label, Control input)
+    private static UIElement Field(string label, FrameworkElement input)
     {
         var stack = new StackPanel { Margin = new Thickness(0, 4, 0, 10) };
         stack.Children.Add(new TextBlock { Text = label, Foreground = Palette.TextDim, Margin = new Thickness(0, 0, 0, 6) });

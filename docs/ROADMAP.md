@@ -7,7 +7,7 @@ built; the rest is plan only.
 2. Auto-pause: **built**
 3. Rebindable hotkeys: **built**
 4. Compact panels: **built**
-5. Main screen: headline stats and time to next level
+5. Main screen: headline stats and time to next level: **built**
 6. Map tier list
 7. Session history graph
 8. EXP and meso goals
@@ -196,7 +196,30 @@ New actions start unbound so they never steal a key the game or other apps alrea
 
 ## 5. Main screen: headline stats and time to next level
 
-The main screen goes into the **existing settings window**, as new tabs in front of the current ones:
+**Built** (2026-12-02). Where it differs from the plan below:
+
+- The settings window had already become the main window (it opens at start and closing it exits MapleTracker), so
+  there is no *Exit* button and double-clicking the tray icon opens it, as before. Its header now only shows the
+  status; the action buttons moved to the Overview's action bar. *Arrange panels* is also on *Display*.
+- Tabs: Overview, Maps, History, Goals, Display, Timers, Hotkeys, Game window, Prices, meowdb, Privacy. Save and Revert
+  are hidden on the first four unless a settings tab has unsaved changes.
+- The toggles that are also in the tray menu (*Show stats as*, compact, auto-pause, diagnostics, pickup-log recording)
+  apply at once wherever they are, also on *Display* and *Privacy* (new: diagnostics and recording there). So the
+  tabs and the tray menu can't show different values. *Reset session* on the Overview asks first; the hotkey doesn't.
+- `AppActions` (was `TrayActions`) is shared by the tray menu, the hotkeys and the main window.
+  `AppConsistencyTests` checks, on the source, that every tray menu action is used by the main window, that the
+  game's state (`OnEngineStatus`) never shows or hides the windows, and that the stats window is shown and hidden
+  in one place (`SetStatsWindowShown`).
+- Time to next level: `LevelEtas` (Core) with `Overlay.LevelEta` (*last 5 minutes*, *session*, *timer 1/2*; timers 3–5
+  can be set in settings.json). Over a year away counts as no rate.
+- Sparklines: `RateHistory` and `TrendScale` (Core), drawn by `TrendView`. Every point is the rate over the last 5
+  minutes *played*, worked out from the session's totals, so mesos/h and profit/h trends exist too. Minutes with the
+  game not in front are gaps as well. A new session's line fills from the right (at least 15 minutes wide) instead of
+  stretching a few points over the whole width. The stats window shows them too, as it shares the panels' content.
+- The "not in front" line is on the Overview and at the top of the stats window.
+- Tests: `MainScreenTests.cs`, `AppConsistencyTests.cs`.
+
+**Plan:** the main screen goes into the **existing settings window**, as new tabs in front of the current ones:
 **Overview**, **Maps** (6), **History** (7) and **Goals** (8), then Display, Game window, Prices, meowdb,
 Privacy, plus a new *Hotkeys* tab (3). The overlay panels and the separate stats window stay as they are.
 

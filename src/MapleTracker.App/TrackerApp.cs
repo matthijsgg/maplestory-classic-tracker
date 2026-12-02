@@ -9,6 +9,7 @@ using System.Windows;
 using System.Windows.Threading;
 using MapleTracker.App.Overlay;
 using MapleTracker.Core;
+using MapleTracker.Core.Hotkeys;
 using MapleTracker.Core.MeowDb;
 using MapleTracker.Core.Network;
 using MapleTracker.Core.Pricing;
@@ -34,8 +35,11 @@ internal sealed class TrackerApp : Application
     private TrackerEngine? _engine; // created once the main window shows: setting up OCR takes a moment
     private OverlayManager _overlay = null!;
     private TrayIcon _tray = null!;
-    private HotkeyListener? _hotkey;
-    private bool _arrangeHotkey, _resetHotkey;
+    private HotkeyManager _hotkeys = null!;
+    private readonly RateHistory _trends = new();
+    private GoalBook _goals = null!;
+    private IReadOnlyList<GoalProgress> _goalProgress = [];
+    private SessionHistory.Result? _history;
     private DispatcherTimer? _refresh;
     private SettingsWindow _mainWindow = null!;
     private StatsWindow? _statsWindow;
@@ -85,15 +89,13 @@ internal sealed class TrackerApp : Application
         _session = NewSession();
         _timers = new StatTimers(_settings.Overlay.TimerNames);
 
-        _overlay = new OverlayManager(_settings, Save);
-        if (_settings.Overlay.HotkeyEnabled)
-        {
-            _hotkey = new HotkeyListener();
-            _arrangeHotkey = _hotkey.Register(HotkeyListener.VK_F10, ToggleEdit);
-            _resetHotkey = _hotkey.Register(HotkeyListener.VK_F9, ResetSessionFromHotkey);
-        }
+        _goals = GoalBook.Load(GoalBook.DefaultPath);
 
-        _tray = new TrayIcon(new TrayActions(
+        _overlay = new OverlayManager(_settings, Save);
+        _hotkeys = new HotkeyManager(HotkeyAction);
+        _hotkeys.Apply(_settings.Hotkeys!);
+
+        var actions = new AppActions(
             ToggleEdit: ToggleEdit,
             EditMode: () => _overlay.EditMode,
             Display: () => _settings.Overlay.Display,
@@ -108,13 +110,9 @@ internal sealed class TrackerApp : Application
             OpenMainWindow: tab => _mainWindow.ShowAndActivate(tab),
             OpenDataFolder: OpenDataFolder,
             AutoPause: () => _settings.AutoPause.Enabled,
-            SetAutoPause: on =>
-            {
-                _settings.AutoPause.Enabled = on;
-                Save();
-                RefreshStats();
-                _mainWindow.SyncState();
-            },
+            SetAutoPause: SetAutoPause,
+            Compact: () => _settings.Overlay.Compact,
+            SetCompact: SetCompact,
             Diagnostics: () => _diagnostics,
             SetDiagnostics: on =>
             {
@@ -123,32 +121,45 @@ internal sealed class TrackerApp : Application
                 SetDiagnostics(on);
             },
             Recording: () => _engine?.PickupRecording is not null,
-            SetRecording: SetRecording,
-            Exit: RequestExit), HotkeyText, ResetHotkeyText);
+            SetRecording: on =>
+            {
+                SetRecording(on);
+                _mainWindow.SyncState();
+            },
+            HotkeyText: _hotkeys.TextFor,
+            Exit: RequestExit);
+        _tray = new TrayIcon(actions);
 
         // The main window: closing it exits MapleTracker.
         _mainWindow = new SettingsWindow(_settings, new SettingsHost(
+            Actions: actions,
             MeowDb: _meowDb,
             Prices: _prices,
             Session: () => _session,
             Save: Save,
-            IsVisible: _overlay.IsVisible,
-            SetVisible: SetSectionVisible,
             ApplyDisplay: () => ApplyDisplay(activateWindow: false),
-            Timers: TimerSnapshots,
             ArrangeTimers: slots =>
             {
                 _timers.Arrange(slots);
                 RefreshStats();
             },
-            OpenStatsWindow: OpenStatsWindow,
-            ToggleArrange: ToggleEdit,
-            Arranging: () => _overlay.EditMode,
-            OpenDataFolder: OpenDataFolder,
-            HotkeyText: HotkeyText,
-            ResetSession: ResetSession,
-            ResetHotkeyText: ResetHotkeyText,
-            Level: _level));
+            Level: _level,
+            ApplyHotkeys: () =>
+            {
+                _hotkeys.Apply(_settings.Hotkeys!);
+                if (_hotkeys.InUse.Count > 0)
+                    _tray.Notify("Some hotkeys are in use", "Another program already uses: " +
+                                                           string.Join(", ", _hotkeys.InUse.Select(HotkeyActions.LabelOf)) + ".");
+            },
+            HotkeysInUse: () => _hotkeys.InUse,
+            SuspendHotkeys: on => _hotkeys.Suspended = on,
+            Goals: _goals,
+            GoalsChanged: () =>
+            {
+                SaveGoals();
+                RefreshStats();
+            },
+            History: () => _history ??= SessionHistory.Default().Read()));
         _mainWindow.Closed += (_, _) =>
         {
             _mainWindowClosed = true;
@@ -157,14 +168,53 @@ internal sealed class TrackerApp : Application
         MainWindow = _mainWindow;
         _mainWindow.Show();
         ApplyDisplay(activateWindow: false);
+        if (_hotkeys.InUse.Count > 0)
+            _tray.Notify("Some hotkeys are in use", "Another program already uses the hotkey for: " +
+                                                   string.Join(", ", _hotkeys.InUse.Select(HotkeyActions.LabelOf)) +
+                                                   ". Pick another one in MapleTracker → Hotkeys.");
 
         Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(StartEngine));
     }
 
-    private string HotkeyText => _arrangeHotkey ? "Ctrl+Shift+F10" : "tray menu only";
+    /// <summary>What each hotkey does. The same actions as the tray menu and the main window.</summary>
+    private Action? HotkeyAction(string id)
+    {
+        if (HotkeyActions.Timer(id) is { } timer)
+            return timer.Reset ? () => ResetTimer(timer.Index) : () => ToggleTimer(timer.Index);
+        return id switch
+        {
+            HotkeyActions.Arrange => ToggleEdit,
+            HotkeyActions.ResetSession => ResetSessionFromHotkey,
+            HotkeyActions.TogglePanels => () => _overlay.Hidden = !_overlay.Hidden,
+            HotkeyActions.Compact => () => SetCompact(!_settings.Overlay.Compact),
+            HotkeyActions.AutoPause => () =>
+            {
+                SetAutoPause(!_settings.AutoPause.Enabled);
+                // Nothing on screen may show it, so confirm it.
+                _tray.Notify(_settings.AutoPause.Enabled ? "Auto-pause on" : "Auto-pause off",
+                    _settings.AutoPause.Enabled ? "Idle time stops counting." : "AFK time counts as play time.");
+            },
+            HotkeyActions.StatsWindow => () => SetStatsWindowShown(_statsWindow is not { IsVisible: true }, activate: false),
+            _ => null,
+        };
+    }
 
-    /// <summary>The reset-session hotkey, or "" if it couldn't be registered.</summary>
-    private string ResetHotkeyText => _resetHotkey ? "Ctrl+Shift+F9" : "";
+    private void SetAutoPause(bool on)
+    {
+        _settings.AutoPause.Enabled = on;
+        Save();
+        RefreshStats();
+        _mainWindow.SyncState();
+    }
+
+    private void SetCompact(bool on)
+    {
+        _settings.Overlay.Compact = on;
+        Save();
+        _overlay.ApplyMode();
+        RefreshStats();
+        _mainWindow.SyncState();
+    }
 
     private void StartEngine()
     {
@@ -186,20 +236,30 @@ internal sealed class TrackerApp : Application
         engine.PickupRecordingStopped += r => Dispatcher.BeginInvoke(() => RecordingStopped(r));
         SetDiagnostics(_diagnostics);
 
-        engine.StatusChanged += status => Dispatcher.BeginInvoke(() =>
-        {
-            _lastStatus = status;
-            _overlay.OnStatus(status);
-            _tray.SetStatus(status.Detail);
-            _mainWindow.SetStatus(status);
-        });
+        engine.StatusChanged += status => Dispatcher.BeginInvoke(() => OnEngineStatus(status));
         _refresh = new DispatcherTimer(TimeSpan.FromSeconds(1), DispatcherPriority.Background,
             (_, _) => RefreshStats(), Dispatcher);
         _refresh.Start();
-        _autosave = new DispatcherTimer(SessionLog.AutosaveInterval, DispatcherPriority.Background,
-            (_, _) => SaveSession(end: false), Dispatcher);
+        _autosave = new DispatcherTimer(SessionLog.AutosaveInterval, DispatcherPriority.Background, (_, _) =>
+        {
+            SaveSession(end: false);
+            SaveGoals();
+        }, Dispatcher);
         _autosave.Start();
         _ = Task.Run(() => engine.RunAsync(_cts.Token));
+    }
+
+    /// <summary>
+    /// The game was found, lost, came to the front or went to the back. Only the overlay panels follow this: the main
+    /// window and the stats window are never hidden, moved or minimized because of the game (a test checks this
+    /// method never shows or hides them). While nothing is read, they say so instead.
+    /// </summary>
+    private void OnEngineStatus(EngineStatus status)
+    {
+        _lastStatus = status;
+        _overlay.OnStatus(status);
+        _tray.SetStatus(status.Detail);
+        _mainWindow.SetStatus(status);
     }
 
     /// <summary>
@@ -224,9 +284,10 @@ internal sealed class TrackerApp : Application
         _refresh?.Stop();
         _autosave?.Stop();
         if (_session is not null) SaveSession(end: true);
+        if (_goals is not null) SaveGoals();
         _statsWindow?.CloseForGood(); // remembers its position before settings are saved
         if (_settings is not null) Save();
-        _hotkey?.Dispose();
+        _hotkeys?.Dispose();
         _tray?.Dispose();
         _overlay?.CloseAll();
         _http?.Dispose();
@@ -407,9 +468,24 @@ internal sealed class TrackerApp : Application
     private void ResetSession()
     {
         SaveSession(end: true);
+        _history = null; // read again, with this session in it
         _session = NewSession();
         _timers.SessionReset();
+        _trends.Clear();
+        _mainWindow.HistoryChanged();
         RefreshStats();
+        SaveGoals(); // goals move what this session added into what they carry
+    }
+
+    private void SaveGoals()
+    {
+        try
+        {
+            _goals.Save(GoalBook.DefaultPath);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+        }
     }
 
     /// <summary>The reset hotkey works while playing, so show briefly that it happened.</summary>
@@ -419,17 +495,39 @@ internal sealed class TrackerApp : Application
         _tray.Notify("Session reset", "Saved to sessions.jsonl. A new session has started.");
     }
 
-    /// <summary>Once a second, and right after a button: fill the panels and the stats window.</summary>
+    /// <summary>
+    /// Potion use can't be read yet (the quick-slot reader can't name the items), so meso goals say potion cost isn't
+    /// counted. See README, Status.
+    /// </summary>
+    private const bool PotionUseTracked = false;
+
+    /// <summary>
+    /// Once a second, and right after a button: fill the panels, the stats window and the main window, follow the
+    /// goals and sample the trend lines.
+    /// </summary>
     private void RefreshStats()
     {
         if (_engine?.PickupRecording is { } recording && recording.IsOver(DateTimeOffset.UtcNow)) SetRecording(false);
         var snapshot = _session.Snapshot();
         _timers.Observe(snapshot, _settings.AutoPause.PauseTimers);
         var timers = TimerSnapshots();
+        _trends.Observe(snapshot, reading: _lastStatus?.State == EngineState.Reading);
+        var eta = LevelEtas.Compute(snapshot, _settings.Overlay.LevelEta, timers);
+        _goalProgress = _goals.Update(snapshot, new GoalContext(_session.StartedAt, _level.Level, eta.Rate, PotionUseTracked));
+        if (_goalProgress.Any(g => g.JustDone))
+        {
+            _overlay.Flash();
+            SaveGoals();
+        }
+
+        var extras = new StatsExtras(eta, _trends.Exp, _trends.Mesos, _goalProgress);
         var meow = _meowDb.Status;
-        _overlay.Refresh(StatsContent.Build(snapshot, meow, _lastStatus, timers, maxLines: 8));
+        var trends = _settings.Overlay.ShowTrends;
+        _overlay.Refresh(StatsContent.Build(snapshot, meow, _lastStatus, timers, maxLines: 8, extras, trends && !_settings.Overlay.Compact),
+            StatsContent.CompactLines(snapshot, timers, extras));
         if (_statsWindow is { IsVisible: true } w)
-            w.Refresh(StatsContent.Build(snapshot, meow, _lastStatus, timers, maxLines: 30), timers, _overlay.IsVisible);
+            w.Refresh(StatsContent.Build(snapshot, meow, _lastStatus, timers, maxLines: 30, extras, trends), timers, _overlay.IsVisible, _lastStatus);
+        _mainWindow.ShowLive(new LiveView(snapshot, _session.StartedAt, timers, _lastStatus, eta, _trends, _goalProgress));
         WriteDiagnostics(snapshot);
     }
 
@@ -452,18 +550,27 @@ internal sealed class TrackerApp : Application
         var mode = _settings.Overlay.Display;
         if (mode == StatsDisplay.Window && _overlay.EditMode) ToggleEdit();
         _overlay.ShowPanels = mode != StatsDisplay.Window;
-        if (mode == StatsDisplay.Panels) _statsWindow?.Hide();
-        else ShowStatsWindow(activateWindow);
+        SetStatsWindowShown(mode != StatsDisplay.Panels, activateWindow);
         _overlay.ApplyAppearance();
+        _overlay.ApplyMode();
         if (_statsWindow is not null) _statsWindow.Topmost = _settings.Overlay.StatsWindow.Topmost;
         _mainWindow.SyncState();
         RefreshStats();
     }
 
-    private void OpenStatsWindow() => ShowStatsWindow(activate: true);
+    private void OpenStatsWindow() => SetStatsWindowShown(true, activate: true);
 
-    private void ShowStatsWindow(bool activate)
+    /// <summary>
+    /// The one place the stats window is shown or hidden: by the user (buttons, tray menu, hotkey) or by the choice
+    /// of where to show the stats. Never because of what the game does.
+    /// </summary>
+    private void SetStatsWindowShown(bool shown, bool activate)
     {
+        if (!shown)
+        {
+            _statsWindow?.Hide();
+            return;
+        }
         _statsWindow ??= new StatsWindow(_settings.Overlay.StatsWindow, _settings.Overlay.HideFromCapture,
             ResetSession, ToggleTimer, ResetTimer);
         if (!_statsWindow.IsVisible)
