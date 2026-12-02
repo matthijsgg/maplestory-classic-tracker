@@ -45,7 +45,7 @@ switch (args[0])
             ? new GlyphClassifier(JsonSerializer.Deserialize<List<GlyphTemplate>>(File.ReadAllText(tpl))!)
             : GlyphClassifier.LoadDefault();
         Console.WriteLine($"templates: {classifier.Templates.Count}");
-        var frame = await Frame.LoadAsync(args[1]);
+        var frame = MapleTracker.Vision.Capture.GameView.ShrinkWindowFrame(await Frame.LoadAsync(args[1])); // as the app sees it
         var lines = await finder.ReadAsync(frame);
         if (args.Contains("--ocr"))
             foreach (var l in lines) Console.WriteLine($"  ocr [{l.Box.X},{l.Box.Y} {l.Box.Width}x{l.Box.Height}] {l.Text}");
@@ -118,7 +118,7 @@ switch (args[0])
     case "read":
     {
         // Runs every reader on one screenshot, as the app would on one frame.
-        var frame = await Frame.LoadAsync(args[1]);
+        var frame = MapleTracker.Vision.Capture.GameView.ShrinkWindowFrame(await Frame.LoadAsync(args[1])); // as the app sees it
         var lines = await finder.ReadAsync(frame);
         var layout = await StatusBarReader.FindAsync(finder, frame, lines);
         var status = layout is null ? null : new StatusBarReader(GlyphClassifier.LoadDefault()).Read(frame, layout);
@@ -142,7 +142,7 @@ switch (args[0])
     case "pickup-lines":
     {
         // The pickup log lines the glyph reader cuts out of a screenshot, and how it reads them.
-        var frame = await Frame.LoadAsync(args[1]);
+        var frame = MapleTracker.Vision.Capture.GameView.ShrinkWindowFrame(await Frame.LoadAsync(args[1])); // as the app sees it
         var classifier = GlyphClassifier.LoadPickupFont();
         Console.WriteLine($"pickup templates: {classifier.Templates.Count}");
         foreach (var line in ShadowTextLines.Find(frame, PickupArea(frame), ShadowTextLines.DefaultGridPhase(frame.Height)))
@@ -176,7 +176,7 @@ switch (args[0])
         var ok = true;
         foreach (var entry in manifest)
         {
-            var frame = await Frame.LoadAsync(entry.Image);
+            var frame = MapleTracker.Vision.Capture.GameView.ShrinkWindowFrame(await Frame.LoadAsync(entry.Image));
             var found = ShadowTextLines.Find(frame, PickupArea(frame), ShadowTextLines.DefaultGridPhase(frame.Height));
             var next = 0;
             foreach (var expected in entry.Lines)

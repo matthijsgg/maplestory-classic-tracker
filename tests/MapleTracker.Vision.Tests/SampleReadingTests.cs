@@ -16,6 +16,11 @@ namespace MapleTracker.Vision.Tests;
 public class SampleReadingTests
 {
     private const string Diag = "samples/user/diag-frames/frame-20261201-";
+    private const string Diag2 = "samples/user/diag-frames/frame-20261202-";
+
+    /// <summary>A screenshot as the tracker sees it: a stretched game window is shrunk back to the size the game drew.</summary>
+    private static async Task<Frame> LoadAsync(string path) =>
+        Capture.GameView.ShrinkWindowFrame(await Frame.LoadAsync(path));
 
     public static TheoryData<string, long, double, int?, int?, int?, int?> StatusSamples => new()
     {
@@ -32,6 +37,12 @@ public class SampleReadingTests
         { Diag + "123928-potion.png", 11129, 38.40, 569, 880, 115, 407 },
         { Diag + "123948-inventory.png", 11187, 38.60, 575, 880, 113, 407 },
         { Diag + "124008-unreadable.png", 11275, 38.91, 495, 880, 68, 407 },
+        // The game's 1920×1080 mode: its 1366×768 picture stretched (and blurred) to fill the window. Read raw,
+        // these gave wrong digits (and the pickup log nothing); shrunk back first, as the tracker does, they read.
+        { Diag2 + "140359-unreadable.png", 2505, 5.31, 799, 974, 131, 443 },
+        { Diag2 + "140501-potion.png", 2955, 6.26, 634, 974, 45, 443 },
+        { Diag2 + "140600-unreadable.png", 3406, 7.21, 599, 974, 73, 443 },
+        { Diag2 + "140625-potion.png", 3586, 7.59, 649, 974, 122, 443 },
     };
 
     [Theory]
@@ -41,7 +52,7 @@ public class SampleReadingTests
         var path = Sample(sample);
         if (path is null) return; // sample not present on this machine
 
-        var frame = await Frame.LoadAsync(path);
+        var frame = await LoadAsync(path);
         foreach (var ocr in OcrEngines())
         {
             var layout = await StatusBarReader.FindAsync(ocr, frame, await ocr.ReadAsync(frame));
@@ -80,7 +91,7 @@ public class SampleReadingTests
         var path = Sample(sample);
         if (path is null) return;
 
-        var frame = await Frame.LoadAsync(path);
+        var frame = await LoadAsync(path);
         foreach (var ocr in OcrEngines())
         {
             var title = await MinimapReader.FindTitleAsync(ocr, frame, await ocr.ReadAsync(frame));
@@ -107,7 +118,7 @@ public class SampleReadingTests
         var path = Sample(sample);
         if (path is null) return;
 
-        var frame = await Frame.LoadAsync(path);
+        var frame = await LoadAsync(path);
         foreach (var ocr in OcrEngines())
         {
             var label = await InventoryMesoReader.FindLabelAsync(ocr, frame, await ocr.ReadAsync(frame));
@@ -143,7 +154,7 @@ public class SampleReadingTests
         var path = Sample(sample);
         if (path is null) return;
 
-        var frame = await Frame.LoadAsync(path);
+        var frame = await LoadAsync(path);
         var parser = new MapleTracker.Core.Parsing.PickupLogParser();
         var lines = await new PickupLogReader(new TextFinder(), parser).ReadAsync(frame, null, DateTimeOffset.UtcNow);
         var events = lines.Select(l => parser.Parse(l.Text)).OfType<MapleTracker.Core.Parsing.PickupEvent>()
@@ -156,7 +167,7 @@ public class SampleReadingTests
     {
         var path = Sample("samples/user/gms-prebb-exp-messages-800x600.jpg");
         if (path is null) return;
-        var frame = await Frame.LoadAsync(path);
+        var frame = await LoadAsync(path);
         var parser = new MapleTracker.Core.Parsing.PickupLogParser();
         var lines = await new PickupLogReader(new TextFinder(), parser).ReadAsync(frame, null, DateTimeOffset.UtcNow);
         Assert.Contains(lines, l => parser.Parse(l.Text) is { Kind: MapleTracker.Core.Parsing.PickupKind.Exp, Amount: 2 });

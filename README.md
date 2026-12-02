@@ -30,6 +30,10 @@ anti-cheat treats tools that only read the screen.
 Requires Windows 10/11, the .NET 10 SDK, and the game in **windowed** mode. An overlay cannot draw over
 exclusive fullscreen.
 
+**1366×768 reads best.** The game's 1920×1080 mode draws the same 1366×768 picture and stretches it to fill the
+window, which blurs all text. The tracker shrinks what it copies back to 1366×768 before reading, so it works
+there too, but the pickup log reads less well (about 3 in 4 lines a 1366×768 window gives).
+
 ```
 dotnet run --project src/MapleTracker.App
 ```
@@ -94,10 +98,10 @@ This makes `publish\MapleTracker\MapleTracker.exe` (one file, about 80 MB, needs
 |---|---|
 | Game window detection (process name or title, browsers excluded) | Works (tested with a stand-in window) |
 | Screen capture of the game window only, overlay excluded | Works (checked: a panel changes 0 captured pixels). Earlier builds did *not* exclude the panels (they covered the pickup log); diag.log now lists any overlay window Windows refuses to hide (`overlayInCapture`) |
-| **EXP, HP, MP from the status bar** | Works on all 12 usable screenshots (8 live Classic frames at 1366×768), with English and Dutch Windows OCR. This includes 2 old-GMS screenshots the digit templates were *not* built from (one HP digit misread there, EXP exact) |
+| **EXP, HP, MP from the status bar** | Works on all 16 usable screenshots (8 live Classic frames at 1366×768, 4 at 1920×1080), with English and Dutch Windows OCR. This includes 2 old-GMS screenshots the digit templates were *not* built from (one HP digit misread there, EXP exact) |
 | EXP/hour, time to level, level-ups, deaths | Works (unit tests). EXP needed per level is learned from the screen, so no EXP table is needed. A reading whose EXP and % disagree (a misread digit) is never counted as a gain. No rate is shown for the first minute |
 | Overlay panels, arrange mode, tray, settings | Works (end-to-end run against a screenshot) |
-| Pickup log (mesos, EXP, items) | Reads live Classic lines at 1366×768 with its own glyph reader (Windows OCR can't read this pixel font), also over grass and hay. Knows every letter and digit: the log is Arial 12px, so the characters no screenshot showed yet are drawn in that font (`Calibrate build-pickup`). Over near-white clouds some capitals (W, N, A) break apart and show as `?`; such item lines still count. Lines with scenery right in front of them can be missed |
+| Pickup log (mesos, EXP, items) | Reads live Classic lines at 1366×768 with its own glyph reader (Windows OCR can't read this pixel font), also over grass and hay. Knows every letter and digit: the log is Arial 12px, so the characters no screenshot showed yet are drawn in that font (`Calibrate build-pickup`). Over near-white clouds some capitals (W, N, A) break apart and show as `?`; such item lines still count. Lines with scenery right in front of them can be missed. A fixed word with one unreadable letter ("rece?ved") still counts; an unreadable amount never does. At 1920×1080: about 3 in 4 of the lines read at 1366×768 (tested on live frames stretched the way the game does) |
 | Inventory meso count | Works on 3 live Classic frames (1366×768), English and Dutch OCR |
 | Map name (minimap) | Works on live Classic frames, including "Hunting Ground I/II/III". A window over the minimap is ignored (the last map is kept) |
 | Potion use (quick slot counts) | Counting logic done, **reader not built**: needs controller-mode screenshots |
