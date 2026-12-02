@@ -40,6 +40,12 @@ public sealed class CharacterSettings
     /// <summary>The EXP needed for the level before, kept at a level-up to check the next one against.</summary>
     public long? PreviousRequirement { get; set; }
 
+    /// <summary>
+    /// Give each map a line per level played there (default), so maps can be compared at one level. Off: one line
+    /// per map per session, at the level you had when you got there.
+    /// </summary>
+    public bool SplitMapsByLevel { get; set; } = true;
+
     /// <summary>The level may be wrong (a level-up while the tracker was off): ask the player to check it.</summary>
     public bool NeedsCheck { get; set; }
 }

@@ -80,6 +80,7 @@ internal sealed class SettingsWindow : Window
     // Character.
     private readonly TextBox _level = new() { Width = 90, HorizontalAlignment = HorizontalAlignment.Left };
     private readonly TextBlock _levelNote = new() { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, -4, 0, 8) };
+    private readonly CheckBox _splitByLevel = new() { Content = "Keep each map's stats per level", Margin = new Thickness(0, 4, 0, 4) };
     private int? _loadedLevel; // as shown when loaded: a level-up since then must not be undone by saving
     private readonly Button _levelConfirm = new() { Content = "My level is right", HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 0, 0, 8) };
 
@@ -345,7 +346,10 @@ internal sealed class SettingsWindow : Window
         var character = Card("Character", null,
             Field("Your level", _level), _levelNote, _levelConfirm,
             Hint("Type it once: MapleTracker adds one at every level-up it sees. Sessions are saved with the level, " +
-                 "so maps can be compared at your level."));
+                 "so maps can be compared at your level."),
+            _splitByLevel,
+            Hint("On: a level-up starts a new line for the map you're on, so each line is one level. Off: one line per " +
+                 "map per session, at the level you had when you got there."));
 
         return Page("Display", "How and where MapleTracker shows what it tracks.", mode, shown, look, character);
     }
@@ -498,6 +502,7 @@ internal sealed class SettingsWindow : Window
         foreach (var (id, box) in _sectionBoxes) box.IsChecked = _host.IsVisible(id);
         _opacity.Value = o.Opacity;
         _fontSize.Value = o.FontSize;
+        _splitByLevel.IsChecked = _settings.Character.SplitMapsByLevel;
         _loadedLevel = _host.Level.Level;
         _level.Text = _loadedLevel?.ToString() ?? "";
         UpdateLevelNote();
@@ -545,6 +550,7 @@ internal sealed class SettingsWindow : Window
 
         if (ParseLevel(_level.Text) is { Valid: true, Level: var level } && level != _loadedLevel)
             _host.Level.Set(level);
+        _settings.Character.SplitMapsByLevel = _splitByLevel.IsChecked == true;
 
         _settings.GameWindow.ProcessNames = Split(_processNames.Text).ToList();
         _settings.GameWindow.TitlePrefixes = Split(_titlePrefixes.Text).ToList();
@@ -572,7 +578,7 @@ internal sealed class SettingsWindow : Window
     private string Fingerprint() => string.Join("\u001f", new object?[]
         {
             _showPanels.IsChecked, _showWindow.IsChecked, _showBoth.IsChecked, _windowTopmost.IsChecked,
-            Math.Round(_opacity.Value, 2), Math.Round(_fontSize.Value), _level.Text.Trim(),
+            Math.Round(_opacity.Value, 2), Math.Round(_fontSize.Value), _level.Text.Trim(), _splitByLevel.IsChecked,
             string.Join(",", _sectionBoxes.Select(b => b.Box.IsChecked)),
             string.Join("\u001e", _timerSlots.Select(s => $"{s.From}:{s.Name.Text}")),
             _processNames.Text, _titlePrefixes.Text, _contact.Text,

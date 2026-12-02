@@ -89,7 +89,8 @@ public sealed class TrackerSession
                 for (var i = levelUps; i < Exp.LevelUps; i++) Level?.LevelUp();
                 if (Exp.SettledRequirement is { } req)
                 {
-                    CurrentMap.ExpRequirement = req;
+                    // An unsplit line keeps the requirement of the level it started at.
+                    if (CurrentMap is var current && current.Level == Level?.Level) current.ExpRequirement = req;
                     Level?.Learned(req);
                 }
             }
@@ -155,7 +156,7 @@ public sealed class TrackerSession
     }
 
     /// <summary>Where gains go now: the current map at the current level.</summary>
-    private MapStats.Entry CurrentMap => Maps.For(MapName, Level?.Level);
+    private MapStats.Entry CurrentMap => Maps.For(MapName, Level?.Level, Level?.Settings.SplitMapsByLevel ?? true);
 
     /// <summary>The map name as read. Another reading of the same map ("Groundl" for "Ground I") keeps the better spelling.</summary>
     public void FeedMapName(string? name)

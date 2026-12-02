@@ -22,6 +22,8 @@ see, and stays in the data folder.
 **Built** (2026-12-02). Where it differs from the plan below:
 
 - `MapStats` keys its lines by map **and level**, so a session that levels up on one map has a line per level.
+  This is optional (*Keep each map's stats per level* on the Display page, `Character.SplitMapsByLevel`, on by
+  default): off, a map has one line per session, at the level it started at, with that level's requirement.
   Each line (`MapLine`, in `SessionSnapshot.ByMap`) has the level, the EXP needed for it when learned, play time,
   EXP, mesos, item value (NPC, and FM when known), potion cost and kills. Kills there are the EXP messages read on
   that map; kills estimated from the status bar are not split by map.

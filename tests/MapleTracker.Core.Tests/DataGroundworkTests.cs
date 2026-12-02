@@ -173,6 +173,33 @@ public class MapStatsTests
     }
 
     [Fact]
+    public void Not_split_by_level_a_map_keeps_one_line_at_its_first_level()
+    {
+        var level = new CharacterLevel(new CharacterSettings { SplitMapsByLevel = false });
+        level.Set(10);
+        var s = new TrackerSession(new PriceBook(), time: _time, level: level);
+        s.FeedMapName("Hunting Ground I");
+
+        Step(s, 9000, 90.00m); // requirement 10,000
+        Step(s, 9900, 99.00m);
+        Step(s, 50, 0.25m);    // level-up to 11 (requirement 20,000)
+        Step(s, 2000, 10.00m);
+        s.FeedMapName("Ant Tunnel I");
+        Step(s, 2400, 12.00m);
+
+        Assert.Equal(11, level.Level);
+        var byMap = s.Snapshot().ByMap!;
+        Assert.Equal(2, byMap.Count);
+        var ground = byMap.Single(m => m.Map == "Hunting Ground I");
+        Assert.Equal(10, ground.Level);
+        Assert.Equal(10_000, ground.ExpRequirement); // of the level it started at
+        Assert.Equal(900 + 150 + 1950, ground.Exp);
+        var ant = byMap.Single(m => m.Map == "Ant Tunnel I");
+        Assert.Equal(11, ant.Level);
+        Assert.Equal(400, ant.Exp);
+    }
+
+    [Fact]
     public void Potions_used_are_counted_where_they_were_used()
     {
         var prices = new PriceBook();

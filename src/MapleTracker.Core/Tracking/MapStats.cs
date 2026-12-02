@@ -1,5 +1,6 @@
 using MapleTracker.Core.Parsing;
 using MapleTracker.Core.Pricing;
+using MapleTracker.Core.Settings;
 
 namespace MapleTracker.Core.Tracking;
 
@@ -7,7 +8,8 @@ namespace MapleTracker.Core.Tracking;
 /// What one session gained on one map at one character level. A session spread over several maps (or levels)
 /// has one line per map and level, so the map tier list can compare maps and filter by level.
 /// <para><see cref="Level"/> is null while the level isn't set; <see cref="ExpRequirement"/> is the EXP needed
-/// for that level when it was learned. <see cref="Kills"/> counts the EXP messages read on the map (kills
+/// for that level when it was learned. With <see cref="CharacterSettings.SplitMapsByLevel"/> off, a line can
+/// cover several levels: <see cref="Level"/> is the first. <see cref="Kills"/> counts the EXP messages read on the map (kills
 /// estimated from the status bar are not split by map).</para>
 /// </summary>
 public sealed record MapLine(
@@ -26,17 +28,19 @@ public sealed record MapLine(
 /// <summary>
 /// Adds up a session's gains per map and level, using the map name current when each gain arrives. Gains before
 /// the map is known go under <see cref="KillTracker.UnknownMap"/>. Readings of one map name ("Ground I",
-/// "Groundl") are one map.
+/// "Groundl") are one map. Not split by level, gains at a new level go on the map's existing line, which keeps
+/// the level it started at.
 /// </summary>
 public sealed class MapStats(TimeProvider? time = null)
 {
     private readonly TimeProvider _time = time ?? TimeProvider.System;
     private readonly List<Entry> _entries = [];
 
-    public Entry For(string? map, int? level)
+    public Entry For(string? map, int? level, bool splitByLevel = true)
     {
         var name = string.IsNullOrWhiteSpace(map) ? KillTracker.UnknownMap : map.Trim();
         var e = _entries.FirstOrDefault(x => x.Level == level && MapNames.Comparer.Equals(x.Map, name));
+        if (e is null && !splitByLevel) e = _entries.LastOrDefault(x => MapNames.Comparer.Equals(x.Map, name));
         if (e is null) _entries.Add(e = new Entry(name, level, _time));
         else e.Map = MapNames.Better(e.Map, name);
         return e;
