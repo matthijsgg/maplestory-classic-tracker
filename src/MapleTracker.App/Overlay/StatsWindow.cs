@@ -23,6 +23,7 @@ internal sealed class StatsWindow : Window
     private readonly StatsWindowLayout _layout;
     private readonly Action<int> _toggleTimer;
     private readonly Action<int> _resetTimer;
+    private readonly TextBlock _notReading = new() { Foreground = Palette.Warn, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(12, 0, 12, 6), Visibility = Visibility.Collapsed };
     private readonly StackPanel _timerHost = new();
     private readonly StackPanel _sections = new();
     private readonly List<TimerCard> _timerCards = new();
@@ -78,7 +79,9 @@ internal sealed class StatsWindow : Window
 
         var root = new DockPanel();
         DockPanel.SetDock(toolbar, Dock.Top);
+        DockPanel.SetDock(_notReading, Dock.Top);
         root.Children.Add(toolbar);
+        root.Children.Add(_notReading);
         root.Children.Add(new ScrollViewer { Content = body, VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
         Content = root;
 
@@ -91,9 +94,15 @@ internal sealed class StatsWindow : Window
         SizeChanged += (_, _) => Remember();
     }
 
-    /// <summary>Fill in the latest numbers. <paramref name="isVisible"/> is the same choice as for the panels.</summary>
-    public void Refresh(IReadOnlyList<StatsSection> sections, IReadOnlyList<StatTimerSnapshot> timers, Func<string, bool> isVisible)
+    /// <summary>
+    /// Fill in the latest numbers. <paramref name="isVisible"/> is the same choice as for the panels. While the game
+    /// isn't being read the numbers stop changing, so a line at the top says so.
+    /// </summary>
+    public void Refresh(IReadOnlyList<StatsSection> sections, IReadOnlyList<StatTimerSnapshot> timers, Func<string, bool> isVisible,
+        Vision.EngineStatus? status)
     {
+        _notReading.Text = Format.NotReading(status) ?? "";
+        _notReading.Visibility = _notReading.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         if (_timerCards.Count != timers.Count) BuildTimerCards(timers.Count);
         for (var i = 0; i < timers.Count; i++) _timerCards[i].Show(timers[i]);
 
@@ -193,7 +202,7 @@ internal sealed class StatsWindow : Window
     }
 
     /// <summary>One timer: name, running state, the time in large type, its stats, and its two buttons.</summary>
-    private sealed class TimerCard
+    internal sealed class TimerCard
     {
         private static readonly Brush Accent = Palette.SectionAccent("timers");
 

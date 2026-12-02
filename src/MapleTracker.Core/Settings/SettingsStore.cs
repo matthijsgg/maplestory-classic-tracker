@@ -14,6 +14,18 @@ public sealed class AppSettings
     public AutoPauseSettings AutoPause { get; set; } = new();
 
     /// <summary>
+    /// Hotkey per action (<see cref="MapleTracker.Core.Hotkeys.HotkeyActions"/>): "Ctrl+Shift+F10", or null for none. Null as a whole
+    /// in settings from before hotkeys could be changed; filled in when loaded.
+    /// </summary>
+    public Dictionary<string, string?>? Hotkeys { get; set; }
+
+    /// <summary>The Maps tab's choices (map tier list).</summary>
+    public MapListSettings Maps { get; set; } = new();
+
+    /// <summary>The History tab's choices.</summary>
+    public HistorySettings History { get; set; } = new();
+
+    /// <summary>
     /// How often the tracker copies the areas it reads and checks whether their text changed (cheap). Text is
     /// only read (OCR, the expensive part) when it changed. 100–1000 ms. See PLAN.md.
     /// </summary>
@@ -69,6 +81,9 @@ public sealed class CharacterSettings
 
     /// <summary>The level may be wrong (a level-up while the tracker was off): ask the player to check it.</summary>
     public bool NeedsCheck { get; set; }
+
+    /// <summary>The level was last read from the status bar's level boxes, rather than typed.</summary>
+    public bool ReadFromScreen { get; set; }
 }
 
 /// <summary>
@@ -105,7 +120,28 @@ public sealed class OverlaySettings
     public Dictionary<string, PanelLayout> Panels { get; set; } = new();
     public double Opacity { get; set; } = 0.85;
     public double FontSize { get; set; } = 12;
-    public bool HotkeyEnabled { get; set; } = true;
+
+    /// <summary>Only in settings from before hotkeys could be changed: false switched both fixed hotkeys off.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public bool? HotkeyEnabled { get; set; }
+
+    /// <summary>Compact panels: each panel one short line with its main number, no title.</summary>
+    public bool Compact { get; set; }
+
+    /// <summary>In compact mode, all lines joined in one panel instead of one panel each.</summary>
+    public bool CompactStrip { get; set; }
+
+    /// <summary>
+    /// Where the panels go in compact mode (and the strip, as "strip"), kept apart from <see cref="Panels"/> since
+    /// the sizes differ. Null until compact mode is first shown; it then starts from the full positions.
+    /// </summary>
+    public Dictionary<string, PanelLayout>? CompactPanels { get; set; }
+
+    /// <summary>Small trend lines next to EXP/h and mesos/h (full panels, stats window, Overview tab).</summary>
+    public bool ShowTrends { get; set; } = true;
+
+    /// <summary>The rate that time to next level is based on.</summary>
+    public LevelEtaBasis LevelEta { get; set; } = LevelEtaBasis.Recent;
 
     /// <summary>
     /// Keep panels out of screenshots, recordings and the tracker's own capture (default). Turning this off
@@ -130,6 +166,55 @@ public sealed class OverlaySettings
         Opacity = Math.Clamp(Opacity, 0.2, 1);
         FontSize = Math.Clamp(FontSize, 10, 18);
     }
+}
+
+/// <summary>The EXP rate time to next level uses.</summary>
+public enum LevelEtaBasis
+{
+    /// <summary>The last 5 minutes played: reacts fast.</summary>
+    Recent,
+
+    /// <summary>The whole session: steadier.</summary>
+    Session,
+
+    /// <summary>A timer's rate (the spot you are timing).</summary>
+    Timer1,
+    Timer2,
+    Timer3,
+    Timer4,
+    Timer5,
+}
+
+/// <summary>The Maps tab: which data the tier list uses.</summary>
+public sealed class MapListSettings
+{
+    /// <summary>Show mesos/h instead of EXP/h.</summary>
+    public bool ShowMesos { get; set; }
+
+    /// <summary>Only data recorded at these levels (null: from 5 below your level / up to your level).</summary>
+    public int? LevelFrom { get; set; }
+    public int? LevelTo { get; set; }
+
+    /// <summary>Use data from every level, also without a level.</summary>
+    public bool AllLevels { get; set; }
+
+    /// <summary>Days back (7, 30), or 0 for all.</summary>
+    public int Days { get; set; } = 30;
+
+    /// <summary>Mesos/h: also item value, minus potions (the "worth" of the meso goal).</summary>
+    public bool MesosWithItems { get; set; }
+
+    public Tracking.PriceOption Prices { get; set; } = Tracking.PriceOption.Npc;
+}
+
+/// <summary>The History tab's choices.</summary>
+public sealed class HistorySettings
+{
+    public bool BySession { get; set; }
+    public Tracking.HistoryMetric Metric { get; set; } = Tracking.HistoryMetric.ExpGained;
+
+    /// <summary>Days back (7, 30, 90), or 0 for all.</summary>
+    public int Days { get; set; } = 30;
 }
 
 public enum StatsDisplay
@@ -164,20 +249,26 @@ public sealed class SettingsStore(string path)
 
     public AppSettings Load()
     {
-        if (!File.Exists(path)) return new AppSettings();
+        if (!File.Exists(path)) return Upgraded(new AppSettings());
         try
         {
             var settings = JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(path), Options) ?? new AppSettings();
             settings.PickupPatterns.Upgrade();
             settings.Overlay.Upgrade();
             settings.AutoPause.IdleMinutes = Math.Clamp(settings.AutoPause.IdleMinutes, AutoPauseSettings.MinMinutes, AutoPauseSettings.MaxMinutes);
-            return settings;
+            return Upgraded(settings);
         }
         catch (JsonException)
         {
             // A broken file falls back to defaults, which means everything off.
-            return new AppSettings();
+            return Upgraded(new AppSettings());
         }
+    }
+
+    private static AppSettings Upgraded(AppSettings settings)
+    {
+        MapleTracker.Core.Hotkeys.HotkeyActions.Upgrade(settings);
+        return settings;
     }
 
     public void Save(AppSettings settings)

@@ -3,6 +3,7 @@ namespace MapleTracker.Core.Diagnostics;
 /// <summary>What happened in one reading of the game window, as far as screenshots are concerned.</summary>
 /// <param name="PickupLineUnread">A line of the pickup log looked like text but did not read as a pickup.</param>
 /// <param name="QuickSlotUnknownDigit">A quick slot count has a digit without a template (8 and 9 at first).</param>
+/// <param name="LevelUnknownDigit">A level box has a digit no template clearly fits (4, 6, 7, 8 and 9 aren't confirmed yet).</param>
 public sealed record ScreenshotSignals(
     bool StatusReadable,
     bool PickupLineUnread,
@@ -12,7 +13,8 @@ public sealed record ScreenshotSignals(
     bool MapChanged,
     bool LevelUp,
     bool Death,
-    bool QuickSlotUnknownDigit = false);
+    bool QuickSlotUnknownDigit = false,
+    bool LevelUnknownDigit = false);
 
 /// <summary>
 /// Decides when a diagnostics screenshot of the game window is worth saving: at moments that show something
@@ -37,6 +39,7 @@ public sealed class ScreenshotPolicy
         ("unreadable", TimeSpan.FromMinutes(1)),
         ("pickup-unrecognized", TimeSpan.FromMinutes(1)),
         ("quickslot-unknown-digit", TimeSpan.FromMinutes(1)),
+        ("level-unknown-digit", TimeSpan.FromMinutes(1)),
         ("potion", TimeSpan.FromMinutes(1)),
         ("inventory", TimeSpan.FromMinutes(2)),
         ("map", TimeSpan.FromSeconds(30)),
@@ -86,6 +89,7 @@ public sealed class ScreenshotPolicy
         "unreadable" => !s.StatusReadable,
         "pickup-unrecognized" => s.PickupLineUnread,
         "quickslot-unknown-digit" => s.QuickSlotUnknownDigit,
+        "level-unknown-digit" => s.LevelUnknownDigit,
         "potion" => s.HpOrMpJumped,
         "inventory" => s.InventoryOpen,
         "map" => s.MapChanged,

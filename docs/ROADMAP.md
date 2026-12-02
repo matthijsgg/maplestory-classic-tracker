@@ -1,16 +1,16 @@
 # Roadmap: next features
 
-The features in the order they should be built, because later ones depend on earlier ones. Steps 1 and 2 are
-built; the rest is plan only.
+The features in the order they should be built, because later ones depend on earlier ones. All eight are built;
+each step says where the result differs from its plan.
 
 1. Data groundwork (per-map stats, session autosave, history reader): **built**
 2. Auto-pause: **built**
-3. Rebindable hotkeys
-4. Compact panels
-5. Main screen: headline stats and time to next level
-6. Map tier list
-7. Session history graph
-8. EXP and meso goals
+3. Rebindable hotkeys: **built**
+4. Compact panels: **built**
+5. Main screen: headline stats and time to next level: **built**
+6. Map tier list: **built**
+7. Session history graph: **built**
+8. EXP and meso goals: **built**
 
 All of it still follows "What it never does" in the README: new data comes only from what the readers already
 see, and stays in the data folder.
@@ -57,8 +57,11 @@ every level-up it sees and saves it.
   you levelled), the requirement jumps more than one level's worth or doesn't match. Then the level is marked
   "check your level" instead of being trusted silently.
 - Until the level is set, data is logged without a level.
-- Reading `LV. 57` from the status bar can replace typing later; the glyph reader already finds the `LV.`
-  landmark.
+- **Since built:** the level is read from the status bar's orange level boxes (`LevelReader`), and the screen
+  then decides: `CharacterLevel.Read` follows it, level-ups aren't counted on top while it is read, and the
+  requirement checks don't apply. Typing (and counting) remains for when the boxes can't be read. Digits 4, 6, 7,
+  8 and 9 are drawn templates, not yet checked against a screenshot. Tests: `LevelReaderTests.cs`,
+  `LevelFromScreenTests.cs`.
 
 **Session autosave.** A session is only written when it is reset or the app exits normally, so a crash or
 shutdown loses it. Every 5 minutes, write the current session to `current-session.json`. On startup, if that
@@ -119,7 +122,22 @@ AFK with the game in front still counts. The two timers count wall-clock time.
 
 ## 3. Rebindable hotkeys
 
-**Today:** one fixed hotkey, Ctrl+Shift+F10 for arrange mode.
+**Built** (2026-12-02). Where it differs from the plan below:
+
+- The code already had a second fixed hotkey, Ctrl+Shift+F9 for *Reset session*. It stays the default for that action,
+  so existing users keep it; the old `HotkeyEnabled: false` unbinds both.
+- `Hotkey` and `HotkeyActions` (Core/Hotkeys). Timer actions exist for all five timers (`timer1`…`timer5`,
+  `resetTimer1`…), not only two. Settings store `Hotkeys` as action id → text. Text that isn't a usable hotkey
+  (hand-edited) is dropped when loaded.
+- `HotkeyManager` (App) replaces `HotkeyListener`. While a hotkey box has focus, all hotkeys are unregistered, so a
+  combination that is already bound can be recorded instead of firing. Save waits while two actions share one.
+- *Show/hide panels* hides the panels until pressed again; it isn't saved. *Auto-pause on/off* by hotkey confirms with
+  a tray notification, since nothing on screen may show it.
+- The tray menu shows the current hotkey of each item it has one for. At start, a tray notification lists hotkeys
+  another program already has.
+- Tests: `HotkeyTests.cs`.
+
+**Plan (before it was built):** one fixed hotkey, Ctrl+Shift+F10 for arrange mode.
 
 **Actions that can get a hotkey:**
 
@@ -154,7 +172,16 @@ New actions start unbound so they never steal a key the game or other apps alrea
 
 ## 4. Compact panels
 
-A global setting plus its own hotkey (see 3) to switch every panel between **full** and **compact**:
+**Built** (2026-12-02). Where it differs from the plan below:
+
+- `Overlay.Compact`, `Overlay.CompactStrip` and `Overlay.CompactPanels` in settings.json. Compact on/off is in the tray
+  menu, the Overview tab, *Display* and on a hotkey, and applies at once; the strip is a *Display* setting.
+- Each compact line starts with a dot in its section's colour (the title is gone). Kills read `312 kills · 410/h`.
+  Open goals add `· goal 64%` to the EXP line (EXP and level goals) or the profit line (meso goals).
+- Which sections are shown is one choice for full and compact panels (it stays in `Overlay.Panels`).
+- The strip is its own panel (`strip`), placed by default where the first panel goes.
+
+**Plan:** a global setting plus its own hotkey (see 3) to switch every panel between **full** and **compact**:
 
 - Compact shows each panel as one short line with its main number, smaller padding, and no title:
   - EXP: `1.24M/h · Lv 42m`
@@ -172,7 +199,30 @@ A global setting plus its own hotkey (see 3) to switch every panel between **ful
 
 ## 5. Main screen: headline stats and time to next level
 
-The main screen goes into the **existing settings window**, as new tabs in front of the current ones:
+**Built** (2026-12-02). Where it differs from the plan below:
+
+- The settings window had already become the main window (it opens at start and closing it exits MapleTracker), so
+  there is no *Exit* button and double-clicking the tray icon opens it, as before. Its header now only shows the
+  status; the action buttons moved to the Overview's action bar. *Arrange panels* is also on *Display*.
+- Tabs: Overview, Maps, History, Goals, Display, Timers, Hotkeys, Game window, Prices, meowdb, Privacy. Save and Revert
+  are hidden on the first four unless a settings tab has unsaved changes.
+- The toggles that are also in the tray menu (*Show stats as*, compact, auto-pause, diagnostics, pickup-log recording)
+  apply at once wherever they are, also on *Display* and *Privacy* (new: diagnostics and recording there). So the
+  tabs and the tray menu can't show different values. *Reset session* on the Overview asks first; the hotkey doesn't.
+- `AppActions` (was `TrayActions`) is shared by the tray menu, the hotkeys and the main window.
+  `AppConsistencyTests` checks, on the source, that every tray menu action is used by the main window, that the
+  game's state (`OnEngineStatus`) never shows or hides the windows, and that the stats window is shown and hidden
+  in one place (`SetStatsWindowShown`).
+- Time to next level: `LevelEtas` (Core) with `Overlay.LevelEta` (*last 5 minutes*, *session*, *timer 1/2*; timers 3–5
+  can be set in settings.json). Over a year away counts as no rate.
+- Sparklines: `RateHistory` and `TrendScale` (Core), drawn by `TrendView`. Every point is the rate over the last 5
+  minutes *played*, worked out from the session's totals, so mesos/h and profit/h trends exist too. Minutes with the
+  game not in front are gaps as well. A new session's line fills from the right (at least 15 minutes wide) instead of
+  stretching a few points over the whole width. The stats window shows them too, as it shares the panels' content.
+- The "not in front" line is on the Overview and at the top of the stats window.
+- Tests: `MainScreenTests.cs`, `AppConsistencyTests.cs`.
+
+**Plan:** the main screen goes into the **existing settings window**, as new tabs in front of the current ones:
 **Overview**, **Maps** (6), **History** (7) and **Goals** (8), then Display, Game window, Prices, meowdb,
 Privacy, plus a new *Hotkeys* tab (3). The overlay panels and the separate stats window stay as they are.
 
@@ -260,7 +310,18 @@ Mesos/h    86k  ▇▆▆▅▃▃▂▂
 
 ## 6. Map tier list (Maps tab)
 
-Two lists side by side or switched: **EXP/h** and **mesos/h**, one row per map, built from `byMap` in the
+**Built** (2026-12-02). Where it differs from the plan below:
+
+- `MapTierList` (Core). One list, switched between EXP/h and mesos/h. The choices are kept in `Maps` in
+  settings.json and apply at once.
+- The level boxes show your level and the 5 below it until changed; *My level* goes back to that. Without a level
+  set, all levels are shown, with the level prompt above the list.
+- "Unknown map" lines are left out. A map that includes the running session is marked "●".
+- Session lines keep item totals, not items, so *best of both* takes the higher of a line's NPC and FM totals.
+- No *best mob* column yet: it needs meowdb mob data, which waits for NiaDB.
+- Tests: `MapTierListTests.cs`.
+
+**Plan:** two lists side by side or switched: **EXP/h** and **mesos/h**, one row per map, built from `byMap` in the
 history (1) plus the current session.
 
 - **Rate** = total gained ÷ total *active* time on that map (auto-pause matters here), not an average of
@@ -283,6 +344,15 @@ history (1) plus the current session.
 
 ## 7. Session history graph (History tab)
 
+**Built** (2026-12-02). Where it differs from the plan below:
+
+- `HistoryChart` (Core). By day there is a bar for every day in the range, also days without play. Profit below zero
+  is drawn downward in red. The choices are kept in `History` in settings.json.
+- Over the chart: the total (or, for the /h metrics, the rate over the whole range) and the number of sessions.
+- Tests: `HistoryChartTests.cs`.
+
+**Plan:**
+
 - **Group by:** day (local time) or session.
 - **Metric:** EXP gained, EXP/h, mesos picked up, mesos/h, profit, play time, levels gained.
 - **Range:** 7 days / 30 days / 90 days / all.
@@ -294,7 +364,20 @@ history (1) plus the current session.
 
 ## 8. EXP and meso goals (Goals tab)
 
-Goals are kept in `goals.json` and add up **across sessions and restarts** until reached or removed. Each goal
+**Built** (2026-12-02). Where it differs from the plan below:
+
+- `GoalBook` (Core). Each goal keeps what earlier sessions added (`carried`) and what the running session has added
+  so far; a new session (reset, or MapleTracker starting again, also after a crash) moves the second into the first.
+  goals.json is saved with the 5-minute autosave, on changes and at exit, so a crash loses as little as the session.
+- *Finish this level* is "reach 100%": done at the next level-up. *Reach X%* is for 1–99%. Both follow the level they
+  were set at. *Reach level N* needs your level set and has an ETA only for the next level.
+- ETAs: EXP goals use the rate time to next level uses; meso goals the session's worth per hour played.
+- Excluded items are one list for all meso goals (`excludedItems` in goals.json), on the Goals tab.
+- Potion use isn't read yet, so meso goals say "potion use not tracked yet".
+- Shown in full panels too (a *Goal* row on the EXP or Profit panel), not only on the Overview and in compact mode.
+- Tests: `GoalTests.cs`; amounts like "5M" are read by `AmountText`.
+
+**Plan:** goals are kept in `goals.json` and add up **across sessions and restarts** until reached or removed. Each goal
 also has *Count only this session* for short targets.
 
 **EXP goal**, one of:

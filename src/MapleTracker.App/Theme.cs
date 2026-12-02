@@ -162,11 +162,16 @@ internal enum RowKind
 
     /// <summary>A quiet hint or status line.</summary>
     Note,
+
+    /// <summary>A trend line (sparkline) of the last hour, the full width of the section.</summary>
+    Trend,
 }
 
 /// <summary>One line of a stats section. Shown the same way in the panels and the stats window.</summary>
-internal sealed record StatRow(RowKind Kind, string Label, string Value, string? Detail = null)
+internal sealed record StatRow(RowKind Kind, string Label, string Value, string? Detail = null,
+    IReadOnlyList<Core.Tracking.TrendPoint>? Trend = null)
 {
+    public static StatRow TrendLine(IReadOnlyList<Core.Tracking.TrendPoint> points) => new(RowKind.Trend, "", "", Trend: points);
     public static StatRow Stat(string label, string value) => new(RowKind.Stat, label, value);
     public static StatRow Hero(string value, string caption) => new(RowKind.Hero, caption, value);
     public static StatRow Sub(string label, string value) => new(RowKind.Sub, label, value);
@@ -243,6 +248,13 @@ internal static class StatRowsView
                 line.Children.Add(value);
                 line.Children.Add(new TextBlock { Text = row.Label, FontSize = size * 1.08, FontWeight = FontWeights.SemiBold, Foreground = accent, TextTrimming = TextTrimming.CharacterEllipsis });
                 yield return Span(line);
+                break;
+            }
+            case RowKind.Trend:
+            {
+                var trend = new TrendView { Height = Math.Round(size * 1.25), Margin = new Thickness(0, 0, 0, size * 0.4) };
+                trend.Show(row.Trend ?? [], accent);
+                yield return Span(trend);
                 break;
             }
             case RowKind.Note:

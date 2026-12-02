@@ -29,6 +29,37 @@ internal static class Format
     public static string Clock(TimeSpan t) =>
         t.TotalHours >= 1 ? $"{(int)t.TotalHours}:{t.Minutes:00}:{t.Seconds:00}" : $"{t.Minutes}:{t.Seconds:00}";
 
+    /// <summary>Time to next level with the clock time it will be: "42m 05s (~21:40)"; "–" when not known.</summary>
+    public static string Eta(Core.Tracking.LevelEta? eta) =>
+        eta is { Time: { } t, At: { } at } ? $"{Duration(t)} (~{at.ToLocalTime():HH:mm})" : "–";
+
+    /// <summary>A time ahead with the clock time: "2h 10m (~21:40)"; "–" when not known.</summary>
+    public static string Ahead(TimeSpan? t, DateTimeOffset now) =>
+        t is { } d ? $"{Duration(d)} (~{(now + d).ToLocalTime():HH:mm})" : "–";
+
+    /// <summary>Short, for compact lines: "42m", "1h05", "3d".</summary>
+    public static string ShortDuration(TimeSpan? t)
+    {
+        if (t is not { } d) return "–";
+        if (d.TotalDays >= 2) return $"{(int)d.TotalDays}d";
+        if (d.TotalHours >= 1) return $"{(int)d.TotalHours}h{d.Minutes:00}";
+        return $"{Math.Max(1, (int)Math.Ceiling(d.TotalMinutes))}m";
+    }
+
+    /// <summary>0.642 → "64.2%", never rounded up to 100% before it is reached.</summary>
+    public static string Fraction(double f) => (Math.Floor(f * 1000) / 10).ToString("0.#", Inv) + "%";
+
+    /// <summary>
+    /// The line windows show while the game isn't being read (the numbers then stop changing), or null while it is.
+    /// </summary>
+    public static string? NotReading(Vision.EngineStatus? status) => status?.State switch
+    {
+        null or Vision.EngineState.Reading => null,
+        Vision.EngineState.Paused => "MapleStory not in front: showing the last values",
+        Vision.EngineState.NoGame => "MapleStory not found: showing the last values",
+        _ => status.Detail + ": showing the last values",
+    };
+
     public static string Duration(TimeSpan? t)
     {
         if (t is not { } d) return "–";

@@ -5,15 +5,18 @@ using MapleTracker.Vision.Ocr;
 
 namespace MapleTracker.Vision.Readers;
 
-/// <summary>Where the status bar's number fields are on screen. Found by <see cref="StatusBarReader.Find"/>.</summary>
-public sealed record StatusBarLayout(PixelRect? Hp, PixelRect? Mp, PixelRect Exp, PixelRect RatioFallback)
+/// <summary>
+/// Where the status bar's number fields are on screen. Found by <see cref="StatusBarReader.Find"/>.
+/// <see cref="Level"/>: where to look for the level boxes ("LV. [2][2]"), left of the HP field.
+/// </summary>
+public sealed record StatusBarLayout(PixelRect? Hp, PixelRect? Mp, PixelRect Exp, PixelRect RatioFallback, PixelRect? Level = null)
 {
     /// <summary>One strip holding all the fields: the only part of the window the status bar reader needs.</summary>
     public PixelRect Bounds
     {
         get
         {
-            var rects = new[] { Hp, Mp, Exp, RatioFallback }.OfType<PixelRect>().Where(r => !r.IsEmpty).ToList();
+            var rects = new[] { Hp, Mp, Exp, RatioFallback, Level }.OfType<PixelRect>().Where(r => !r.IsEmpty).ToList();
             return PixelRect.FromEdges(rects.Min(r => r.X), rects.Min(r => r.Y), rects.Max(r => r.Right), rects.Max(r => r.Bottom));
         }
     }
@@ -22,13 +25,14 @@ public sealed record StatusBarLayout(PixelRect? Hp, PixelRect? Mp, PixelRect Exp
     public StatusBarLayout RelativeTo(PixelRect area)
     {
         PixelRect Move(PixelRect r) => r with { X = r.X - area.X, Y = r.Y - area.Y };
-        return new StatusBarLayout(Hp is { } hp ? Move(hp) : null, Mp is { } mp ? Move(mp) : null, Move(Exp), Move(RatioFallback));
+        return new StatusBarLayout(Hp is { } hp ? Move(hp) : null, Mp is { } mp ? Move(mp) : null, Move(Exp), Move(RatioFallback),
+            Level is { } level ? Move(level) : null);
     }
 }
 
 public sealed record StatusBarReading(
     long? Exp, decimal? ExpPercent, int? Hp, int? HpMax, int? Mp, int? MpMax,
-    string RawHp, string RawMp, string RawExp)
+    string RawHp, string RawMp, string RawExp, LevelReading? Level = null)
 {
     public bool HasExp => Exp is not null && ExpPercent is not null;
 }
@@ -69,7 +73,12 @@ public sealed class StatusBarReader(GlyphClassifier classifier)
         PixelRect? mpRect = mp is null ? null : Field(mp, exp.Box.X - 1);
         var fallback = PixelRect.FromEdges(Math.Max(0, exp.Box.X - 30 * h), top, exp.Box.X - 1, bottom)
             .ClampTo(frameWidth, frameHeight);
-        return (new StatusBarLayout(hpRect, mpRect, expRect, fallback), best.Score);
+        // The level boxes sit left of the HP field, a little lower than the labels (at 1366×768: x 329–352, y 744–756,
+        // with the EXP label at x 724, y 738–747).
+        var levelRight = (hp?.Box.X ?? exp.Box.X - 24 * h) - h / 2;
+        var level = PixelRect.FromEdges(Math.Max(0, exp.Box.X - 55 * h), exp.Box.Y - h, Math.Max(0, levelRight),
+            exp.Box.Bottom + 2 * h).ClampTo(frameWidth, frameHeight);
+        return (new StatusBarLayout(hpRect, mpRect, expRect, fallback, level.IsEmpty ? null : level), best.Score);
     }
 
     /// <summary>
@@ -116,8 +125,9 @@ public sealed class StatusBarReader(GlyphClassifier classifier)
             }
         }
 
+        var level = layout.Level is { } levelArea ? LevelReader.Read(frame, levelArea) : null;
         return new StatusBarReading(exp?.Exp, exp?.Percent, hp?.Current, hp?.Max, mp?.Current, mp?.Max,
-            rawHp, rawMp, rawExp);
+            rawHp, rawMp, rawExp, level);
     }
 
     public string ReadText(Frame frame, PixelRect region, double maxGapFactor = 1.6)

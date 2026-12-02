@@ -118,6 +118,21 @@ public sealed class TrackerSession
     }
 
     /// <summary>
+    /// The level shown in the status bar's level boxes. A level counts once it is read the same twice in a row, so a
+    /// box caught half redrawn never changes it.
+    /// </summary>
+    public void FeedLevel(int level)
+    {
+        lock (_lock)
+        {
+            if (level == _levelCandidate) Level?.Read(level);
+            _levelCandidate = level;
+        }
+    }
+
+    private int? _levelCandidate;
+
+    /// <summary>
     /// The pickup log as currently on screen, top to bottom, its last line at the log's bottom row
     /// (for callers that don't know rows).
     /// </summary>

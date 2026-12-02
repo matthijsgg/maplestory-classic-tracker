@@ -12,6 +12,8 @@ namespace MapleTracker.App.Overlay;
 /// One overlay panel. Normally click-through, never focused, and hidden from screen capture. The whole panel,
 /// text included, is drawn at the overlay opacity (see <see cref="OverlayWindows"/> for why), so it uses solid
 /// colours only: a coloured dot and title per section, quiet labels, bright values.
+/// <para>Compact (<see cref="SetCompact"/>): no title and less padding, just one line per section, each after a
+/// dot in its colour (<see cref="SetSegments"/>). The strip panel shows all sections' lines that way.</para>
 /// </summary>
 internal sealed class PanelWindow : Window
 {
@@ -20,6 +22,7 @@ internal sealed class PanelWindow : Window
     private readonly ContentControl _header = new();
     private readonly TextBlock _dragHint;
     private readonly Border _rule;
+    private readonly StackPanel _line = new() { Orientation = Orientation.Horizontal, Visibility = Visibility.Collapsed };
     private readonly SolidColorBrush _accent;
     private readonly string _title;
     private IReadOnlyList<StatRow> _lastRows = [];
@@ -27,6 +30,9 @@ internal sealed class PanelWindow : Window
     private double _opacity;
     private IntPtr _hwnd;
     private bool _editMode;
+    private bool _compact;
+    private IReadOnlyList<(Brush Accent, string Text)> _lastSegments = [];
+    private System.Windows.Threading.DispatcherTimer? _flash;
     private bool _dragging;
     private Win32.POINT _dragCursor;
     private (int X, int Y) _dragStart;
@@ -66,6 +72,7 @@ internal sealed class PanelWindow : Window
         stack.Children.Add(head);
         stack.Children.Add(_rule);
         stack.Children.Add(_rows);
+        stack.Children.Add(_line);
 
         _border = new Border
         {
@@ -131,7 +138,59 @@ internal sealed class PanelWindow : Window
     public void SetRows(IReadOnlyList<StatRow> rows)
     {
         _lastRows = rows;
-        StatRowsView.Fill(_rows, rows, _fontSize, _accent);
+        if (!_compact) StatRowsView.Fill(_rows, rows, _fontSize, _accent);
+    }
+
+    /// <summary>Compact mode: one or more short lines on one row, each after a dot in its section's colour.</summary>
+    public void SetSegments(IReadOnlyList<(Brush Accent, string Text)> segments)
+    {
+        _lastSegments = segments;
+        if (!_compact) return;
+        _line.Children.Clear();
+        for (var i = 0; i < segments.Count; i++)
+        {
+            if (i > 0)
+                _line.Children.Add(new TextBlock { Text = "│", Foreground = Palette.TextMuted, Margin = new Thickness(_fontSize * 0.6, 0, _fontSize * 0.6, 0), VerticalAlignment = VerticalAlignment.Center });
+            _line.Children.Add(new System.Windows.Shapes.Ellipse
+            {
+                Width = _fontSize * 0.5,
+                Height = _fontSize * 0.5,
+                Fill = segments[i].Accent,
+                Margin = new Thickness(0, 0, _fontSize * 0.45, 0),
+                VerticalAlignment = VerticalAlignment.Center,
+            });
+            _line.Children.Add(new TextBlock { Text = segments[i].Text, Foreground = Palette.Text, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center });
+        }
+    }
+
+    public bool Compact => _compact;
+
+    /// <summary>Full (title and rows) or compact (one line, no title).</summary>
+    public void SetCompact(bool compact)
+    {
+        if (_compact == compact) return;
+        _compact = compact;
+        var full = compact ? Visibility.Collapsed : Visibility.Visible;
+        ((FrameworkElement)_header.Parent).Visibility = full;
+        _rule.Visibility = full;
+        _rows.Visibility = full;
+        _line.Visibility = compact ? Visibility.Visible : Visibility.Collapsed;
+        SetAppearance(_fontSize, _opacity);
+        if (compact) SetSegments(_lastSegments);
+    }
+
+    /// <summary>The border lights up in the section colour a few times (a goal was reached).</summary>
+    public void Flash()
+    {
+        _flash?.Stop();
+        var ticks = 0;
+        _flash = new System.Windows.Threading.DispatcherTimer(TimeSpan.FromMilliseconds(220), System.Windows.Threading.DispatcherPriority.Normal, (_, _) =>
+        {
+            ticks++;
+            _border.BorderBrush = ticks % 2 == 1 ? Palette.Accent : (_editMode ? _accent : Palette.PanelLine);
+            if (ticks >= 6) _flash?.Stop();
+        }, Dispatcher);
+        _flash.Start();
     }
 
     /// <summary>Text size and opacity from the settings; applied right away.</summary>
@@ -143,11 +202,14 @@ internal sealed class PanelWindow : Window
         _header.Content = Theme.SectionHeader(_title, _accent, _fontSize);
         _dragHint.FontSize = _fontSize * 0.78;
         _rule.Margin = new Thickness(0, _fontSize * 0.4, 0, _fontSize * 0.45);
-        _border.Padding = new Thickness(_fontSize * 0.95, _fontSize * 0.65, _fontSize * 1.05, _fontSize * 0.75);
-        _border.MinWidth = _fontSize * 15;
-        _border.MaxWidth = _fontSize * 28;
+        _border.Padding = _compact
+            ? new Thickness(_fontSize * 0.7, _fontSize * 0.35, _fontSize * 0.8, _fontSize * 0.4)
+            : new Thickness(_fontSize * 0.95, _fontSize * 0.65, _fontSize * 1.05, _fontSize * 0.75);
+        _border.MinWidth = _compact ? 0 : _fontSize * 15;
+        _border.MaxWidth = _compact ? _fontSize * 90 : _fontSize * 28;
         if (_hwnd != IntPtr.Zero) OverlayWindows.SetOpacity(_hwnd, _opacity);
         SetRows(_lastRows);
+        SetSegments(_lastSegments);
     }
 
     public void SetEditMode(bool on)
