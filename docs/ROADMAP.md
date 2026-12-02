@@ -1,0 +1,209 @@
+# Roadmap: next features
+
+Plan only, nothing here is built yet. The features in the order they should be built, because later ones depend
+on earlier ones:
+
+1. Data groundwork (per-map stats, session autosave, history reader)
+2. Auto-pause
+3. Rebindable hotkeys
+4. Compact panels
+5. Main screen: headline stats and time to next level
+6. Map tier list
+7. Session history graph
+8. EXP and meso goals
+
+All of it still follows "What it never does" in the README: new data comes only from what the readers already
+see, and stays in the data folder.
+
+---
+
+## 1. Data groundwork
+
+Three features below need data the tracker doesn't keep yet.
+
+**Per-map stats.** `sessions.jsonl` records one `map` per session (the last one), so a session spread over
+three maps can't feed a tier list. Add a `MapStats` tracker in Core, fed by `TrackerSession`: for each map it adds
+up active play time, EXP gained, mesos picked up, item value (NPC and FM), potion cost and kills, using the map
+name current when each gain arrives. Gains that arrive before the map is known go under "Unknown map".
+
+- `SessionSnapshot` gets a `ByMap` list; `SessionLog` writes it as a new `byMap` field.
+- It also writes `expRequirement` (the EXP needed for the level, already learned by `ExpTracker`) per map, so EXP
+  rates from different levels can be compared later (see 6).
+- Older lines without `byMap` are read as one map (their `map` field) and marked approximate.
+
+**Session autosave.** A session is only written when it is reset or the app exits normally, so a crash or
+shutdown loses it. Every 5 minutes, write the current session to `current-session.json`. On startup, if that
+file exists, append it to `sessions.jsonl` (marked `recovered`) and delete it.
+
+**History reader.** A `SessionHistory` class in Core that reads `sessions.jsonl`, skips lines it can't parse,
+and returns typed records. The tier list, the graph and the goals all read through it. Tests: old-format
+lines, broken lines, a missing file.
+
+## 2. Auto-pause
+
+**Today:** session play time already skips gaps of over 60 s between readings (game not in front), but standing
+AFK with the game in front still counts. The two timers count wall-clock time.
+
+**Plan:**
+
+- An `ActivityMonitor` in Core decides "active" or "idle". Activity means an EXP change, a pickup message, a
+  kill or a map change. HP/MP don't count, because they change from regen while AFK.
+- After **N minutes** without activity (setting, default 3, range 1–30), the session is idle. The idle time is
+  taken off *from the last activity*, not from when the N minutes ran out, so rates aren't dragged down by the
+  wait either.
+- The next activity resumes it at once.
+- What pauses: session play time (so all /h rates and time to level), the 5-minute EXP/h window, per-map time,
+  and goal ETAs. The timers pause too, unless *Auto-pause timers* is off. A timer paused by hand stays paused.
+- Shown as "Idle, paused" on the EXP panel, the stats window header and in compact mode. The idle minutes are
+  logged per session (`idleMinutes`).
+- Settings → *Display*: *Auto-pause after [3] minutes idle* (on by default) and *Also pause timers*.
+- Tests with a fake `TimeProvider`: idle start, back-dating, resume, a manual pause staying put, the 60 s gap
+  rule still working.
+
+## 3. Rebindable hotkeys
+
+**Today:** one fixed hotkey, Ctrl+Shift+F10 for arrange mode.
+
+**Actions that can get a hotkey:**
+
+| Action | Default |
+|---|---|
+| Arrange panels | Ctrl+Shift+F10 (as now) |
+| Start/pause timer 1 / timer 2 | none |
+| Reset timer 1 / timer 2 | none |
+| Reset session | none |
+| Show/hide panels | none |
+| Compact panels on/off | none |
+| Show/hide stats window | none |
+
+New actions start unbound so they never steal a key the game or other apps already use.
+
+- **Core:** a `Hotkey` type (modifiers + key) that parses and formats `"Ctrl+Shift+F10"`. Settings store
+  `Dictionary<string, string?>` action → hotkey. The old `HotkeyEnabled` setting carries over: if it is false,
+  arrange mode starts unbound.
+- **App:** `HotkeyListener` becomes `HotkeyManager`, which registers one `RegisterHotKey` id per bound action
+  and re-registers when settings are saved. It still only receives `WM_HOTKEY`. No keyboard hook, so
+  `NoGameInteractionTests` keeps passing.
+- **Settings → *Hotkeys* tab:** one row per action, a box that records the next key combination pressed while
+  the box has focus (WPF key events in our own window), plus *Clear*. Rules:
+  - At least one modifier (Ctrl, Alt, Shift or Win), except F1–F12. Bare letters would fire while you type in
+    game chat.
+  - Two actions can't share a combination.
+  - If Windows refuses a combination (another app has it), the row says "in use by another program" and the
+    other hotkeys still work.
+- The tray menu and startup notice show the current arrange hotkey instead of a fixed text.
+- Tests: parse/format round trip, invalid strings, duplicate detection, migration from `HotkeyEnabled`.
+
+## 4. Compact panels
+
+A global setting plus its own hotkey (see 3) to switch every panel between **full** and **compact**:
+
+- Compact shows each panel as one short line with its main number, smaller padding, and no title:
+  - EXP: `1.24M/h · Lv 42m`
+  - Mesos: `86k/h`
+  - Profit: `+140k/h`
+  - Timers: `T1 12:04 ▶ · T2 –`
+  - Kills: `312 · 410/h`
+  - Map: name only
+  - Drops: count of items, and the last item picked up
+- Optional **single strip**: all compact lines joined in one panel (`EXP 1.24M/h · 42m │ Mesos 86k/h │ …`),
+  for players who want one thing on screen.
+- Arrange mode works the same. Compact and full keep separate positions, because the sizes differ; the first
+  time compact is shown it uses the full positions.
+- The text for compact lines lives next to `StatsContent.Build`, so panels and the stats window keep agreeing.
+
+## 5. Main screen: headline stats and time to next level
+
+"Main screen" here means the stats window. It becomes tabbed: **Now** (today's content plus a header), **Maps**
+(6), **History** (7) and **Goals** (8). The overlay panels stay as they are.
+
+**Header** on every tab: a row of big numbers:
+
+- EXP gained this session, and EXP/h
+- Mesos picked up, and mesos/h (net from inventory beneath it when known)
+- Profit/h
+- Time to next level
+- Goal progress bars, if goals are set (8)
+- The idle badge (2)
+
+**Time to next level.** This already exists (EXP panel, "Next level", using the 5-minute rate). Changes:
+
+- Settings → *Display*: choose the rate it is based on: *last 5 minutes* (default; reacts fast), *session*
+  (steadier), or *timer 1/2* (the spot you are timing).
+- Show the clock time too: `42m (~21:40)`.
+- Show "–" while idle or before the rate is known (the first minute), not a huge number.
+- Add "≈ 1,240 kills to level" when the EXP per kill on this map is known.
+
+## 6. Map tier list (Maps tab)
+
+Two lists side by side or switched: **EXP/h** and **mesos/h**, one row per map, built from `byMap` in the
+history (1) plus the current session.
+
+- **Rate** = total gained ÷ total *active* time on that map (auto-pause matters here), not an average of
+  session rates, so a 5-minute visit doesn't count as much as a 2-hour one.
+- Maps with under 10 minutes of data are listed under "Not enough data" at the bottom.
+- **Tiers S/A/B/C/D** are relative to your own best map in the list: S ≥ 90 % of the best, A ≥ 70 %, B ≥ 50 %,
+  C ≥ 30 %, D below that. There are no fixed numbers, because good EXP/h depends on level and class.
+- **Level problem:** EXP/h from level 30 and level 60 can't be compared. Options on the tab:
+  - EXP shown as **% of a level per hour** (uses the logged `expRequirement`), which compares across levels
+    much better. This is the default.
+  - A date range: last 7 days / 30 days / all.
+- **Mesos/h** choice: picked-up mesos only, or **+ item value** (NPC or FM prices, same choice as goals),
+  **− potions**. That is the same "worth" as the meso goal.
+- Each row shows: tier, map, rate, hours played there, kills/h, and best mob if known (meowdb).
+- Rows from old sessions without `byMap` are marked "≈".
+
+## 7. Session history graph (History tab)
+
+- **Group by:** day (local time) or session.
+- **Metric:** EXP gained, EXP/h, mesos picked up, mesos/h, profit, play time, levels gained.
+- **Range:** 7 days / 30 days / 90 days / all.
+- Bars, with a hover tooltip (date, value, maps played). By day, a session that crosses midnight counts on the
+  day it started. The current session appears as the last bar, drawn lighter, and updates live.
+- Clicking a bar (by session) shows that session's details: maps, drops, potions, deaths.
+- Drawn with plain WPF shapes on a canvas, no charting library: it is a single bar chart, and a library would
+  add size and a dependency for that alone.
+
+## 8. EXP and meso goals (Goals tab)
+
+Goals are kept in `goals.json` and add up **across sessions and restarts** until reached or removed. Each goal
+also has *Count only this session* for short targets.
+
+**EXP goal**, one of:
+
+- Gain *X* EXP.
+- Finish this level / reach *X* % of this level.
+- (Later) reach level *N*: needs the level number read from the status bar, which no reader does yet.
+
+**Meso goal: "worth" of *X* mesos**, where worth is:
+
+> mesos picked up
+> \+ value of items looted (the *price option* below)
+> − cost of potions used
+
+- **Price option** for items: *NPC price*, *FM price*, or *best of both* per item, with NPC used as the
+  fallback when an FM price is missing. Items with no price at all count as 0, and the goal says "3 items
+  unpriced" so you know the number is low.
+- Per item, *exclude from goal* (e.g. quest items you won't sell).
+- Option: use the **inventory meso count** instead of picked-up mesos, when known. That includes NPC spending,
+  so it is the true change in your wallet.
+- Potion cost uses NPC buy prices from Settings → *Prices*. Until the quick-slot reader exists (README,
+  Status), potions used is 0, and the goal shows "potion use not tracked yet".
+
+**Display.** Progress bar with the current amount, the % done and an ETA at the current rate. It pauses with
+auto-pause. The header (5) and compact mode (4) show a short version. When a goal is reached, panels flash
+once and the goal is marked done with the date. There is no sound unless that gets added later.
+
+**Tests:** worth calculation with each price option, exclusions, unpriced items, progress carried over a
+restart, ETA while idle.
+
+---
+
+## Open questions
+
+1. **Meso goal, "options used":** read as *potions/consumables used* (subtracted) and the *price option*
+   (NPC/FM). Is that what was meant?
+2. **Tier list baseline:** is "% of a level per hour" a good default for EXP, or should raw EXP/h with a level
+   filter be the default?
+3. **Main screen:** is the stats window the right place, or should the dashboard be its own window?
+4. **Idle threshold:** is 3 minutes a good default?
