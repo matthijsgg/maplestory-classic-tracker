@@ -34,12 +34,17 @@ public sealed class PickupLogTracker(PickupLogParser parser, TimeProvider? time 
     private Dictionary<int, Line> _lines = new();
     private int _read;
 
-    /// <summary>The log as read now (any order). Returns the messages counted now.</summary>
+    /// <summary>The log as read now (any order). Returns the messages counted now, top (oldest) first.</summary>
+    /// <remarks>
+    /// A party bonus line is returned right after the EXP line above it (that line is counted first if it wasn't
+    /// yet), so the kill it belongs to is always counted before it.
+    /// </remarks>
     public IReadOnlyList<PickupEvent> Feed(IReadOnlyList<PickupLogLine> current)
     {
         _read++;
         var now = _time.GetUtcNow();
-        var events = new List<PickupEvent>();
+        var events = new List<(int Row, PickupEvent Event)>();
+        _expWithoutBonus.Clear();
         var readings = current.GroupBy(c => c.Row).Select(g => g.First())
             .Select(c => new Reading(c.Row, c.Text, parser.Parse(c.Text))).ToList();
 
@@ -52,7 +57,7 @@ public sealed class PickupLogTracker(PickupLogParser parser, TimeProvider? time 
                 line.Add(r, _read, now);
                 continue;
             }
-            if (line is not null) Commit(line, events); // another message took its place
+            if (line is not null) Commit(r.Row, line, events); // another message took its place
             lines[r.Row] = new Line(r, _read, now);
         }
 
@@ -60,14 +65,38 @@ public sealed class PickupLogTracker(PickupLogParser parser, TimeProvider? time 
         {
             if (_read - line.LastRead >= GoneAfterMissedReads && now - line.LastSeen >= GoneAfter)
             {
-                Commit(line, events);
+                Commit(row, line, events);
                 lines.Remove(row);
             }
-            else if (line.Ready) Commit(line, events);
+            else if (line.Ready) Commit(row, line, events);
         }
+
+        // A bonus line belongs to the EXP line right above it: count that one first, even when not sure of it yet.
+        foreach (var (row, ev) in events.ToList())
+            if (ev.Kind == PickupKind.ExpBonus && lines.TryGetValue(row - 1, out var above) && !above.Committed &&
+                above.Best() is { Kind: PickupKind.Exp })
+                Commit(row - 1, above, events);
+
+        // An EXP line with another message right under it had no bonus line.
+        foreach (var (row, line) in lines)
+        {
+            if (line is not { Committed: true, BelowChecked: false, Counted.Kind: PickupKind.Exp }) continue;
+            if (!lines.TryGetValue(row + 1, out var below) || below.Best() is not { } next) continue;
+            line.BelowChecked = true;
+            if (next.Kind != PickupKind.ExpBonus) _expWithoutBonus.Add(line.Counted.Amount);
+        }
+
         _lines = lines;
-        return events;
+        return events.OrderBy(e => e.Row).Select(e => e.Event).ToList();
     }
+
+    private readonly List<long> _expWithoutBonus = new();
+
+    /// <summary>
+    /// From the last <see cref="Feed"/>: amounts of EXP lines (counted now or before) found to have another message
+    /// right under them, so no party bonus line.
+    /// </summary>
+    public IReadOnlyList<long> ExpWithoutBonus => _expWithoutBonus;
 
     public void Reset() => _lines = new();
 
@@ -106,11 +135,12 @@ public sealed class PickupLogTracker(PickupLogParser parser, TimeProvider? time 
         return best;
     }
 
-    private static void Commit(Line line, List<PickupEvent> events)
+    private static void Commit(int row, Line line, List<(int Row, PickupEvent Event)> events)
     {
         if (line.Committed || line.Best() is not { } ev) return;
         line.Committed = true;
-        events.Add(ev);
+        line.Counted = ev;
+        events.Add((row, ev));
     }
 
     private sealed record Reading(int Row, string Text, PickupEvent? Event)
@@ -138,6 +168,12 @@ public sealed class PickupLogTracker(PickupLogParser parser, TimeProvider? time 
         public int LastRead { get; private set; }
         public DateTimeOffset LastSeen { get; private set; }
         public bool Committed { get; set; }
+
+        /// <summary>The message counted for this line, once committed.</summary>
+        public PickupEvent? Counted { get; set; }
+
+        /// <summary>For a counted EXP line: whether the line under it has been looked at for a bonus.</summary>
+        public bool BelowChecked { get; set; }
 
         public void Add(Reading r, int read, DateTimeOffset now)
         {

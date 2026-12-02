@@ -252,7 +252,9 @@ internal static class StatRowsView
             }
             case RowKind.Trend:
             {
-                var trend = new TrendView { Height = Math.Round(size * 1.25), Margin = new Thickness(0, 0, 0, size * 0.4) };
+                // Centred between the big number above (whose line box ends below its baseline) and the next row
+                // (whose text starts below the top of its line box): more room above than below.
+                var trend = new TrendView { Height = Math.Round(size * 1.25), Margin = new Thickness(0, size * 0.25, 0, size * 0.15) };
                 trend.Show(row.Trend ?? [], accent);
                 yield return Span(trend);
                 break;

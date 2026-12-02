@@ -1,0 +1,115 @@
+using MapleTracker.Core.Tracking;
+using Microsoft.Extensions.Time.Testing;
+
+namespace MapleTracker.Core.Tests;
+
+/// <summary>Who could share your EXP during a stretch of a simulated session.</summary>
+public enum PartyPhase
+{
+    /// <summary>Not in a party: no party panel.</summary>
+    NoParty,
+
+    /// <summary>Partner on the map and fighting: every kill shared.</summary>
+    Shared,
+
+    /// <summary>Partner on the map but AFK: lit in the panel, yet not eligible, so solo EXP.</summary>
+    Afk,
+
+    /// <summary>Partner on another map: grey in the panel, solo EXP.</summary>
+    Away,
+}
+
+/// <summary>Whether the yellow party bonus lines are read.</summary>
+public enum BonusLines
+{
+    Read,
+    SometimesMissed,
+    NeverRead,
+}
+
+/// <summary>One simulated kill: what really happened.</summary>
+internal sealed record SimKill(int Stretch, PartyPhase Phase, MobInfo Mob, long Share, long Bonus, bool MessageSeen, bool BonusRead = false)
+{
+    public KillRegime Expected => Phase == PartyPhase.Shared ? KillRegime.Shared : KillRegime.Solo;
+}
+
+/// <summary>
+/// A party session built on the formula in docs/PARTY-EXP-PLAN.md, section 1: per kill a random damage split
+/// (30% of the kills the partner does all the damage), share = max(1, round(E × (0.8 r + 0.2 d))) and
+/// bonus = max(1, round(share × b)). Fed to a <see cref="KillTracker"/> as <see cref="TrackerSession"/> would:
+/// the party panel, the EXP message (sometimes missed), its bonus line (read, sometimes missed, or never) and
+/// the status bar half a second later, a kill every 2.6–4.6 s (a message read within 2 s of a missed kill can be
+/// taken for that kill's, see KillTracker.Explain).
+/// </summary>
+internal sealed class PartySimulator(FakeTimeProvider time, KillTracker tracker, IReadOnlyList<MobInfo> mobs, int seed,
+    string map)
+{
+    private readonly Random _rng = new(seed);
+
+    public int MyLevel { get; init; } = 25;
+    public int PartnerLevel { get; init; } = 25;
+    public double BonusRatio { get; init; } = 0.1;
+
+    /// <summary>Chance an EXP message fades before it is read.</summary>
+    public double DropMessages { get; set; }
+
+    /// <summary>With <see cref="BonusLines.SometimesMissed"/>: the chance a bonus line isn't read.</summary>
+    public double MissBonusLines { get; set; } = 0.3;
+
+    public List<SimKill> Kills { get; } = [];
+    public int Stretch { get; private set; }
+
+    public void Run(PartyPhase phase, int kills, BonusLines lines)
+    {
+        Stretch++;
+        for (var i = 0; i < kills; i++)
+        {
+            var mob = mobs[_rng.Next(mobs.Count)];
+            tracker.PartyPanel(phase switch
+            {
+                PartyPhase.NoParty => null,
+                PartyPhase.Away => new PartyPanelState(2, 1),
+                _ => new PartyPanelState(2, 2),
+            });
+
+            long share, bonus;
+            if (phase == PartyPhase.Shared)
+            {
+                var r = MyLevel / (double)(MyLevel + PartnerLevel);
+                var d = _rng.NextDouble() < 0.3 ? 0 : _rng.NextDouble();
+                share = Math.Max(1, PartyNaming.RoundHalfUp(mob.Exp * (0.8 * r + 0.2 * d)));
+                bonus = Math.Max(1, PartyNaming.RoundHalfUp(share * BonusRatio));
+            }
+            else
+            {
+                share = mob.Exp;
+                bonus = 0;
+            }
+
+            var seen = _rng.NextDouble() >= DropMessages;
+            var bonusRead = bonus > 0 && lines switch
+            {
+                BonusLines.Read => true,
+                BonusLines.SometimesMissed => _rng.NextDouble() >= MissBonusLines,
+                _ => false,
+            };
+            if (seen)
+            {
+                tracker.Kill(share, map);
+                if (bonusRead) tracker.Bonus(bonus, map);
+                else if (bonus == 0 && lines != BonusLines.NeverRead) tracker.NoBonus(share, map);
+            }
+            else if (bonusRead)
+            {
+                tracker.Bonus(bonus, map);
+            }
+            time.Advance(TimeSpan.FromSeconds(0.5));
+            tracker.BarGain(share + bonus, map);
+            time.Advance(TimeSpan.FromSeconds(2.1 + _rng.NextDouble() * 2));
+            Kills.Add(new SimKill(Stretch, phase, mob, share, bonus, seen, bonusRead));
+        }
+    }
+
+    /// <summary>Lets everything settle (the bar's grace periods), as at the end of a stretch.</summary>
+    public void Pause() => time.Advance(TimeSpan.FromSeconds(30));
+}

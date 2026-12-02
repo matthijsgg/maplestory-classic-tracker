@@ -7,6 +7,12 @@ public enum PickupKind
     Mesos,
     Item,
     Exp,
+
+    /// <summary>
+    /// The party bonus: a yellow line right under the EXP line of a kill shared with the party. Its wording is not
+    /// confirmed yet (docs/PARTY-EXP-PLAN.md, Step 0), so the default pattern only guesses it.
+    /// </summary>
+    ExpBonus,
 }
 
 public sealed record PickupEvent(PickupKind Kind, long Amount, string? ItemName = null, string? Tab = null);
@@ -40,6 +46,16 @@ public sealed class PickupPatterns
         @"(?:gained\s+experience|received\s+E\S{1,3}P)\s*\(\s*\+?\s*(?<amount>[\d.,]+)\s*\)",
     ];
 
+    /// <summary>
+    /// The yellow party bonus line. Not yet seen on screen: these defaults accept "Bonus EXP (+4)", "Party Bonus (+4)",
+    /// "You received bonus EXP (+4)" and "(+4) Party Bonus" (not an item "Bonus Box (+1) earned"). Checked before <see cref="Exp"/>.
+    /// </summary>
+    public List<string> BonusExp { get; set; } =
+    [
+        @"bonus\b[^()]{0,24}\(\s*\+?\s*(?<amount>[\d.,]+)\s*\)(?!\s*earned)",
+        @"^\(\s*\+\s*(?<amount>[\d.,]+)\s*\)\s*(?:party\s+)?bonus",
+    ];
+
     /// <summary>Earlier default patterns, replaced by the current defaults when settings are loaded.</summary>
     private static readonly Dictionary<string, string> Replaced = new()
     {
@@ -70,6 +86,7 @@ public sealed class PickupLogParser
     {
         patterns ??= new PickupPatterns();
         _patterns = patterns.Mesos.Select(p => (PickupKind.Mesos, Compile(p)))
+            .Concat((patterns.BonusExp ?? []).Select(p => (PickupKind.ExpBonus, Compile(p))))
             .Concat(patterns.Exp.Select(p => (PickupKind.Exp, Compile(p))))
             .Concat(patterns.Items.Select(p => (PickupKind.Item, Compile(p))))
             .ToArray();
@@ -132,7 +149,7 @@ public sealed class PickupLogParser
             .Replace("rnesos", "mesos", StringComparison.Ordinal)); // an m read as "rn"
 
     /// <summary>The fixed words the message patterns need ("You have" is optional in all of them).</summary>
-    private static readonly string[] MessageWords = ["gained", "mesos", "received", "EXP", "earned"];
+    private static readonly string[] MessageWords = ["gained", "mesos", "received", "EXP", "earned", "bonus"];
 
     /// <summary>
     /// Repairs the fixed words of the messages when the reader lost a letter or two ("?ceived", "ga?ned",

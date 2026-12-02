@@ -48,7 +48,8 @@ public sealed record EngineDiagnostics(
     IReadOnlyList<string>? QuickSlots = null,
     IReadOnlyDictionary<string, long>? QuickSlotsUsed = null,
     string? StretchedFrom = null, // the window's size when the game stretches its picture to fill it
-    string? RawLevel = null);
+    string? RawLevel = null,
+    string? PartyPanel = null); // "2 rows, 1 lit", "none", or null when not read
 
 /// <summary>
 /// The read loop: locate the game window → find UI elements (every few seconds, or when readings fail) →
@@ -59,6 +60,7 @@ public sealed class TrackerEngine
 {
     private static readonly TimeSpan FindEvery = TimeSpan.FromSeconds(10);
     private static readonly TimeSpan FindAfterFailing = TimeSpan.FromSeconds(3);
+    private static readonly TimeSpan PartyPanelEvery = TimeSpan.FromSeconds(1);
     private const int MaxFramesKept = 80;
 
     private readonly AppSettings _settings;
@@ -99,6 +101,9 @@ public sealed class TrackerEngine
     private int? _prevHp, _prevMp;
     private string? _prevMap, _mapCandidate;
     private int _prevLevelUps, _prevDeaths;
+    private long _prevBonusUnread;
+    private DateTimeOffset _lastPartyRead = DateTimeOffset.MinValue;
+    private string? _partyRead;
 
     public TrackerEngine(AppSettings settings, Func<TrackerSession> session, TimeProvider? time = null)
     {
@@ -229,6 +234,7 @@ public sealed class TrackerEngine
         // Pickup log.
         IReadOnlyList<string> pickupSeen = [];
         IReadOnlyList<PickupEvent> pickupsCounted = [];
+        IReadOnlyList<string> pickupsCountedText = [];
         int pickupsUnread = 0;
         var pickupArea = _pickups.SearchArea(w, h, _layout, now);
         if (Copy(view, full, pickupArea) is { } pickupCopy && _pickupGate.ShouldRead(pickupCopy, now))
@@ -238,6 +244,7 @@ public sealed class TrackerEngine
             pickupSeen = _pickups.LastSeen;
             pickupsUnread = _pickups.LastUnread;
             pickupsCounted = session.FeedPickupLog(pickupLines);
+            if (DiagnosticsDirectory is not null) pickupsCountedText = DescribeCounted(session, pickupsCounted);
             // Lines on screen (counted now or before) mean the log is there: keep reading it closely.
             _pickupGate.ReadDone(sw.Elapsed, foundSomething: pickupLines.Count > 0);
 
@@ -268,6 +275,21 @@ public sealed class TrackerEngine
             }
         }
 
+        // Party panel, under the minimap. No panel means no party, so it is only read while nothing is likely to cover
+        // it: the status bar reads (no loading screen) and the inventory is closed.
+        if (_minimapTitle is not null && _mesoLabel is null && _lastReading?.HasExp == true &&
+            now - _lastPartyRead >= PartyPanelEvery)
+        {
+            _lastPartyRead = now;
+            var area = PartyPanelReader.SearchArea(_minimapTitle, w, h);
+            if (Copy(view, full, area) is { } copy)
+            {
+                var party = PartyPanelReader.Read(copy);
+                session.FeedPartyPanel(party?.Members, party?.Lit ?? 0);
+                _partyRead = party?.ToString() ?? "none";
+            }
+        }
+
         // Inventory mesos (only while the inventory is open).
         long? inventoryMesos = null;
         if (_mesoLabel is not null)
@@ -295,7 +317,7 @@ public sealed class TrackerEngine
 
         if (DiagnosticsDirectory is { } diagDir)
             await RecordDiagnosticsAsync(diagDir, view, full, now, session, reading, pickupSeen, pickupsCounted,
-                pickupsUnread, mapRead, inventoryMesos, slotReads);
+                pickupsCountedText, pickupsUnread, mapRead, inventoryMesos, slotReads);
 
         var readable = _lastReading?.HasExp == true;
         return new EngineStatus(EngineState.Reading, window, readable ? "Reading" : "Status bar unreadable");
@@ -331,8 +353,8 @@ public sealed class TrackerEngine
 
     private async Task RecordDiagnosticsAsync(string directory, GameView view, Frame? full, DateTimeOffset now,
         TrackerSession session, StatusBarReading? reading, IReadOnlyList<string> pickupSeen,
-        IReadOnlyList<PickupEvent> pickupsCounted, int pickupsUnread, string? mapRead, long? inventoryMesos,
-        IReadOnlyList<QuickSlotReading> slotReads)
+        IReadOnlyList<PickupEvent> pickupsCounted, IReadOnlyList<string> pickupsCountedText, int pickupsUnread,
+        string? mapRead, long? inventoryMesos, IReadOnlyList<QuickSlotReading> slotReads)
     {
         if (!ReferenceEquals(session, _shotSession))
         {
@@ -340,7 +362,9 @@ public sealed class TrackerEngine
             _shotSession = session;
             _prevLevelUps = session.Exp.LevelUps;
             _prevDeaths = session.Exp.Deaths;
+            _prevBonusUnread = session.BonusUnreadCount;
         }
+        var bonusUnread = session.BonusUnreadCount;
         var signals = new ScreenshotSignals(
             StatusReadable: _lastReading?.HasExp == true,
             PickupLineUnread: pickupsUnread > 0,
@@ -352,7 +376,9 @@ public sealed class TrackerEngine
             LevelUp: session.Exp.LevelUps > _prevLevelUps,
             Death: session.Exp.Deaths > _prevDeaths,
             QuickSlotUnknownDigit: slotReads.Any(r => r.HasUnknownDigit),
-            LevelUnknownDigit: reading?.Level?.HasUnknownDigit == true);
+            LevelUnknownDigit: reading?.Level?.HasUnknownDigit == true,
+            ExpBonusUnread: bonusUnread > _prevBonusUnread);
+        _prevBonusUnread = bonusUnread;
         if (reading?.Hp is not null) _prevHp = reading.Hp;
         if (reading?.Mp is not null) _prevMp = reading.Mp;
         if (mapRead is not null) _prevMap = mapRead;
@@ -384,9 +410,9 @@ public sealed class TrackerEngine
             // Every line read, recognised or not: lines with '?' show which characters still need templates.
             foreach (var line in pickupSeen)
                 if (!_diagPickupText.Contains(line) && _diagPickupText.Count < 200) _diagPickupText.Add(line);
-            // What was counted, to compare with what was read.
-            foreach (var e in pickupsCounted)
-                if (_diagPickupCounted.Count < 200) _diagPickupCounted.Add(PickupScore.Describe(e));
+            // What was counted, to compare with what was read (kills with their party bonus and regime).
+            foreach (var e in pickupsCountedText)
+                if (_diagPickupCounted.Count < 200) _diagPickupCounted.Add(e);
             if (saved is not null) _diagFramesSaved.Add(saved);
             // Per slot: the confirmed count, and the reading when it differs ("r0c3 150 (read 15?)").
             var slotsNow = (_quickSlots?.Slots ?? []).Select(slot =>
@@ -401,8 +427,22 @@ public sealed class TrackerEngine
                 inventoryMesos ?? _diag?.InventoryMesos, [], [],
                 QuickSlots: slotsNow, QuickSlotsUsed: new Dictionary<string, long>(_slotCounts.Used),
                 StretchedFrom: _windowSize != _frameSize ? $"{_windowSize.W}x{_windowSize.H}" : null,
-                RawLevel: r?.Level?.Raw ?? _diag?.RawLevel);
+                RawLevel: r?.Level?.Raw ?? _diag?.RawLevel,
+                PartyPanel: _partyRead);
         }
+    }
+
+    /// <summary>
+    /// The messages counted, as diag.log writes them: "Mesos 14", "Item 1 Tree Branch", and kills as the kill tracker
+    /// sees them ("Exp 40+4 shared", "Exp 19 solo"; a "?" after the bonus: from the bar, its line unread), and bonus
+    /// lines as read ("ExpBonus 4").
+    /// </summary>
+    private static IReadOnlyList<string> DescribeCounted(TrackerSession session, IReadOnlyList<PickupEvent> counted)
+    {
+        var kills = counted.Count(e => e.Kind == PickupKind.Exp);
+        var described = kills > 0 ? session.DescribeRecentKills(kills) : [];
+        var next = 0;
+        return counted.Select(e => e.Kind == PickupKind.Exp && next < described.Count ? described[next++] : PickupScore.Describe(e)).ToList();
     }
 
     /// <summary>A rise larger than natural regeneration: a potion (or a heal).</summary>

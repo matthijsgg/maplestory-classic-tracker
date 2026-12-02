@@ -33,6 +33,38 @@ themselves could not be fetched from the build environment, so this is from sear
   party the bonus is a **separate line in yellow** under the EXP line. The exact wording and colour still need a
   screenshot (Step 0).
 
+### First party session (2026-12-02, 13:59–14:08)
+
+A short session as a level 25 Swordsman ("Huismus", party leader) with diagnostics on. Source:
+`samples/user/diag.log` (entries from 12:58 UTC) and the 13 `samples/user/diag-frames/frame-20261202-*.png`.
+Times below are local (UTC+1). `samples/` is gitignored, so this data exists only on the user's machine.
+
+**No kill was seen being shared.** Taken together:
+- **ZapTax**, the other party member, is greyed out in every frame (grey name, empty grey HP bar). So they were never on
+  the same map and channel, or were offline. As a result, the whole session was *solo while in a party*.
+- **Senithz** joined and left the party between 14:01:30 and 14:03:14 (the chat lines appear in between). No
+  saved frame shows them in the party panel.
+- No yellow line in the pickup log in any frame. Every EXP line is white and repeats a fixed amount:
+  Rain-Forest East 1, 13, 19; Forest East 2, 8, 12, 13, 15, 19; Blue Mushroom Forest 4, 7, 12, 35.
+- The only odd amounts are **+20 and +5, once each, at 14:02:53** in the Blue Mushroom Forest, inside the
+  Senithz window. The bar rose 42 there while those lines add up to 25. They could be duo shares of a
+  35 and a 7 mob, but no frame covers that moment, so it stays unconfirmed. (The tracker counted the +20 and dropped the +5.)
+
+So the yellow line's wording and colour are **still unknown**. This session did, however, turn up two signals the plan did not have:
+
+- **The party panel** sits right under the minimap (at 1366×768: x 0–165, y ≈ 150–190 when the minimap
+  is collapsed, ≈ 212–250 when it's expanded). It has one row per member: a star for the leader, the name, an HP bar.
+  Your own row has a white name and a red bar. A member who can't share (another map or channel, or
+  offline) has a **grey name and an empty grey bar**. It's still unknown how a member on your map looks;
+  probably a white name and their own red bar. See 3.2, signal 0.
+- **Chat system lines** `'Senithz' has joined the party.` / `'Senithz' have left the party.` (sic, "have")
+  in salmon/pink in the chat box. They mark when the party changes, but the chat can scroll or be hidden.
+
+Two things limit what this session can tell us. After the switch to 1920×1080 at ~14:03:45, no pickup line
+was read; those reading problems are being handled separately, so only the 1366×768 part counts here. Also,
+diagnostic frames are saved only on triggers, about one every 20 s at most, and they missed the only party
+moment completely. Step 0 needs a continuous recording.
+
 ### What other trackers do
 
 - meowdb's [Grind Tracker](https://meowdb.com/msclassic/grind-tracker) estimates kills as
@@ -89,6 +121,13 @@ That is a few thousand small records per session at most. The recent-window logi
 
 ### 3.2 Regime signals, strongest first
 
+0. **The party panel** (seen 2026-12-02, see section 1). No panel, or no member besides you with a
+   lit name ⇒ `Solo`, with certainty: nobody can be eligible. This covers the common case of being in a party
+   with a partner who is away, which was the whole of the first session. A lit partner doesn't mean
+   `Shared`: an AFK partner on the same map isn't eligible but still shows. Signal 1 decides that.
+   The panel is cheap to read: find the rows below the minimap and test name and bar pixels for grey versus colour.
+   Read it every 1–2 s. The number of rows changing marks a new party episode (3.4), as do the chat
+   lines "has joined / have left the party" when they're visible.
 1. **The yellow bonus line** (confirmed to exist). An EXP line with a bonus line right under it ⇒ `Shared`.
    `bonus / share` gives b, so the number of eligible members (10/20/30%, +5% steps for hitters). An EXP line
    whose next row is another message ⇒ `Solo`. Exact for every message, with no mob data needed.
@@ -100,13 +139,15 @@ That is a few thousand small records per session at most. The recent-window logi
    is a missed bonus line, not a missed kill.
 3. **Exact mob EXP** (when mob data is available): `amount == roundHalfUp(E × k)` for a mob on the map ⇒
    `Solo`, *if* the kills around it in time are also solo-like. This guards against a share that matches by chance.
-4. **Pattern, without mob data.** Solo amounts on a map are a few values that repeat exactly. Shared amounts
-   spread. Over a window of the last ~10 kills on the map: ≤ 3 distinct values, each seen ≥ 2× ⇒ `Solo`.
-   Many distinct values ⇒ `Shared`. Switch only after ~4 kills agree (hysteresis), and label the kills in
+4. **Pattern, without mob data.** Solo amounts on a map are a fixed set of values that repeat exactly. Shared
+   amounts spread. Don't cap the number of distinct values: the first session had **6 solo values on Forest
+   East** (2, 8, 12, 13, 15, 19) and 4 in the Blue Mushroom Forest. Test instead whether new kills repeat
+   amounts already seen on the map. Over the last ~10 kills on the map, ≥ 8 that equal an earlier solo-like amount ⇒
+   `Solo`. Mostly new values ⇒ `Shared`. The first session's 1366×768 stretch is the solo baseline to tune this on. Switch only after ~4 kills agree (hysteresis), and label the kills in
    between `Unknown`. Weak spot: in a party, mobs you didn't hit at all give a fixed "floor" amount (see
    3.4) that also repeats, so a partner doing all the killing looks solo. Signal 1 resolves this. Signal 4 is only a fallback for stretches where the yellow line can't be read.
    Without them, show such stretches as unknown rather than guess.
-5. *(Optional, only if screenshots show it)* a party marker on screen, e.g. party HP bars. Not planned until Step 0 shows one.
+(The earlier idea of a party marker on screen is now signal 0.)
 
 ### 3.3 Missed kills (status bar EXP without a message)
 
@@ -139,8 +180,8 @@ amounts for mob X then lie in a **band**:
 - **Kills** keeps meaning "mobs that gave you EXP", including a partner's kills on the same map. The README says so.
 - Kill list: solo lines as today ("12× Slime"). Shared kills are one line per mob, or per map without mob data:
   `≈ 23× Slime (party, avg 7.4 EXP)` or `23× party kills, avg 7.4 EXP (5–11)`. No more one line per amount.
-- A small "solo / party" indicator, from the regime of the last kills, so the user sees when the partner
-  dropped out.
+- A small "solo / party" indicator, so the user sees when the partner dropped out. It comes from the party
+  panel (signal 0) when the panel is readable, and otherwise from the regime of the last kills.
 - *(Optional, once floors are reliable)* "mobs you hit" vs "kills by others": amounts above the floor mean you
   did damage. This says nothing about who got the last hit, so label it as hits.
 
@@ -153,6 +194,13 @@ Shared kills from earlier sessions can then be named once meowdb data arrives.
 ## 4. Steps
 
 ### Step 0: Real party data (**needs the user**)
+A first attempt on 2026-12-02 had no partner on the map, so no shared kill (see section 1). It did give a solo-in-party
+baseline and the party panel. For the next attempt:
+- Stay at one resolution for the whole recording. Use 1366×768 until the 1920×1080 reading fixes are in.
+- Check that the partner's name in the party panel is **lit**, not grey, before starting phase 1.
+- Keep the chat box showing the *All* tab, so the join/leave lines are captured.
+- Use a continuous recording. The trigger-based diag frames missed the only party moment last time.
+
 A duo session of ~10–15 min with diagnostics on, using *Record pickup log* (make its length a setting, or
 run it several times). Write down the times of each phase:
 1. both fighting on one map;
@@ -162,7 +210,8 @@ run it several times). Write down the times of each phase:
 5. *(if possible)* a third member.
 
 From it we need: frames with the yellow bonus line (its exact wording, colour and whether it is always
-directly under its EXP line), confirmation that partner kills give you a message, and the bar-vs-message totals (`kills.Exp`,
+directly under its EXP line), the party panel with a lit partner, with an AFK partner and with an away partner (is AFK
+visible there at all?), confirmation that partner kills give you a message, and the bar-vs-message totals (`kills.Exp`,
 `exp.GainedSession`, `OtherExp`, `EstimatedMissed`) per phase. Label `truth.json` as for the pickup replay,
 with the regime per message. That recording becomes the regression test for everything below.
 
@@ -170,7 +219,8 @@ with the regime per message. That recording becomes the regression test for ever
 - **Vision:** let `InkMask.ShadowedText` also accept yellow ink (high R and G, low B, with the same shadow and
   contrast test), or build a second yellow mask and merge the lines. Keep a colour tag per line
   (`PickupLogLine.Yellow`). Check that grass, hay and leaves (yellow-green) don't turn into text: the samples in
-  `samples/user` plus the Step 0 frames. Add any glyphs the yellow line uses that the font lacks
+  `samples/user` plus the Step 0 frames. `frame-20261202-140102-pickup.png` is a hard case: yellow and olive
+  leaves sit right behind the EXP lines, and about 900 of their pixels pass a plain R, G > 200, B < 120 test. Add any glyphs the yellow line uses that the font lacks
   (`Calibrate build-pickup`).
 - **Parser:** a `BonusExp` pattern list in `PickupPatterns` for the wording from Step 0, and
   `PickupKind.ExpBonus`.
@@ -183,7 +233,9 @@ with the regime per message. That recording becomes the regression test for ever
 - Tests: parser cases, plus a test that party kills leave no unexplained bar EXP and no phantom missed kills.
 
 ### Step 2: Regime per kill
-Per-kill records and the classifier in 3.2: signal 1, then 3, then 4. Use the hysteresis there. Log the regime per
+A **party panel reader** (signal 0): find the rows under the minimap, and read each row's name and whether it's lit. Use the
+2026-12-02 frames (1366×768, minimap collapsed and expanded, and 1920×1080) as the first test images.
+Then per-kill records and the classifier in 3.2: signal 0, then 1, then 3, then 4. Use the hysteresis there. Log the regime per
 counted EXP message in `diag.log` (`read.PickupCounted`: `Exp 40+4 shared`).
 Tests use a **simulator** built on the formula in section 1. It generates a duo session with random damage
 splits, an AFK stretch and an away stretch, with the bonus line read, sometimes missed, and never read. Assert the counts (always
@@ -205,9 +257,52 @@ Remove `PartyShareLimit`.
 ### Step 6: Saved data and docs
 `SessionLog` as in 3.6. Add a README note on what "Kills" means in a party and that party names are always "≈".
 
+### Progress (2026-12-02)
+
+Built and tested with the simulator (`tests/MapleTracker.Core.Tests/PartySimulator.cs`), not yet with a real duo
+session. Everything below still needs checking against Step 0.
+
+- **Step 1**, the tracker side: `PickupKind.ExpBonus` with a *guessed* default pattern (`PickupPatterns.BonusExp`:
+  "Bonus EXP (+4)", "Party Bonus (+4)", "(+4) Party Bonus"). `PickupLogTracker` counts a bonus line right after the
+  EXP line above it, and reports EXP lines with another message right under them (`ExpWithoutBonus`).
+  `KillTracker.Bonus` pairs it with its kill, and a bonus line without an EXP line becomes a missed shared kill that
+  takes its bar EXP. The `exp-bonus-unread` screenshot reason and the rounding fix (2.5) are in. **Not done:** the
+  yellow ink mask and glyphs. They need real yellow lines to check against leaves and grass, so the reader doesn't
+  see the line yet.
+- **Step 2**: `PartyPanelReader` finds the panel by its HP bars, without OCR, and reads each row as lit or grey. It
+  is right on all nine 2026-12-01/02 frames tried (both minimap sizes, 1920×1080), and returns nothing under the
+  inventory or a loading screen. Each kill gets a regime (`KillRegimes`) and is logged as `Exp 40+4 shared`. One
+  signal is new beyond 3.2: the bar works both ways. Bar EXP the size of a bonus right after a kill is its unread
+  bonus line (shared). A kill whose message the bar matched exactly, with nothing left over, had no bonus (solo).
+  With the yellow line never read, that alone gets every simulated stretch right after the switch (AFK partner
+  included). No panel means no party (confirmed by the user, question 6), so solo; the panel isn't read while
+  the inventory is open or on a loading screen, which can cover it. A bonus line read always means a party (user,
+  2026-12-02): read while no panel is found, the panel counts as covered, for the kills since it went too, until
+  it is seen again. The line-under evidence is only trusted once
+  a bonus line has been read.
+- **Step 3**: missed kills use the last 15 kills on the map within 3 min, of the regime current then. A count is
+  only taken if the recent min and max kill can add up to the missing EXP; of those counts, the one nearest
+  EXP ÷ average wins. The median overcounted shares. Two older faults came up in the simulator and are fixed: a
+  message could explain a missed kill's bar EXP, or a bonus left over from the kill before. Each double-counted
+  a missed kill. A message now only takes bar EXP from the last 2 s, at least its own size.
+- **Step 4**: `KillLine` has `Regime`, `Min`, `Max`, `Map` and `Average`. Party lines show as `23× party kills ·
+  Forest East, avg 7.4 (5–11)` or `≈ Slime (party)`, with a "Party:" row in the Kills panel. The README is updated.
+- **Step 5**: `PartyNaming` uses floors, bands and episodes, and `PartyShareLimit` is gone. Small shares leave r
+  loose (0.50 and 0.55 both fit), so every r that scores close to the best is kept. A kill is named only from
+  what all of them allow, and episodes with mostly 1–2 EXP shares aren't named at all. Over 5 party setups ×
+  40 seeds no kill was named wrong. 21–78% were named one mob (none with 3–8 EXP mobs), most of the rest "X or Y".
+- **Step 6**: `sessions.jsonl` keeps `expAmountsByMap` (all kills), plus `soloAmountsByMap`, `partyAmountsByMap`
+  and `partyEpisodes` (bonus %, floors, members).
+
 ## 5. Open questions for the user
 
 1. ~~Is the bonus shown separately?~~ Yes, a yellow line. Still needed: a screenshot with its exact text.
+   The 2026-12-02 session didn't capture one (no partner on the map).
 2. Do kills by a partner on the same map show up in your log? (Expected: yes.)
+   Not answered by 2026-12-02 either.
+5. In the 2026-12-02 session, was Senithz on your map and fighting at around 14:02:50? If so, the +20 and +5
+   at 14:02:53 were probably shares. And is ZapTax a second account or a friend who was offline?
+6. ~~Can the party panel be closed or minimised?~~ No (2026-12-02): no panel means no party. Only other windows
+   can cover it (the inventory, seen 2026-12-01).
 3. Should "Kills" stay "mobs that gave you EXP" (today), or should the tracker also try to show "mobs you hit"?
 4. Is 3-member and larger parties worth testing, or is duo the main case?

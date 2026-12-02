@@ -46,6 +46,11 @@ public sealed class MapStats(TimeProvider? time = null)
         return e;
     }
 
+    /// <summary>The names of the items looted on a map (all its lines, whatever the level).</summary>
+    public IReadOnlyList<string> LootedOn(string map) =>
+        _entries.Where(e => MapNames.Comparer.Equals(e.Map, map)).SelectMany(e => e.Drops.Entries).Select(d => d.Item)
+            .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+
     /// <summary>The lines with anything in them, items and potions valued with today's prices; longest first.</summary>
     public IReadOnlyList<MapLine> Lines(PriceBook prices) =>
         _entries.Where(e => !e.IsEmpty)

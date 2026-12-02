@@ -1,0 +1,178 @@
+namespace MapleTracker.Core.Tracking;
+
+/// <summary>
+/// Names the kills on one map from the mobs that live there (docs/PARTY-EXP-PLAN.md, 3.4).
+/// <list type="bullet">
+/// <item>The multiplier (EXP event) is the one that makes the most non-shared kills match a mob's EXP exactly.</item>
+/// <item>Non-shared kills that match exactly are named for sure. Others (shared damage with someone outside the
+/// party lowers the EXP) can only be lower than the mob's EXP: named "≈" when one or two mobs fit.</item>
+/// <item>Shared kills, per party episode: with r = your level / the eligible members' levels, mob X gives a share in
+/// the band round(E·0.8r) … round(E·(0.8r + 0.2)). Kills where you did no damage all give the bottom, the floor,
+/// so floors repeat, and two mobs' floors are in the ratio of their EXP. r is the value whose floors and bands
+/// explain the episode's amounts best; without enough kills (or no good fit) the bands are the widest, 1 … E.
+/// A kill is named when one mob's band holds it, "X or Y" for two, else not at all. Never one picked at random.</item>
+/// </list>
+/// </summary>
+internal static class PartyNaming
+{
+    /// <summary>An episode needs this many kills before r is estimated.</summary>
+    public const int MinEpisodeKills = 10;
+
+    /// <summary>An amount seen this often in an episode is taken as a floor.</summary>
+    public const int FloorRepeats = 3;
+
+    /// <summary>Shares below this are rounded too much to say anything about r: an episode with many is left unnamed.</summary>
+    public const long MinFloor = 3;
+
+    /// <summary>Shares below this round the bonus too much to read its percentage from.</summary>
+    public const long MinShareForRatio = 20;
+
+    /// <summary>The share of the episode's kills r's bands must explain.</summary>
+    private const double MinExplained = 0.9;
+
+    private static readonly double[] Multipliers = [1, 1.1, 1.2, 1.25, 1.3, 1.5, 2, 2.5, 3, 4];
+
+    /// <returns>Per kill (same order): the mob, or null, and whether it is only probable; and the multiplier.</returns>
+    public static (List<(string? Mob, bool Probable)> Names, double Multiplier) Identify(
+        IReadOnlyList<KillRecord> kills, IReadOnlyList<MobInfo> mobs)
+    {
+        var notShared = kills.Where(k => k.Regime != KillRegime.Shared).GroupBy(k => k.Amount)
+            .ToDictionary(g => g.Key, g => g.Count());
+        var best = 1.0;
+        long bestExact = 0;
+        foreach (var x in Multipliers)
+        {
+            var exact = notShared.Where(a => ExactMob(a.Key, mobs, x) is not null).Sum(a => (long)a.Value);
+            if (exact > bestExact)
+            {
+                best = x;
+                bestExact = exact;
+            }
+        }
+
+        var names = new (string? Mob, bool Probable)[kills.Count];
+        for (var i = 0; i < kills.Count; i++)
+        {
+            var k = kills[i];
+            if (k.Regime == KillRegime.Shared) continue;
+            if (ExactMob(k.Amount, mobs, best) is { } exact)
+            {
+                names[i] = (exact.Name, false);
+                continue;
+            }
+            // Lowered by someone outside the party: at most the mob's EXP.
+            var mob = Fitting(mobs.Where(m => k.Amount <= RoundHalfUp(m.Exp * best)).ToList());
+            names[i] = (mob, mob is not null);
+        }
+
+        foreach (var episode in Enumerable.Range(0, kills.Count).Where(i => kills[i].Regime == KillRegime.Shared)
+                     .GroupBy(i => kills[i].Episode))
+        {
+            var indexes = episode.ToList();
+            var rs = PlausibleR(indexes.Select(i => kills[i].Amount).ToList(), mobs, best);
+            foreach (var i in indexes)
+            {
+                // A mob fits when its band holds the amount for any r the amounts allow.
+                var amount = kills[i].Amount;
+                var fits = rs.Count == 0
+                    ? mobs.Where(m => InBand(amount, m.Exp * best, null)).ToList()
+                    : mobs.Where(m => rs.Any(r => InBand(amount, m.Exp * best, r))).ToList();
+                var mob = Fitting(fits);
+                names[i] = (mob, mob is not null);
+            }
+        }
+        return (names.ToList(), best);
+    }
+
+    /// <summary>One mob: its name. Two: "X or Y". Otherwise none. Mobs with the same name count once.</summary>
+    private static string? Fitting(List<MobInfo> fits)
+    {
+        var distinct = fits.Select(m => m.Name).Distinct().ToList();
+        return distinct.Count switch
+        {
+            1 => distinct[0],
+            2 => $"{distinct[0]} or {distinct[1]}",
+            _ => null,
+        };
+    }
+
+    /// <summary>The share band of a mob giving <paramref name="exp"/> (multiplier applied), for r; the widest when r is null.</summary>
+    public static (long Low, long High) Band(double exp, double? r) => r is { } rr
+        ? (Math.Max(1, RoundHalfUp(exp * 0.8 * rr)), Math.Max(1, RoundHalfUp(exp * (0.8 * rr + 0.2))))
+        : (1, Math.Max(1, RoundHalfUp(exp)));
+
+    private static bool InBand(long amount, double exp, double? r)
+    {
+        var (low, high) = Band(exp, r);
+        return amount >= low && amount <= high;
+    }
+
+    /// <summary>
+    /// The values of r that fit one episode: candidates from each repeated amount taken as some mob's floor, scored by
+    /// how many kills the bands explain plus how many sit exactly on a floor. Small shares leave r loosely fixed
+    /// (r = 0.50 and 0.55 can both fit), so every candidate scoring close to the best is kept, and a kill is only named
+    /// for what all of them agree on. Empty when there are too few kills or no r explains at least
+    /// <see cref="MinExplained"/> of them, or the shares are mostly tiny: then the bands are the widest.
+    /// </summary>
+    public static IReadOnlyList<double> PlausibleR(IReadOnlyList<long> amounts, IReadOnlyList<MobInfo> mobs, double multiplier)
+    {
+        if (amounts.Count < MinEpisodeKills) return [];
+        var counts = amounts.GroupBy(a => a).ToDictionary(g => g.Key, g => g.Count());
+        // Shares of 1 or 2 EXP are rounded too much to tell mobs' floors apart (1 is every small mob's floor).
+        if (amounts.Count(a => a < MinFloor) >= 0.2 * amounts.Count) return [];
+        var repeated = counts.Where(c => c.Value >= FloorRepeats).Select(c => c.Key).ToList();
+        if (repeated.Count == 0) return [];
+
+        var scored = new List<(double R, double Score)>();
+        foreach (var floor in repeated)
+        foreach (var mob in mobs)
+        {
+            var exp = mob.Exp * multiplier;
+            // Rounding leaves r a range: try a few points across it.
+            for (var d = -0.45; d <= 0.45 + 1e-9; d += 0.15)
+            {
+                var r = (floor + d) / (0.8 * exp);
+                if (r <= 0 || r > 1) continue;
+                var (explained, onFloor) = (0, 0);
+                foreach (var (amount, n) in counts)
+                {
+                    var inBand = false;
+                    var isFloor = false;
+                    foreach (var m in mobs)
+                    {
+                        var (low, high) = Band(m.Exp * multiplier, r);
+                        if (amount < low || amount > high) continue;
+                        inBand = true;
+                        if (amount == low) isFloor = true;
+                    }
+                    if (inBand) explained += n;
+                    if (isFloor && n >= FloorRepeats) onFloor += n;
+                }
+                if (explained >= MinExplained * amounts.Count) scored.Add((r, explained + onFloor));
+            }
+        }
+        if (scored.Count == 0) return [];
+        var best = scored.Max(x => x.Score);
+        var slack = Math.Max(2, PlausibleSlack * amounts.Count);
+        return scored.Where(x => x.Score >= best - slack).Select(x => x.R).Distinct().Order().ToList();
+    }
+
+    /// <summary>Candidates for r scoring within this share of the episode's kills of the best are kept.</summary>
+    private const double PlausibleSlack = 0.2;
+
+    public static MobInfo? ExactMob(long amount, IReadOnlyList<MobInfo> mobs, double k)
+    {
+        MobInfo? found = null;
+        foreach (var mob in mobs)
+        {
+            var scaled = mob.Exp * k;
+            // The game rounds halves up (7.5 → 8); some versions drop the fraction instead.
+            if (amount != (long)Math.Floor(scaled) && amount != RoundHalfUp(scaled)) continue;
+            if (found is not null && found.Exp != mob.Exp) return null; // two mobs give the same EXP: can't tell
+            found = mob;
+        }
+        return found;
+    }
+
+    public static long RoundHalfUp(double value) => (long)Math.Round(value, MidpointRounding.AwayFromZero);
+}

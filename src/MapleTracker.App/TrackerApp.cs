@@ -11,6 +11,7 @@ using MapleTracker.App.Overlay;
 using MapleTracker.Core;
 using MapleTracker.Core.Hotkeys;
 using MapleTracker.Core.MeowDb;
+using MapleTracker.Core.Monsters;
 using MapleTracker.Core.Network;
 using MapleTracker.Core.Pricing;
 using MapleTracker.Core.Settings;
@@ -27,6 +28,9 @@ internal sealed class TrackerApp : Application
     private AppSettings _settings = null!;
     private PriceBook _prices = null!;
     private string _pricesPath = null!;
+    private string _consumablesPath = null!;
+    private MonsterBook _monsters = null!;
+    private string _monstersPath = null!;
     private MeowDbClient _meowDb = null!;
     private GatedHttpClient _http = null!;
     private TrackerSession _session = null!;
@@ -79,6 +83,11 @@ internal sealed class TrackerApp : Application
     {
         _pricesPath = Path.Combine(AppInfo.SettingsDirectory, "prices.json");
         _prices = PriceBook.Load(_pricesPath);
+        _consumablesPath = Path.Combine(AppInfo.SettingsDirectory, "consumables.json");
+        _prices.Consumables = ConsumableCatalog.Load(_consumablesPath);
+        _prices.Consumables.Changed += () => Dispatcher.BeginInvoke(Save); // restocks come from the engine's thread
+        _monstersPath = Path.Combine(AppInfo.SettingsDirectory, "monsters.json");
+        _monsters = MonsterBook.Load(_monstersPath);
         _http = new GatedHttpClient();
         _meowDb = new MeowDbClient(_settings.MeowDb, _http,
             new PageCache(Path.Combine(AppInfo.CacheDirectory, "meowdb"), CacheMaxAge.Default, TimeProvider.System),
@@ -135,6 +144,7 @@ internal sealed class TrackerApp : Application
             Actions: actions,
             MeowDb: _meowDb,
             Prices: _prices,
+            Monsters: _monsters,
             Session: () => _session,
             Save: Save,
             ApplyDisplay: () => ApplyDisplay(activateWindow: false),
@@ -365,7 +375,9 @@ internal sealed class TrackerApp : Application
             exp = s.Exp,
             mesos = s.Mesos,
             drops = s.Drops,
-            kills = s.Kills is { } k ? new { k.Seen, k.EstimatedMissed, k.Exp, k.OtherExp, k.OverCountedExp, k.Lines } : null,
+            kills = s.Kills is { } k
+                ? new { k.Seen, k.EstimatedMissed, k.Exp, k.OtherExp, k.OverCountedExp, k.BonusUnread, k.Party, k.Lines }
+                : null,
             map = s.MapName,
             idle = s.Idle,
             hp = $"{s.Hp}/{s.HpMax}",
@@ -404,6 +416,8 @@ internal sealed class TrackerApp : Application
     {
         _store.Save(_settings);
         _prices.Save(_pricesPath);
+        _prices.Consumables?.Save(_consumablesPath);
+        _monsters.Save(_monstersPath);
     }
 
     private void ToggleEdit()
@@ -430,7 +444,8 @@ internal sealed class TrackerApp : Application
         RefreshStats();
     }
 
-    private TrackerSession NewSession() => new(_prices, _settings.PickupPatterns, level: _level, autoPause: _settings.AutoPause);
+    private TrackerSession NewSession() =>
+        new(_prices, _settings.PickupPatterns, level: _level, autoPause: _settings.AutoPause) { Monsters = _monsters };
 
     /// <summary>
     /// A session that was running when MapleTracker last stopped without exiting (crash, shutdown) is in

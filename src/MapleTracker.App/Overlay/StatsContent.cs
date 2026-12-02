@@ -127,12 +127,7 @@ internal static class StatsContent
             : string.Join(" · ", timers.Select((t, i) => t.Running || t.Elapsed > TimeSpan.Zero
                 ? $"T{i + 1} {Format.Clock(t.Elapsed)}{(t.Running ? " ▶" : t.AutoPaused ? " idle" : "")}"
                 : $"T{i + 1} –"));
-        var map = "map unknown";
-        if (s.MapName is { } name)
-        {
-            var split = name.LastIndexOf(": ", StringComparison.Ordinal);
-            map = split >= 0 ? name[(split + 2)..] : name;
-        }
+        var map = s.MapName is { } name ? Format.ShortMap(name) : "map unknown";
         return new Dictionary<string, string>
         {
             ["exp"] = exp,
@@ -157,7 +152,9 @@ internal static class StatsContent
 
     /// <summary>
     /// Kills this session, over all maps: one line per EXP amount ("5× 10 EXP"), or per mob once mob data names
-    /// them. "≈" = named from a party share; "missed" = messages that faded unread, filled in from the status bar.
+    /// them. "≈" = named from a party share or a lowered amount; "missed" = messages that faded unread, filled in from
+    /// the status bar. Kills shared with the party are one line per mob, or per map without mob data, with the
+    /// average and range of what they gave (share + party bonus).
     /// </summary>
     private static List<StatRow> KillRows(KillStats? k, int maxLines)
     {
@@ -167,6 +164,7 @@ internal static class StatsContent
             StatRow.Hero(Format.Number(k.Total), k.KillsPerHour > 0 ? $"kills · {Format.Compact(k.KillsPerHour)}/h" : "kills"),
             StatRow.Stat("EXP per kill", Format.Compact(k.Exp / (double)Math.Max(1, k.Total)) + " avg"),
         };
+        if (PartyText(k.Party) is { } party) rows.Add(StatRow.Stat("Party", party));
         if (k.Multiplier is { } x) rows.Add(StatRow.Stat("EXP event", $"×{x:0.##}"));
         foreach (var l in k.Lines.Take(maxLines))
         {
@@ -175,6 +173,9 @@ internal static class StatsContent
             rows.Add(l switch
             {
                 { Estimated: true } => StatRow.Item(count, "missed", $"{Format.Compact(l.Exp)} EXP"),
+                { Regime: KillRegime.Shared } => StatRow.Item(count,
+                    l.Mob is { } mob ? $"≈ {mob} (party)" : "party kills" + (l.Map is { } map ? " · " + Format.ShortMap(map) : ""),
+                    $"avg {Format.Average(l.Average)}" + (l.Min is { } lo && l.Max is { } hi && lo != hi ? $" ({Format.Number(lo)}–{Format.Number(hi)})" : "")),
                 { Mob: { } mob } => StatRow.Item(count, (l.Probable ? "≈ " : "") + mob, each),
                 _ when k.MobDataAvailable => StatRow.Item(count, "Unknown mob", each),
                 _ => StatRow.Item(count, each ?? "–"),
@@ -182,6 +183,25 @@ internal static class StatsContent
         }
         if (k.Lines.Count > maxLines) rows.Add(StatRow.Note($"+{k.Lines.Count - maxLines} more"));
         return rows;
+    }
+
+    /// <summary>
+    /// The "solo / party" indicator: from the party panel when it can be read, else from the last kills. Nothing when
+    /// there is no party and nothing was shared, so solo players see no change.
+    /// </summary>
+    internal static string? PartyText(PartyStatus? p)
+    {
+        if (p is null) return null;
+        var sharing = p.Regime == KillRegime.Shared;
+        return p switch
+        {
+            { Members: > 1, LitOthers: 0 } => "solo · partner" + (p.Members > 2 ? "s" : "") + " away",
+            { LitOthers: > 0 } when sharing => "sharing EXP",
+            { LitOthers: > 0 } when p.Regime == KillRegime.Solo => "solo · partner here, not sharing",
+            { LitOthers: > 0 } => "partner here",
+            _ when sharing => "sharing EXP",
+            _ => null,
+        };
     }
 
     private static List<StatRow> MapRows(string? map, MeowDbStatus meowDb)
