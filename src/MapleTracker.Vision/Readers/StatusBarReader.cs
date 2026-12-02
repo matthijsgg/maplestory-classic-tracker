@@ -113,6 +113,14 @@ public sealed class StatusBarReader(GlyphClassifier classifier)
         var hp = StatusTextParser.ParseRatio(rawHp);
         var mp = StatusTextParser.ParseRatio(rawMp);
 
+        // In the 1920×1080 mode (shrunk back to 1366×768) the lime-green brackets blur to about the ink cut-off and
+        // break apart ("?P5.682?12.03%?"). A field that doesn't parse is read once more with a lower cut-off, which
+        // keeps them whole; it is only used when it parses. (Lower still and the digits start to break.)
+        if (exp is null && StatusTextParser.ParseExp(ReadText(frame, layout.Exp, cutFraction: LowCut)) is { } lowExp)
+            exp = lowExp;
+        if (hp is null && layout.Hp is { } hpLow) hp = StatusTextParser.ParseRatio(ReadText(frame, hpLow, cutFraction: LowCut));
+        if (mp is null && layout.Mp is { } mpLow) mp = StatusTextParser.ParseRatio(ReadText(frame, mpLow, cutFraction: LowCut));
+
         if (hp is null || mp is null)
         {
             // Labels not found by OCR: read the whole row left of EXP; the first [a/b] is HP, the second MP.
@@ -130,10 +138,13 @@ public sealed class StatusBarReader(GlyphClassifier classifier)
             rawHp, rawMp, rawExp, level);
     }
 
-    public string ReadText(Frame frame, PixelRect region, double maxGapFactor = 1.6)
+    /// <summary>Ink cut-off for a second read of a field that didn't parse (the default is 0.35).</summary>
+    private const double LowCut = 0.30;
+
+    public string ReadText(Frame frame, PixelRect region, double maxGapFactor = 1.6, double cutFraction = 0.35)
     {
         // No colour filter: Classic draws the brackets in lime green next to white digits.
-        var mask = InkMask.LightText(frame, region, maxSaturation: 255);
+        var mask = InkMask.LightText(frame, region, maxSaturation: 255, cutFraction: cutFraction);
         var glyphs = GlyphSegmenter.Segment(mask, maxGapFactor);
         return classifier.Read(glyphs);
     }

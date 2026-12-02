@@ -11,6 +11,9 @@ public class StatusTextParserTests
     [InlineData("?P5247[0.70%]", 5247, 0.70)]
     [InlineData("EXP.23,785[69.30?]", 23785, 69.30)]     // '%' unreadable
     [InlineData("?P23785[6930%]", 23785, 69.30)]         // separators missed: % always has two decimals
+    [InlineData("?P5.581?11.82%?", 5581, 11.82)]         // 1920×1080 mode: the green brackets read as '?'
+    [InlineData("?P10.064?21.31%?", 10064, 21.31)]
+    [InlineData("?P8.702[18.43%?", 8702, 18.43)]
     public void Reads_exp_and_percent(string text, long exp, double pct)
     {
         var r = StatusTextParser.ParseExp(text);
@@ -26,6 +29,10 @@ public class StatusTextParserTests
     [InlineData("?P2.8?0[5.98%]")]
     [InlineData("?P?505[3.19%]")]
     [InlineData("?P?.505[3.19%]")]
+    [InlineData("?P5.5?1?11.82%?")]    // '?' brackets and an unreadable digit
+    [InlineData("?P5.581?11.82??")]    // '?' brackets need the '%' to be read
+    [InlineData("?P5.581?1182%?")]     // '?' brackets need the percentage read in full
+    [InlineData("?P5.5?1[11.82%]")]
     [InlineData("")]
     public void Rejects_incomplete_exp(string text) => Assert.Null(StatusTextParser.ParseExp(text));
 
@@ -33,6 +40,9 @@ public class StatusTextParserTests
     [InlineData("HP[332/562]", 332, 562)]
     [InlineData("HP[2188%2201]", 2188, 2201)]  // slash misread as '%'
     [InlineData("MP[2705?2705]", 2705, 2705)]
+    [InlineData("HP?753/974?", 753, 974)]      // 1920×1080 mode: the green brackets read as '?'
+    [InlineData("HP[813/974?", 813, 974)]
+    [InlineData("MP?150/443?", 150, 443)]
     public void Reads_ratios(string text, int cur, int max)
     {
         var r = StatusTextParser.ParseRatio(text);
@@ -42,6 +52,8 @@ public class StatusTextParserTests
     [Theory]
     [InlineData("HP[600/562]")] // current above max: misread
     [InlineData("HP[332/0]")]
+    [InlineData("HP?753?974?")]  // '?' brackets need the slash
+    [InlineData("HP[7?3/974?")]  // an unreadable digit is not a bracket
     public void Rejects_impossible_ratios(string text) => Assert.Null(StatusTextParser.ParseRatio(text));
 }
 

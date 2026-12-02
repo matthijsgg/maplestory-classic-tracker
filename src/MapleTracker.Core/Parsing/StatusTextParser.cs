@@ -6,6 +6,9 @@ namespace MapleTracker.Core.Parsing;
 /// Parses status-bar text as produced by the glyph reader, e.g. <c>EXP.23.785[69.30%]</c> or <c>HP[332/562]</c>.
 /// '?' marks a glyph that could not be read. Thousands separators are ignored ('.' and ',' look alike in the
 /// game font); the EXP percentage always has two decimals, so its separator is not needed either.
+/// <para>The brackets are lime green and, in the game's 1920×1080 mode (its picture shrunk back to 1366×768), can
+/// come out as '?': <c>?P5.581?11.82%?</c>, <c>HP?753/974?</c>. A '?' is taken as a bracket only where nothing
+/// else fits: the EXP percentage must then read in full as <c>12.34%</c>, and a ratio must have its slash.</para>
 /// </summary>
 public static partial class StatusTextParser
 {
@@ -13,6 +16,8 @@ public static partial class StatusTextParser
     {
         foreach (Match m in ExpPattern().Matches(text))
         {
+            if ((m.Groups["open"].Value == "?" || m.Groups["close"].Value == "?") &&
+                !(m.Groups["sign"].Value == "%" && FullPercent().IsMatch(m.Groups["pct"].Value))) continue;
             var expDigits = Digits(m.Groups["exp"].Value);
             var pctDigits = Digits(m.Groups["pct"].Value);
             if (expDigits.Length is 0 or > 15 || pctDigits.Length is < 3 or > 5) continue;
@@ -31,6 +36,7 @@ public static partial class StatusTextParser
     {
         foreach (Match m in RatioPattern().Matches(text))
         {
+            if ((m.Groups["open"].Value == "?" || m.Groups["close"].Value == "?") && m.Groups["sep"].Value != "/") continue;
             var cur = Digits(m.Groups["cur"].Value);
             var max = Digits(m.Groups["max"].Value);
             if (cur.Length is 0 or > 7 || max.Length is 0 or > 7) continue;
@@ -43,10 +49,14 @@ public static partial class StatusTextParser
     private static string Digits(string s) => new(s.Where(char.IsAsciiDigit).ToArray());
 
     // The EXP number must be whole: "3.?47[6.87%]" (a digit unreadable) is not EXP 47.
-    [GeneratedRegex(@"(?<![\d?])(?<!\?[.,])(?<exp>\d[\d.,]*)\[(?<pct>\d[\d.,]*)[%?]?\]")]
+    [GeneratedRegex(@"(?<![\d?])(?<!\?[.,])(?<exp>\d[\d.,]*)(?<open>[\[?])(?<pct>\d[\d.,]*)(?<sign>[%?]?)(?<close>[\]?])")]
     private static partial Regex ExpPattern();
 
+    [GeneratedRegex(@"^\d{1,3}[.,]\d\d$")]
+    private static partial Regex FullPercent();
+
     // The slash is tiny at low resolutions and is sometimes read as '%' or '?'; inside [a?b] it can only be a slash.
-    [GeneratedRegex(@"\[(?<cur>\d[\d.,]*)[/%?](?<max>\d[\d.,]*)\]")]
+    // A '?' bracket must not follow a digit: in "[7?3/974]" the '?' is an unreadable digit, not a bracket.
+    [GeneratedRegex(@"(?<open>\[|(?<![\d.,])\?)(?<cur>\d[\d.,]*)(?<sep>[/%?])(?<max>\d[\d.,]*)(?<close>[\]?])")]
     private static partial Regex RatioPattern();
 }
