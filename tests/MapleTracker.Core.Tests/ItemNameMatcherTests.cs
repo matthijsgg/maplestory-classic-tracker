@@ -68,6 +68,20 @@ public class ItemNameMatcherTests
         Assert.Equal(item, ItemNameMatcher.Snap(reading, Known));
 
     [Fact]
+    public void Misreadings_of_the_session_of_2026_12_04()
+    {
+        // Every drop name of that name start in the game data, so these must win clearly.
+        string[] names =
+        [
+            "Charm of the Undead", "Gold Ore", "Gold Brace", "Gold Brist", "Gold Ingot", "Gold Earrings", "Gold Rover",
+            "Gold Pow", "Gold Eyes", "Bronze Ore", "Silver Ore", "Horny Mushroom Cap",
+        ];
+        Assert.Equal("Charm of the Undead", ItemNameMatcher.Snap("Charm of the IJ... x1", names)); // U broken in two
+        Assert.Equal("Charm of the Undead", ItemNameMatcher.Snap("Charm of the U", names));        // the game's cut
+        Assert.Equal("Gold Ore", ItemNameMatcher.Snap("Gold ?r?", names));                          // faded line
+    }
+
+    [Fact]
     public void A_name_listed_twice_is_one_name() =>
         Assert.Equal("Tree Branch", ItemNameMatcher.Snap("Tree Bran?h", ["Tree Branch", "tree branch", "Pie Flour"]));
 

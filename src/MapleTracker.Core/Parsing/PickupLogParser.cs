@@ -142,7 +142,11 @@ public sealed class PickupLogParser
     private static string? ItemName(string raw)
     {
         var words = raw.Split(' ', StringSplitOptions.RemoveEmptyEntries).SkipWhile(w => !w.Any(char.IsLetter));
-        var name = string.Join(' ', words).Trim(' ', '.', ':', '-', '\'');
+        var name = string.Join(' ', words).Trim(' ', '.', ':', '-');
+        // A quote straight after the last letter is a faint letter caught by its top only ("Gold ?r'" for
+        // "Gold Ore" as the line fades): keep its place as an unknown letter, so the name can still be matched.
+        if (name.Length >= 2 && name[^1] == '\'' && char.IsLetter(name[^2])) name = name[..^1] + '?';
+        name = name.Trim(' ', '.', ':', '-', '\'');
         var letters = name.Count(char.IsLetter);
         return name.Length >= 2 && letters >= 2 && letters >= 2 * name.Count(c => c == '?') ? name : null;
     }

@@ -112,6 +112,7 @@ public class PickupLogParserTests
     [InlineData("?rro?s for ?o?s ?20 earned. (?se)", "?rro?s for ?o?s", 20, "?se")]
     [InlineData("?'' '?? Maple Leaf x1 earned. (Etc)", "Maple Leaf", 1, "Etc")]
     [InlineData("Gr?en Mushroom x1 earned. (Etc)", "Gr?en Mushroom", 1, "Etc")]
+    [InlineData("Gold ?r' x1 earned. (Etc)", "Gold ?r?", 1, "Etc")] // fading: only the top of the e read (2026-12-04)
     public void Items(string line, string item, long qty, string? tab)
     {
         var e = _parser.Parse(line);
