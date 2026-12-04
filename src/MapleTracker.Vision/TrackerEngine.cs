@@ -85,6 +85,7 @@ public sealed class TrackerEngine
     private readonly Dictionary<string, int> _slotIcons = new();
     private readonly Dictionary<string, SlotName> _slotNames = new();
     private bool _slotUnknown;
+    private bool _shopOpen, _shopOpened; // the shop window is open; it just opened (for a diagnostics frame)
 
     /// <summary>A slot's item as named from its icon, for the icon it had (hash) and the icons known then.</summary>
     private sealed record SlotName(int Hash, int IconsKnown, SlotIconMatch Match);
@@ -407,7 +408,9 @@ public sealed class TrackerEngine
             QuickSlotUnknownDigit: slotReads.Any(r => r.HasUnknownDigit),
             LevelUnknownDigit: reading?.Level?.HasUnknownDigit == true,
             ExpBonusUnread: bonusUnread > _prevBonusUnread,
-            QuickSlotUnknownIcon: _slotUnknown);
+            QuickSlotUnknownIcon: _slotUnknown,
+            ShopWindowOpened: _shopOpened);
+        _shopOpened = false;
         _prevBonusUnread = bonusUnread;
         if (reading?.Hp is not null) _prevHp = reading.Hp;
         if (reading?.Mp is not null) _prevMp = reading.Mp;
@@ -494,6 +497,9 @@ public sealed class TrackerEngine
         var title = await MinimapReader.FindTitleAsync(_ocr, frame, lines);
         var label = await InventoryMesoReader.FindLabelAsync(_ocr, frame, lines);
         var quickSlots = QuickSlotReader.Find(frame);
+        var shop = ShopWindowReader.IsOpen(lines);
+        if (shop && !_shopOpen) _shopOpened = true;
+        _shopOpen = shop;
 
         // Something moved: compare its area afresh instead of against the old position.
         if (layout != _layout) _statusGate.Reset();
