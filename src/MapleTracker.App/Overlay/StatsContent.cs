@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using MapleTracker.Core.MeowDb;
 using MapleTracker.Core.Tracking;
 using MapleTracker.Vision;
 
@@ -14,7 +13,8 @@ internal sealed record StatsExtras(
     LevelEta? Eta = null,
     IReadOnlyList<TrendPoint>? ExpTrend = null,
     IReadOnlyList<TrendPoint>? MesoTrend = null,
-    IReadOnlyList<GoalProgress>? Goals = null)
+    IReadOnlyList<GoalProgress>? Goals = null,
+    Func<string, System.Windows.Media.ImageSource?>? Icons = null)
 {
     public static readonly StatsExtras None = new();
 }
@@ -38,8 +38,10 @@ internal static class StatsContent
 
     /// <param name="maxLines">The most drop and kill lines to list.</param>
     /// <param name="trends">Draw the trend lines (full panels and the stats window; off in Settings → Display).</param>
-    public static IReadOnlyList<StatsSection> Build(SessionSnapshot s, MeowDbStatus meowDb, EngineStatus? status,
-        IReadOnlyList<StatTimerSnapshot> timers, int maxLines, StatsExtras? extras = null, bool trends = false)
+    /// <param name="mapMobs">What the Map section says about the map's monsters (<see cref="MapMobs"/>).</param>
+    /// <param name="window">For the stats window (every drop, scrolling) rather than the overlay (a grid that stops growing).</param>
+    public static IReadOnlyList<StatsSection> Build(SessionSnapshot s, string mapMobs, EngineStatus? status,
+        IReadOnlyList<StatTimerSnapshot> timers, int maxLines, StatsExtras? extras = null, bool trends = false, bool window = false)
     {
         extras ??= StatsExtras.None;
         var exp = s.Exp;
@@ -82,22 +84,30 @@ internal static class StatsContent
         {
             StatRow.Hero(Format.Compact(p.Profit), p.ProfitPerHour != 0 ? $"profit · {Format.Compact(p.ProfitPerHour)}/h" : "profit"),
             StatRow.Stat("Mesos", Format.Compact(p.MesosPickedUp)),
-            StatRow.Stat("Drops (NPC)", Format.Compact(p.DropsNpcValue)),
+            StatRow.Stat("Drops", Format.Compact(p.DropsValue) +
+                                  (p.DropsFreeMarketValue is { } fmTotal ? $" (NPC {Format.Compact(p.DropsNpcValue)} · FM {Format.Compact(fmTotal)})" : "")),
             StatRow.Stat("Potions", p.PotionCost > 0 ? "−" + Format.Compact(p.PotionCost) : "–"),
         };
-        if (p.DropsFreeMarketValue is { } fm) profitRows.Add(StatRow.Stat("Drops (FM)", Format.Compact(fm)));
+        if (window)
+            foreach (var potion in s.Potions ?? [])
+                profitRows.Add(StatRow.Sub($"{potion.Item} ×{Format.Number(potion.Used)}",
+                    (potion.Cost is { } cost ? (cost > 0 ? "−" + Format.Compact(cost) : "0") : "no price") +
+                    (potion.Free > 0 ? $" ({Format.Number(potion.Free)} looted, free)" : "")));
+        if (p.AtNpcForLackOfFm > 0) profitRows.Add(StatRow.Note($"{p.AtNpcForLackOfFm} at NPC (no FM price)"));
         if (p.UnpricedItems > 0) profitRows.Add(StatRow.Note($"{p.UnpricedItems} item(s) without a price: add them in Prices"));
+        if (p.UnpricedPotions > 0)
+            profitRows.Add(StatRow.Note($"{p.UnpricedPotions} potion{(p.UnpricedPotions == 1 ? "" : "s")} unpriced: add a buy price in Prices"));
         foreach (var g in Goals(extras, expGoals: false)) profitRows.Add(StatRow.Stat("Goal", GoalText.Short(g)));
 
         return
         [
             new("exp", "EXP", expRows),
             new("mesos", "Mesos", mesoRows),
-            new("drops", "Drops", DropRows(s.Drops, maxLines)),
+            new("drops", "Drops", DropRows(s.Drops, window, extras.Icons)),
             new("profit", "Profit", profitRows),
             new("timers", "Timers", TimerRows(timers)),
             new("kills", "Kills", KillRows(s.Kills, maxLines)),
-            new("map", "Map", MapRows(s.MapName, meowDb)),
+            new("map", "Map", MapRows(s.MapName, mapMobs)),
         ];
     }
 
@@ -144,22 +154,29 @@ internal static class StatsContent
         };
     }
 
-    private static List<StatRow> DropRows(IReadOnlyList<DropLine> drops, int maxLines)
+    public const string NotCountedTip = "Not counted: Remove consumables from profit is on.";
+
+    /// <summary>The total, then a grid of item icons, the most picked up first (<see cref="DropGrid"/>).</summary>
+    private static List<StatRow> DropRows(IReadOnlyList<DropLine> drops, bool window, Func<string, System.Windows.Media.ImageSource?>? icons)
     {
         if (drops.Count == 0) return [StatRow.Note("No drops yet")];
-        var rows = new List<StatRow> { StatRow.Hero(Format.Number(drops.Sum(d => d.Count)), "items picked up") };
-        rows.AddRange(drops.Take(maxLines).Select(d => StatRow.Item($"{Format.Number(d.Count)}×", d.Item,
-            string.Join(" · ", new[] { d.NpcValue is { } v ? Format.Compact(v) : null, d.BetterChannel }.Where(x => x is not null)))));
-        if (drops.Count > maxLines) rows.Add(StatRow.Note($"+{drops.Count - maxLines} more"));
-        return rows;
+        var cells = drops.OrderByDescending(d => d.Count).ThenBy(d => d.Item, StringComparer.OrdinalIgnoreCase)
+            .Select(d => new DropCell(d.Item, d.Count, icons?.Invoke(d.Item), d.Counted, DropTip(d))).ToList();
+        return [StatRow.Hero(Format.Number(drops.Sum(d => d.Count)), "items picked up"), StatRow.Grid(cells, window)];
     }
 
+    /// <summary>"Snail Shell · 5x · NPC 5 · FM –", and why it doesn't count when it doesn't.</summary>
+    internal static string DropTip(DropLine d) =>
+        $"{d.Item} · {Format.Number(d.Count)}x · NPC {(d.NpcValue is { } n ? Format.Compact(n) : "–")} · FM {(d.FreeMarketValue is { } f ? Format.Compact(f) : "–")}" +
+        (d.FreeMarketNote is { } note ? $" ({note})" : "") +
+        (d.Counted ? "" : "\n" + NotCountedTip);
+
     /// <summary>
-    /// Kills this session, over all maps and never split by map: one line per mob once mob data (the Monsters list)
-    /// names them, solo and party kills together, otherwise one per EXP amount ("5× 10 EXP", "40× 23 EXP · party").
-    /// "≈" = named from a party share or a lowered amount; "missed" = messages that faded unread, filled in from the
-    /// status bar. Party amounts seen only once or twice share one line, with the average and range of what they gave
-    /// (share + party bonus).
+    /// Kills this session, over all maps and never split by map: one line per mob once the game data names them
+    /// ("3× Zombie Mushroom", solo and party kills together), otherwise one per EXP amount ("5× 10 EXP", "40× 23 EXP ·
+    /// party"). "≈" = named from a party share or a lowered amount; "missed" = messages that faded unread, filled in
+    /// from the status bar. Party amounts seen only once or twice share one line, with the average and range of what
+    /// they gave (share + party bonus).
     /// </summary>
     private static List<StatRow> KillRows(KillStats? k, int maxLines)
     {
@@ -179,11 +196,11 @@ internal static class StatsContent
             rows.Add(l switch
             {
                 { Estimated: true } => StatRow.Item(count, "missed", $"{Format.Compact(l.Exp)} EXP"),
-                { Mob: { } mob } => StatRow.Item(count, (l.Probable ? "≈ " : "") + mob, each ?? $"avg {Format.Average(l.Average)}"),
+                // A named mob needs no EXP; an unnamed one is shown by its EXP per kill.
+                { Mob: { } mob } => StatRow.Item(count, (l.Probable ? "≈ " : "") + mob),
                 { Regime: KillRegime.Shared, ExpEach: not null } => StatRow.Item(count, each + " · party"),
                 { Regime: KillRegime.Shared } => StatRow.Item(count, "party kills",
                     $"avg {Format.Average(l.Average)}" + (l.Min is { } lo && l.Max is { } hi && lo != hi ? $" ({Format.Number(lo)}–{Format.Number(hi)})" : "")),
-                _ when k.MobDataAvailable => StatRow.Item(count, "Unknown mob", each),
                 _ => StatRow.Item(count, each ?? "–"),
             });
         }
@@ -210,7 +227,20 @@ internal static class StatsContent
         };
     }
 
-    private static List<StatRow> MapRows(string? map, MeowDbStatus meowDb)
+    /// <summary>
+    /// The Map section's "Mobs" line: the monsters that spawn on the map (from the game data), or why they aren't
+    /// known.
+    /// </summary>
+    public static string MapMobs(IReadOnlyList<MobInfo>? mobs, bool gameDataLoaded, bool mapKnown) => mobs switch
+    {
+        { Count: > 0 } => string.Join(", ", mobs.Select(m => m.Name)),
+        { Count: 0 } => "none",
+        _ when !gameDataLoaded => "no game data yet",
+        _ when !mapKnown => "–",
+        _ => "not found in the game data",
+    };
+
+    private static List<StatRow> MapRows(string? map, string mapMobs)
     {
         var rows = new List<StatRow>();
         if (map is null)
@@ -223,14 +253,7 @@ internal static class StatsContent
             rows.Add(StatRow.Heading(split >= 0 ? map[(split + 2)..] : map, ""));
             if (split >= 0) rows.Add(StatRow.Note(map[..split]));
         }
-        rows.Add(StatRow.Stat("Mobs", meowDb switch
-        {
-            MeowDbStatus.On => "lookup format still to be confirmed",
-            MeowDbStatus.NotApproved => "need NiaDB approval",
-            MeowDbStatus.MissingContactDetails => "meowdb email missing",
-            MeowDbStatus.Blocked => "meowdb paused (429/403)",
-            _ => "meowdb lookups off",
-        }));
+        rows.Add(StatRow.Stat("Mobs", mapMobs));
         return rows;
     }
 

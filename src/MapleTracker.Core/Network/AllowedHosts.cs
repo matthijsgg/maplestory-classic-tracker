@@ -12,6 +12,8 @@ public static class AllowedHosts
     private static readonly HashSet<string> Hosts = new(StringComparer.OrdinalIgnoreCase)
     {
         "meowdb.com",
+        // Game data (monsters, maps, items, NPC prices, icons): docs/MAPLESTORY-IO-PLAN.md.
+        "maplestory.io",
     };
 
     public static IReadOnlyCollection<string> All => Hosts;

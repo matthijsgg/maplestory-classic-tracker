@@ -22,7 +22,6 @@ internal sealed partial class SettingsWindow
     private readonly Button _mapMyLevel = new() { Content = "My level", Margin = new Thickness(10, 0, 0, 0) };
     private readonly Segmented<int> _mapDays = new((7, "7 days"), (30, "30 days"), (0, "All"));
     private readonly Segmented<bool> _mapWithItems = new((false, "Mesos picked up"), (true, "+ items − potions"));
-    private readonly Segmented<PriceOption> _mapPrices = new((PriceOption.Npc, "NPC"), (PriceOption.FreeMarket, "FM"), (PriceOption.Best, "Best of both"));
     private readonly StackPanel _mapMesosOptions = new();
     private readonly Border _mapLevelPrompt = new();
     private readonly TextBox _mapLevelBox = new() { Width = 70, Margin = new Thickness(0, 0, 8, 0) };
@@ -39,7 +38,6 @@ internal sealed partial class SettingsWindow
         _mapMetric.Value = m.ShowMesos;
         _mapDays.Value = m.Days is 7 or 30 ? m.Days : 0;
         _mapWithItems.Value = m.MesosWithItems;
-        _mapPrices.Value = m.Prices;
         _mapAllLevels.IsChecked = m.AllLevels;
         _mapsLoading = false;
 
@@ -49,7 +47,6 @@ internal sealed partial class SettingsWindow
             m.ShowMesos = _mapMetric.Value;
             m.Days = _mapDays.Value;
             m.MesosWithItems = _mapWithItems.Value;
-            m.Prices = _mapPrices.Value;
             m.AllLevels = _mapAllLevels.IsChecked == true;
             // A box left at the default (your level, 5 below it) keeps following your level.
             var defaults = MapTierList.DefaultLevels(_host.Level.Level);
@@ -61,7 +58,6 @@ internal sealed partial class SettingsWindow
         _mapMetric.Changed += _ => Changed();
         _mapDays.Changed += _ => Changed();
         _mapWithItems.Changed += _ => Changed();
-        _mapPrices.Changed += _ => Changed();
         _mapAllLevels.Checked += (_, _) => Changed();
         _mapAllLevels.Unchecked += (_, _) => Changed();
         _mapFrom.LostKeyboardFocus += (_, _) => Changed();
@@ -114,7 +110,7 @@ internal sealed partial class SettingsWindow
         levels.Children.Add(_mapAllLevels);
 
         _mapMesosOptions.Children.Add(Row("Mesos", _mapWithItems));
-        _mapMesosOptions.Children.Add(Row("Items at", _mapPrices));
+        _mapMesosOptions.Children.Add(Hint("Items count at NPC or FM per kind, as chosen on the Prices tab when each session was saved."));
         var choices = Card(null, null,
             Row("Show", _mapMetric),
             levels,
@@ -155,7 +151,6 @@ internal sealed partial class SettingsWindow
         var level = _host.Level.Level;
         _mapLevelPrompt.Visibility = level is null ? Visibility.Visible : Visibility.Collapsed;
         _mapMesosOptions.Visibility = m.ShowMesos ? Visibility.Visible : Visibility.Collapsed;
-        _mapPrices.IsEnabled = m.MesosWithItems;
 
         // The level filter: your level and the 5 below it, unless typed or switched off.
         var defaults = MapTierList.DefaultLevels(level);
@@ -175,7 +170,7 @@ internal sealed partial class SettingsWindow
 
         var history = _host.History();
         var current = SessionRecord.From(v.SessionStarted, v.Snapshot);
-        var query = new MapTierQuery(m.ShowMesos, from, to, m.Days, m.MesosWithItems, m.Prices);
+        var query = new MapTierQuery(m.ShowMesos, from, to, m.Days, m.MesosWithItems, _settings.Profit.LeaveOutConsumables);
         var result = MapTierList.Build(history.Sessions, current, query, v.Snapshot.At);
 
         _mapTable.Children.Clear();

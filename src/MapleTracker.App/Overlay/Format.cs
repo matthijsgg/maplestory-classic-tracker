@@ -22,6 +22,13 @@ internal static class Format
 
     public static string Number(long value) => value.ToString("#,0", Inv);
 
+    /// <summary>When something happened, by local calendar day: "today", "yesterday", "3 days ago".</summary>
+    public static string Ago(DateTimeOffset at)
+    {
+        var days = (DateTime.Now.Date - at.ToLocalTime().Date).Days;
+        return days switch { <= 0 => "today", 1 => "yesterday", _ => $"{days} days ago" };
+    }
+
     /// <summary>An average with one decimal below 100 ("7.4"), else as <see cref="Compact"/>.</summary>
     public static string Average(double value) => Math.Abs(value) < 100 ? value.ToString("0.#", Inv) : Compact(value);
 

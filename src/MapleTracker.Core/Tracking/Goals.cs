@@ -37,9 +37,6 @@ public sealed class Goal
     /// <summary>Count only the running session; a new session starts from zero.</summary>
     public bool OnlyThisSession { get; set; }
 
-    /// <summary>Meso goal: how looted items are valued.</summary>
-    public PriceOption Prices { get; set; } = PriceOption.Npc;
-
     /// <summary>Meso goal: the inventory's meso count instead of mesos picked up, when known (includes NPC spending).</summary>
     public bool UseInventoryMesos { get; set; }
 
@@ -257,8 +254,9 @@ public sealed class GoalBook
         s.PlayTime >= ExpTracker.MinRateTime ? Worth(g, s).Worth / s.PlayTime.TotalHours : 0;
 
     /// <summary>
-    /// Worth = mesos (picked up, or the inventory's change when chosen and known) + value of the items looted (by the
-    /// goal's price option, NPC where FM is missing; excluded items left out; unpriced items count 0) − potion cost.
+    /// Worth = mesos (picked up, or the inventory's change when chosen and known) + value of the items looted (NPC or
+    /// FM per category, as profit counts them; excluded items and, with "Remove consumables from profit" on, potions
+    /// and food left out; unpriced items count 0) − potion cost.
     /// </summary>
     public (double Worth, int Unpriced, bool InventoryUsed) Worth(Goal g, SessionSnapshot s)
     {
@@ -267,14 +265,8 @@ public sealed class GoalBook
         var unpriced = 0;
         foreach (var d in s.Drops)
         {
-            if (IsExcluded(d.Item)) continue;
-            long? value = g.Prices switch
-            {
-                PriceOption.FreeMarket => d.FreeMarketValue ?? d.NpcValue,
-                PriceOption.Best => d.NpcValue is { } n && d.FreeMarketValue is { } f ? Math.Max(n, f) : d.FreeMarketValue ?? d.NpcValue,
-                _ => d.NpcValue,
-            };
-            if (value is { } v) total += v;
+            if (!d.Counted || IsExcluded(d.Item)) continue;
+            if (d.Value is { } v) total += v;
             else unpriced++;
         }
         return (total - s.Profit.PotionCost, unpriced, inventory);

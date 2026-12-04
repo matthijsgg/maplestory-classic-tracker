@@ -57,6 +57,10 @@ them ("?l Shell"). That needs a list of real names: B or C.
 
 ## 3. Part B: meowdb (needs NiaDB's approval)
 
+> **Replaced (2026-12-04)** by [MAPLESTORY-IO-PLAN](MAPLESTORY-IO-PLAN.md) step 5: pickup readings now snap to every
+> item that can drop in the game data (Etc, Use, Set-up and Equip, not Cash), with no meowdb. What follows is kept
+> for the record.
+
 This is [IMPROVEMENT-PLAN](IMPROVEMENT-PLAN.md) step 5d, in more detail.
 
 - **Vocabulary per map:** the current map's page gives its mobs, and each mob's page gives its drops: a short list

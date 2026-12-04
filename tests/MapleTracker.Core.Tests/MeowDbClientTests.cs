@@ -36,7 +36,7 @@ public sealed class MeowDbClientTests : IDisposable
         var handler = new FakeHandler();
         var client = Create(new MeowDbSettings(), handler);
 
-        var lookup = await client.GetMonsterAsync("54");
+        var lookup = await client.GetItemAsync("54");
 
         Assert.Equal(MeowDbStatus.NotApproved, client.Status);
         Assert.Equal(MeowDbLookupResult.Unavailable, lookup.Result);
@@ -94,7 +94,7 @@ public sealed class MeowDbClientTests : IDisposable
 
         Assert.Equal(MeowDbStatus.MissingContactDetails, client.Status);
         Assert.False(client.TrySetEnabled(true));
-        await client.GetMonsterAsync("54");
+        await client.GetItemAsync("54");
         Assert.Equal(0, handler.Count);
     }
 
@@ -104,11 +104,11 @@ public sealed class MeowDbClientTests : IDisposable
         var handler = new FakeHandler();
         var client = Create(Approved(), handler);
 
-        var lookup = await client.GetMonsterAsync("54");
+        var lookup = await client.GetItemAsync("54");
 
         Assert.Equal(MeowDbLookupResult.Fetched, lookup.Result);
         var request = Assert.Single(handler.Requests);
-        Assert.Equal(new Uri("https://meowdb.com/msclassic/monsters/54"), request.RequestUri);
+        Assert.Equal(new Uri("https://meowdb.com/msclassic/item-db/54"), request.RequestUri);
         Assert.Equal(
             "maplestory-classic-tracker/0.1.0 (+https://github.com/matthijsgg/maplestory-classic-tracker; contact@example.org)",
             string.Join(" ", request.Headers.GetValues("User-Agent")));
@@ -120,8 +120,8 @@ public sealed class MeowDbClientTests : IDisposable
         var handler = new FakeHandler();
         var client = Create(Approved(), handler);
 
-        await client.GetMapAsync("010001000");
-        var second = await client.GetMapAsync("010001000");
+        await client.GetItemAsync("4000019");
+        var second = await client.GetItemAsync("4000019");
 
         Assert.Equal(MeowDbLookupResult.FromCache, second.Result);
         Assert.Equal(1, handler.Count);
@@ -144,29 +144,22 @@ public sealed class MeowDbClientTests : IDisposable
     }
 
     [Fact]
-    public async Task Item_pages_are_kept_90_days_and_monster_pages_7()
+    public async Task Item_pages_are_kept_90_days()
     {
         var handler = new FakeHandler();
         var client = Create(Approved(), handler);
         await client.GetItemAsync("270");
-        _time.Advance(TimeSpan.FromSeconds(10));
-        await client.GetMonsterAsync("54");
-        Assert.Equal(2, handler.Count);
+        Assert.Equal(1, handler.Count);
 
-        _time.Advance(TimeSpan.FromDays(8));
+        _time.Advance(TimeSpan.FromDays(89));
         Assert.Equal(MeowDbLookupResult.FromCache, (await client.GetItemAsync("270")).Result);
-        Assert.Equal(2, handler.Count);
+        Assert.Equal(1, handler.Count);
 
-        var monster = client.GetMonsterAsync("54");
-        _time.Advance(TimeSpan.FromSeconds(10));
-        Assert.Equal(MeowDbLookupResult.Fetched, (await monster.WaitAsync(TimeSpan.FromSeconds(5))).Result);
-        Assert.Equal(3, handler.Count);
-
-        _time.Advance(TimeSpan.FromDays(83)); // item page is now 91 days old
+        _time.Advance(TimeSpan.FromDays(2)); // now 91 days old
         var item = client.GetItemAsync("270");
         _time.Advance(TimeSpan.FromSeconds(10));
         Assert.Equal(MeowDbLookupResult.Fetched, (await item.WaitAsync(TimeSpan.FromSeconds(5))).Result);
-        Assert.Equal(4, handler.Count);
+        Assert.Equal(2, handler.Count);
     }
 
     [Fact]
@@ -209,8 +202,8 @@ public sealed class MeowDbClientTests : IDisposable
         var handler = new FakeHandler();
         var client = Create(Approved(), handler);
 
-        await client.GetMonsterAsync("1");
-        var second = client.GetMonsterAsync("2");
+        await client.GetItemAsync("1");
+        var second = client.GetItemAsync("2");
 
         await Task.Delay(100);
         Assert.Equal(1, handler.Count);
@@ -233,9 +226,9 @@ public sealed class MeowDbClientTests : IDisposable
         MeowDbSettings? saved = null;
         var client = Create(Approved(), handler, s => saved = s);
 
-        await client.GetMonsterAsync("1");
+        await client.GetItemAsync("1");
         _time.Advance(TimeSpan.FromMinutes(5));
-        var after = await client.GetMonsterAsync("2");
+        var after = await client.GetItemAsync("2");
 
         Assert.Equal(MeowDbStatus.Blocked, client.Status);
         Assert.Equal(MeowDbLookupResult.Unavailable, after.Result);
@@ -244,9 +237,9 @@ public sealed class MeowDbClientTests : IDisposable
     }
 
     [Theory]
-    [InlineData(MeowDbPageKind.Monster, "../secrets")]
+    [InlineData(MeowDbPageKind.Item, "../secrets")]
     [InlineData(MeowDbPageKind.Item, "270?cachebust=1")]
-    [InlineData(MeowDbPageKind.Map, "1000")]
+    [InlineData(MeowDbPageKind.Item, "1234567890")]
     public void Rejects_invalid_ids(MeowDbPageKind kind, string id)
     {
         Assert.Throws<ArgumentException>(() => MeowDbClient.PageUri(kind, id));

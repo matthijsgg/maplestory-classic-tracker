@@ -7,11 +7,17 @@ namespace MapleTracker.Core.Settings;
 public sealed class AppSettings
 {
     public MeowDbSettings MeowDb { get; set; } = new();
+
+    /// <summary>Game data from maplestory.io (monsters, maps, NPC prices, item names and icons).</summary>
+    public GameData.GameDataSettings GameData { get; set; } = new();
     public GameWindowSettings GameWindow { get; set; } = new();
     public OverlaySettings Overlay { get; set; } = new();
     public PickupPatterns PickupPatterns { get; set; } = new();
     public CharacterSettings Character { get; set; } = new();
     public AutoPauseSettings AutoPause { get; set; } = new();
+
+    /// <summary>How profit is counted.</summary>
+    public ProfitSettings Profit { get; set; } = new();
 
     /// <summary>
     /// Hotkey per action (<see cref="MapleTracker.Core.Hotkeys.HotkeyActions"/>): "Ctrl+Shift+F10", or null for none. Null as a whole
@@ -59,6 +65,29 @@ public sealed class AutoPauseSettings
 
     [System.Text.Json.Serialization.JsonIgnore]
     public TimeSpan IdleAfter => TimeSpan.FromMinutes(Math.Clamp(IdleMinutes, MinMinutes, MaxMinutes));
+}
+
+/// <summary>How profit is counted. Read live, so a change shows at once.</summary>
+public sealed class ProfitSettings
+{
+    /// <summary>
+    /// Potions and food picked up don't count as income (they get drunk, not sold). They still show under Drops,
+    /// and map lines keep their value apart (<see cref="Tracking.MapLine.ConsumablesNpcValue"/>), so saved sessions
+    /// follow this setting too.
+    /// </summary>
+    public bool LeaveOutConsumables { get; set; }
+
+    /// <summary>
+    /// How each kind of item is valued in profit, the map list and goals: NPC, FM or Best (docs/MAPLESTORY-IO-PLAN.md,
+    /// 10b). Only the choices that differ from <see cref="Pricing.ItemValuation.Default"/> need to be here.
+    /// </summary>
+    public Dictionary<Pricing.ValueCategory, Pricing.ValueChoice> ValueBy { get; set; } = new();
+
+    /// <summary>Free Market prices from online sources older than this many days count as unknown.</summary>
+    public int FmMaxAgeDays { get; set; } = 14;
+
+    public Pricing.ValueChoice Choice(Pricing.ValueCategory category) =>
+        ValueBy.TryGetValue(category, out var choice) ? choice : Pricing.ItemValuation.Default(category);
 }
 
 /// <summary>The character's level, typed once and counted up on level-ups (see <see cref="Tracking.CharacterLevel"/>).</summary>
@@ -201,10 +230,8 @@ public sealed class MapListSettings
     /// <summary>Days back (7, 30), or 0 for all.</summary>
     public int Days { get; set; } = 30;
 
-    /// <summary>Mesos/h: also item value, minus potions (the "worth" of the meso goal).</summary>
+    /// <summary>Mesos/h: also item value (NPC or FM per category, as on the Prices tab), minus potions.</summary>
     public bool MesosWithItems { get; set; }
-
-    public Tracking.PriceOption Prices { get; set; } = Tracking.PriceOption.Npc;
 }
 
 /// <summary>The History tab's choices.</summary>

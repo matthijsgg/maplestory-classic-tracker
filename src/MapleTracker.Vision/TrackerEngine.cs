@@ -49,7 +49,8 @@ public sealed record EngineDiagnostics(
     IReadOnlyDictionary<string, long>? QuickSlotsUsed = null,
     string? StretchedFrom = null, // the window's size when the game stretches its picture to fill it
     string? RawLevel = null,
-    string? PartyPanel = null); // "2 rows, 1 lit", "none", or null when not read
+    string? PartyPanel = null, // "2 rows, 1 lit", "none", or null when not read
+    IReadOnlyList<string>? QuickSlotItems = null); // "r0c3 Meat", or "r1c3 ? (closest Lemon 31.2)"
 
 /// <summary>
 /// The read loop: locate the game window → find UI elements (every few seconds, or when readings fail) →
@@ -79,9 +80,21 @@ public sealed class TrackerEngine
     private readonly ChangeGate _statusGate, _pickupGate, _minimapGate, _inventoryGate, _quickSlotGate;
 
     // Quick slot counts per slot ("r0c3"), confirmed when read the same twice; a slot whose icon changes starts
-    // over. Only logged for now: potion use is tracked once items can be named (meowdb).
+    // over. For diag.log; potion use is counted per item, by the session, once a slot's item is named by its icon.
     private readonly ConsumableTracker _slotCounts = new();
     private readonly Dictionary<string, int> _slotIcons = new();
+    private readonly Dictionary<string, SlotName> _slotNames = new();
+    private bool _slotUnknown;
+    private bool _shopOpen, _shopOpened; // the shop window is open; it just opened (for a diagnostics frame)
+
+    /// <summary>A slot's item as named from its icon, for the icon it had (hash) and the icons known then.</summary>
+    private sealed record SlotName(int Hash, int IconsKnown, SlotIconMatch Match, bool Reported = false);
+
+    /// <summary>
+    /// The potions' and food's icons (from the game data), to name quick slots by. Null or empty: slots are only
+    /// logged, and potion use isn't counted.
+    /// </summary>
+    public SlotIconSource? SlotIcons { get; set; }
     private QuickSlotPanel? _quickSlots;
 
     private StatusBarLayout? _layout;
@@ -89,6 +102,8 @@ public sealed class TrackerEngine
     private TextWord? _mesoLabel;
     private DateTimeOffset _lastFind = DateTimeOffset.MinValue, _lastStatusOk;
     private (int W, int H) _frameSize, _windowSize; // the size the game draws at, and its window's size
+    private StretchModel? _stretch; // how the game blurs its picture when it stretches it; null when it doesn't
+    private readonly StretchedCountCache _countCache = new();
     private StatusBarReading? _lastReading;
 
     private readonly object _diagLock = new();
@@ -201,6 +216,7 @@ public sealed class TrackerEngine
         {
             _windowSize = (client.Width, client.Height);
             _frameSize = (view.Width, view.Height);
+            _stretch = StretchModel.For(client.Width, client.Height, view.Width, view.Height);
             _layout = null; // resized: find everything again
         }
         var (w, h) = _frameSize;
@@ -310,8 +326,9 @@ public sealed class TrackerEngine
             _quickSlotGate.ShouldRead(slotCopy, now))
         {
             var sw = Stopwatch.StartNew();
-            slotReads = QuickSlotReader.Read(slotCopy, panel);
-            FeedQuickSlots(slotReads);
+            var icons = SlotIcons is { } source ? await source.GetAsync() : [];
+            slotReads = QuickSlotReader.Read(slotCopy, panel, _stretch, r => NameSlot(r, icons), _countCache);
+            FeedQuickSlots(slotReads, icons, session);
             _quickSlotGate.ReadDone(sw.Elapsed);
         }
 
@@ -323,16 +340,43 @@ public sealed class TrackerEngine
         return new EngineStatus(EngineState.Reading, window, readable ? "Reading" : "Status bar unreadable");
     }
 
-    private void FeedQuickSlots(IReadOnlyList<QuickSlotReading> reads)
+    /// <summary>
+    /// Each slot with a count: its item, named from its icon once per picture (<see cref="QuickSlotIconMatcher"/>),
+    /// and its count fed to the session once per item. A slot shows the inventory's total, so two slots holding one
+    /// item show the same number: it is fed once.
+    /// </summary>
+    private void FeedQuickSlots(IReadOnlyList<QuickSlotReading> reads, IReadOnlyList<SlotIcon> icons, TrackerSession session)
     {
+        var fed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        _slotUnknown = false;
         foreach (var r in reads)
         {
             var key = r.Slot.Key;
             var icon = IconHash(r);
             if (_slotIcons.TryGetValue(key, out var before) && before != icon) _slotCounts.Forget(key);
             _slotIcons[key] = icon;
-            if (r.Count is { } count) _slotCounts.Feed(key, count);
+            if (r.Count is not { } count) continue;
+            _slotCounts.Feed(key, count);
+            if (NameSlot(r, icons) is not { } match) continue;
+            if (match.Item is null && _slotNames[key].Reported is false)
+            {
+                _slotUnknown = true; // a slot with a count whose item no potion or food icon fits: a frame, once
+                _slotNames[key] = _slotNames[key] with { Reported = true };
+            }
+            if (match.Item is { } item && fed.Add(item)) session.FeedPotionCount(item, count);
         }
+    }
+
+    /// <summary>The slot's item from its icon, matched once per picture (and again when more icons have arrived).</summary>
+    private SlotIconMatch? NameSlot(QuickSlotReading r, IReadOnlyList<SlotIcon> icons)
+    {
+        if (icons.Count == 0) return null;
+        var key = r.Slot.Key;
+        var hash = IconHash(r);
+        if (_slotNames.TryGetValue(key, out var name) && name.Hash == hash && name.IconsKnown == icons.Count) return name.Match;
+        name = new SlotName(hash, icons.Count, QuickSlotIconMatcher.Match(r, icons, stretched: _stretch is not null));
+        _slotNames[key] = name;
+        return name.Match;
     }
 
     private static int IconHash(QuickSlotReading r)
@@ -377,7 +421,10 @@ public sealed class TrackerEngine
             Death: session.Exp.Deaths > _prevDeaths,
             QuickSlotUnknownDigit: slotReads.Any(r => r.HasUnknownDigit),
             LevelUnknownDigit: reading?.Level?.HasUnknownDigit == true,
-            ExpBonusUnread: bonusUnread > _prevBonusUnread);
+            ExpBonusUnread: bonusUnread > _prevBonusUnread,
+            QuickSlotUnknownIcon: _slotUnknown,
+            ShopWindowOpened: _shopOpened);
+        _shopOpened = false;
         _prevBonusUnread = bonusUnread;
         if (reading?.Hp is not null) _prevHp = reading.Hp;
         if (reading?.Mp is not null) _prevMp = reading.Mp;
@@ -428,7 +475,10 @@ public sealed class TrackerEngine
                 QuickSlots: slotsNow, QuickSlotsUsed: new Dictionary<string, long>(_slotCounts.Used),
                 StretchedFrom: _windowSize != _frameSize ? $"{_windowSize.W}x{_windowSize.H}" : null,
                 RawLevel: r?.Level?.Raw ?? _diag?.RawLevel,
-                PartyPanel: _partyRead);
+                PartyPanel: _partyRead,
+                QuickSlotItems: _slotNames.OrderBy(n => n.Key).Select(n => n.Value.Match is { Item: { } item }
+                    ? $"{n.Key} {item}"
+                    : $"{n.Key} ? (closest {n.Value.Match.Closest} {n.Value.Match.Score:0.#})").ToList());
         }
     }
 
@@ -461,7 +511,10 @@ public sealed class TrackerEngine
             layout = _layout;
         var title = await MinimapReader.FindTitleAsync(_ocr, frame, lines);
         var label = await InventoryMesoReader.FindLabelAsync(_ocr, frame, lines);
-        var quickSlots = QuickSlotReader.Find(frame);
+        var quickSlots = QuickSlotReader.Find(frame, stretched: _stretch is not null);
+        var shop = ShopWindowReader.IsOpen(lines);
+        if (shop && !_shopOpen) _shopOpened = true;
+        _shopOpen = shop;
 
         // Something moved: compare its area afresh instead of against the old position.
         if (layout != _layout) _statusGate.Reset();

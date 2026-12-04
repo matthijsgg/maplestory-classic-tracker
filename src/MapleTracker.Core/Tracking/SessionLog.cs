@@ -58,6 +58,7 @@ public sealed record SessionRecord
         Deaths = s.Exp.Deaths,
         MesosPickedUp = s.Mesos.PickedUp,
         MesosNet = s.Mesos.NetChange,
+        // As counted when saved: with "Remove consumables from profit" as it was then.
         Profit = s.Profit.Profit,
         Drops = s.Drops.GroupBy(d => d.Item).ToDictionary(g => g.Key, g => g.Sum(d => d.Count)),
         PotionsUsed = new Dictionary<string, long>(s.PotionsUsed),
@@ -100,6 +101,10 @@ public sealed record SessionRecord
             MesosPickedUp = m.Mesos,
             ItemsNpcValue = m.ItemsNpcValue,
             ItemsFmValue = m.ItemsFreeMarketValue,
+            ConsumablesNpcValue = m.ConsumablesNpcValue,
+            ConsumablesFmValue = m.ConsumablesFreeMarketValue,
+            ItemsValue = m.ItemsValue,
+            ConsumablesValue = m.ConsumablesValue,
             PotionCost = m.PotionCost,
             Kills = m.Kills,
         }).ToList(),
@@ -126,6 +131,24 @@ public sealed record SessionMapRecord
 
     /// <summary>Items looted at Free Market prices, null when none was known.</summary>
     public long? ItemsFmValue { get; init; }
+
+    /// <summary>
+    /// The part of <see cref="ItemsNpcValue"/> that is potions and food, left out while "Remove consumables from
+    /// profit" is on. 0 in lines from older versions.
+    /// </summary>
+    public long ConsumablesNpcValue { get; init; }
+
+    /// <summary>The part of <see cref="ItemsFmValue"/> that is potions and food; null when none was known.</summary>
+    public long? ConsumablesFmValue { get; init; }
+
+    /// <summary>
+    /// Items looted, each at NPC or FM by its category's choice when saved (the plan's 10b). Null in lines from older
+    /// versions: those count at NPC.
+    /// </summary>
+    public long? ItemsValue { get; init; }
+
+    /// <summary>The part of <see cref="ItemsValue"/> that is potions and food.</summary>
+    public long? ConsumablesValue { get; init; }
 
     public long PotionCost { get; init; }
     public long Kills { get; init; }

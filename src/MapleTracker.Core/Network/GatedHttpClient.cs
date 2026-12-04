@@ -40,7 +40,8 @@ public sealed class GatedHttpClient : IDisposable
         };
     }
 
-    public async Task<GatedResponse> GetAsync(Uri uri, string userAgent, CancellationToken ct = default)
+    /// <param name="accept">The media type asked for: "text/html" (meowdb pages) or "application/json" (maplestory.io).</param>
+    public async Task<GatedResponse> GetAsync(Uri uri, string userAgent, CancellationToken ct = default, string accept = "text/html")
     {
         var current = uri;
         for (var hop = 0; ; hop++)
@@ -50,7 +51,7 @@ public sealed class GatedHttpClient : IDisposable
 
             using var request = new HttpRequestMessage(HttpMethod.Get, current);
             request.Headers.TryAddWithoutValidation("User-Agent", userAgent);
-            request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("text/html"));
+            request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue(accept));
 
             using var response = await _http.SendAsync(request, HttpCompletionOption.ResponseContentRead, ct)
                 .ConfigureAwait(false);

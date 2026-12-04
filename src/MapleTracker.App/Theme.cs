@@ -165,12 +165,18 @@ internal enum RowKind
 
     /// <summary>A trend line (sparkline) of the last hour, the full width of the section.</summary>
     Trend,
+
+    /// <summary>The Drops grid of item icons (<see cref="Overlay.DropGrid"/>), the full width of the section.</summary>
+    DropGrid,
 }
 
 /// <summary>One line of a stats section. Shown the same way in the panels and the stats window.</summary>
+/// <param name="Cells">The drops of a <see cref="RowKind.DropGrid"/> row; <paramref name="Window"/>: drawn for a window, not the overlay.</param>
 internal sealed record StatRow(RowKind Kind, string Label, string Value, string? Detail = null,
-    IReadOnlyList<Core.Tracking.TrendPoint>? Trend = null)
+    IReadOnlyList<Core.Tracking.TrendPoint>? Trend = null,
+    IReadOnlyList<Overlay.DropCell>? Cells = null, bool Window = false)
 {
+    public static StatRow Grid(IReadOnlyList<Overlay.DropCell> cells, bool window) => new(RowKind.DropGrid, "", "", Cells: cells, Window: window);
     public static StatRow TrendLine(IReadOnlyList<Core.Tracking.TrendPoint> points) => new(RowKind.Trend, "", "", Trend: points);
     public static StatRow Stat(string label, string value) => new(RowKind.Stat, label, value);
     public static StatRow Hero(string value, string caption) => new(RowKind.Hero, caption, value);
@@ -259,6 +265,9 @@ internal static class StatRowsView
                 yield return Span(trend);
                 break;
             }
+            case RowKind.DropGrid:
+                yield return Span(Overlay.DropGrid.Build(row.Cells ?? [], overlay: !row.Window, size));
+                break;
             case RowKind.Note:
                 yield return Span(new TextBlock
                 {

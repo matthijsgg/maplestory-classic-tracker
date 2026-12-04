@@ -10,12 +10,13 @@ public class GoalTests
     private static GoalContext Context(DateTimeOffset session, int? level = null, double expRate = 0, bool potions = true) =>
         new(session, level, expRate, potions);
 
+    // Each drop's Value is what profit counts it for (NPC or FM by its category; the session works that out).
     private static readonly DropLine[] Drops =
     [
-        new("Red Snail Shell", 10, NpcValue: 1_000, FreeMarketValue: 3_000),
-        new("Leather", 5, NpcValue: 2_000, FreeMarketValue: null),
-        new("Quest Thing", 3, NpcValue: 900, FreeMarketValue: null),
-        new("Odd Hat", 1, NpcValue: null, FreeMarketValue: 50_000),
+        new("Red Snail Shell", 10, NpcValue: 1_000, FreeMarketValue: 3_000, Value: 1_000),
+        new("Leather", 5, NpcValue: 2_000, FreeMarketValue: null, Value: 2_000),
+        new("Quest Thing", 3, NpcValue: 900, FreeMarketValue: null, Value: 900),
+        new("Odd Hat", 1, NpcValue: null, FreeMarketValue: 50_000, Value: 50_000),
         new("Unknown Ore", 2, NpcValue: null, FreeMarketValue: null),
     ];
 
@@ -23,24 +24,13 @@ public class GoalTests
         Make(mesos: mesos, drops: Drops, potionCost: potions, netMesos: net, play: play ?? TimeSpan.FromHours(1), idle: idle);
 
     [Fact]
-    public void Worth_with_each_price_option()
+    public void Worth_counts_each_drop_at_its_value()
     {
         var book = new GoalBook();
-        double Worth(PriceOption p) => book.Worth(new Goal { Kind = GoalKind.MesoWorth, Prices = p }, Loot()).Worth;
-        // mesos 10,000 − potions 500, plus:
-        Assert.Equal(9_500 + 1_000 + 2_000 + 900, Worth(PriceOption.Npc));
-        Assert.Equal(9_500 + 3_000 + 2_000 + 900 + 50_000, Worth(PriceOption.FreeMarket)); // NPC where FM is missing
-        Assert.Equal(9_500 + 3_000 + 2_000 + 900 + 50_000, Worth(PriceOption.Best));
-        Assert.Equal(1, book.Worth(new Goal { Kind = GoalKind.MesoWorth, Prices = PriceOption.FreeMarket }, Loot()).Unpriced);
-        Assert.Equal(2, book.Worth(new Goal { Kind = GoalKind.MesoWorth, Prices = PriceOption.Npc }, Loot()).Unpriced);
-    }
-
-    [Fact]
-    public void Best_takes_the_higher_price_per_item()
-    {
-        var book = new GoalBook();
-        var s = Make(drops: [new DropLine("A", 1, 5_000, 1_000), new DropLine("B", 1, 1_000, 5_000)]);
-        Assert.Equal(10_000, book.Worth(new Goal { Kind = GoalKind.MesoWorth, Prices = PriceOption.Best }, s).Worth);
+        var worth = book.Worth(new Goal { Kind = GoalKind.MesoWorth }, Loot());
+        // mesos 10,000 − potions 500, plus each drop's value:
+        Assert.Equal(9_500 + 1_000 + 2_000 + 900 + 50_000, worth.Worth);
+        Assert.Equal(1, worth.Unpriced);
     }
 
     [Fact]
@@ -50,11 +40,11 @@ public class GoalTests
         book.SetExcluded("quest thing", true);
         Assert.True(book.IsExcluded("Quest Thing"));
         var goal = new Goal { Kind = GoalKind.MesoWorth };
-        Assert.Equal(9_500 + 1_000 + 2_000, book.Worth(goal, Loot()).Worth);
+        Assert.Equal(9_500 + 1_000 + 2_000 + 50_000, book.Worth(goal, Loot()).Worth);
 
         goal.UseInventoryMesos = true;
-        Assert.Equal(9_500 + 1_000 + 2_000, book.Worth(goal, Loot()).Worth); // inventory not read yet: picked up
-        Assert.Equal(-2_000 - 500 + 1_000 + 2_000, book.Worth(goal, Loot(net: -2_000)).Worth); // spent more than looted
+        Assert.Equal(9_500 + 1_000 + 2_000 + 50_000, book.Worth(goal, Loot()).Worth); // inventory not read yet: picked up
+        Assert.Equal(-2_000 - 500 + 1_000 + 2_000 + 50_000, book.Worth(goal, Loot(net: -2_000)).Worth);
 
         book.SetExcluded("Quest Thing", false);
         Assert.Empty(book.ExcludedItems);
@@ -66,7 +56,7 @@ public class GoalTests
         var book = new GoalBook();
         book.Add(new Goal { Kind = GoalKind.MesoWorth, Target = 1_000_000 }, Make(), Context(SessionA));
         var p = book.Update(Loot(), Context(SessionA, potions: false)).Single();
-        Assert.Contains("2 items unpriced", p.Notes);
+        Assert.Contains("1 item unpriced", p.Notes);
         Assert.Contains("potion use not tracked yet", p.Notes);
     }
 

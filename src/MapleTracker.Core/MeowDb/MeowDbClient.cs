@@ -26,8 +26,9 @@ public enum MeowDbLookupResult
 public sealed record MeowDbLookup(MeowDbLookupResult Result, MeowDbPage? Page, MeowDbStatus Status, int? HttpStatus = null);
 
 /// <summary>
-/// Looks up single MapleStory Classic pages on meowdb.com (NiaDB), following NiaDB's reuse rules
-/// (https://meowdb.com/reuse):
+/// Looks up single MapleStory Classic item pages on meowdb.com (NiaDB), following NiaDB's reuse rules
+/// (https://meowdb.com/reuse). Kept only as a possible source of Free Market prices, once NiaDB approves: monsters,
+/// maps, NPC prices, item names and icons come from the game data (maplestory.io; docs/MAPLESTORY-IO-PLAN.md, step 7).
 /// <list type="bullet">
 /// <item>Nothing happens until the user confirms NiaDB's approval and switches it on.</item>
 /// <item>One request at a time, at least 10 seconds apart.</item>
@@ -114,23 +115,15 @@ public sealed partial class MeowDbClient
 
     // ---- Lookups ----------------------------------------------------------------------------
 
-    public Task<MeowDbLookup> GetMonsterAsync(string id, CancellationToken ct = default) =>
-        GetAsync(MeowDbPageKind.Monster, id, ct);
-
     public Task<MeowDbLookup> GetItemAsync(string id, CancellationToken ct = default) =>
         GetAsync(MeowDbPageKind.Item, id, ct);
-
-    public Task<MeowDbLookup> GetMapAsync(string id, CancellationToken ct = default) =>
-        GetAsync(MeowDbPageKind.Map, id, ct);
 
     public static Uri PageUri(MeowDbPageKind kind, string id)
     {
         ValidateId(kind, id);
         var path = kind switch
         {
-            MeowDbPageKind.Monster => "monsters/",
             MeowDbPageKind.Item => "item-db/",
-            MeowDbPageKind.Map => "maps/",
             _ => throw new ArgumentOutOfRangeException(nameof(kind)),
         };
         return new Uri(BaseUri, path + id);
@@ -216,8 +209,7 @@ public sealed partial class MeowDbClient
 
     private static void ValidateId(MeowDbPageKind kind, string id)
     {
-        var ok = kind == MeowDbPageKind.Map ? MapId().IsMatch(id) : NumericId().IsMatch(id);
-        if (!ok) throw new ArgumentException($"Invalid meowdb {kind} id: '{id}'", nameof(id));
+        if (!NumericId().IsMatch(id)) throw new ArgumentException($"Invalid meowdb {kind} id: '{id}'", nameof(id));
     }
 
     private static string Sanitize(string value)
@@ -231,7 +223,4 @@ public sealed partial class MeowDbClient
 
     [GeneratedRegex(@"^\d{1,9}$")]
     private static partial Regex NumericId();
-
-    [GeneratedRegex(@"^\d{9}$")]
-    private static partial Regex MapId();
 }

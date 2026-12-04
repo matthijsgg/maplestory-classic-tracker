@@ -92,4 +92,12 @@ public class ScreenshotPolicyTests
         Assert.Equal("inventory", policy.Decide(T0.AddSeconds(20), Quiet(inventory: true)));
         Assert.Equal("unreadable", policy.Decide(T0.AddSeconds(40), Quiet(readable: false)));
     }
+
+    [Fact]
+    public void An_opened_shop_window_and_an_unknown_quick_slot_icon_get_a_screenshot()
+    {
+        var policy = new ScreenshotPolicy();
+        Assert.Equal("shop-window", policy.Decide(T0, Quiet() with { ShopWindowOpened = true }));
+        Assert.Equal("quickslot-unknown-icon", policy.Decide(T0.AddMinutes(1), Quiet() with { QuickSlotUnknownIcon = true }));
+    }
 }

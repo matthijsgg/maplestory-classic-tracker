@@ -37,40 +37,99 @@ public static class QuickSlotReader
 {
     public const int SlotWidth = 32, SlotHeight = 30, PitchX = 35, PitchY = 34;
     public const int IconWidth = 26, IconHeight = 28;
-    private const int DigitTop = 20, DigitRows = 9;
+    internal const int DigitTop = 20, DigitRows = 9;
 
-    private static readonly (byte R, byte G, byte B) Border = (0x79, 0x83, 0x96);
+    /// <summary>Where the icon area (<see cref="IconWidth"/>×<see cref="IconHeight"/>) starts in the slot.</summary>
+    internal const int IconLeft = 3, IconTop = 1;
+
+    internal static readonly (byte R, byte G, byte B) Border = (0x79, 0x83, 0x96);
 
     /// <summary>The digits' fill colour, by row from the top.</summary>
-    private static readonly (byte R, byte G, byte B)[] DigitFill =
+    internal static readonly (byte R, byte G, byte B)[] DigitFill =
     [
         (0xFF, 0xFF, 0xFF), (0xFF, 0xFF, 0xFF), (0xFF, 0xFF, 0xFF), (0xFF, 0xFF, 0xFF),
         (0xEE, 0xFF, 0xFF), (0xDD, 0xEE, 0xFF), (0xBB, 0xDD, 0xFF), (0xAA, 0xCC, 0xFF), (0x99, 0xCC, 0xFF),
     ];
 
     /// <summary>
-    /// The digits' fill pixels, from Classic at 1366×768 (counts 150–152 and 242–247). 8 and 9 have not been
-    /// seen yet: they read as '?' (and diagnostics save a screenshot, to add them).
+    /// The digits' fill pixels, from Classic at 1366×768 (counts 150–152 and 242–247), and 8 and 9 as fitted on the
+    /// stretched 1920×1080 frames (<see cref="StretchedCountReader"/>): every start of the fit ends on these. Each digit is drawn with a 1 px black outline,
+    /// starting 1 px into the slot, the next one its width + 2 further.
     /// </summary>
-    private static readonly Dictionary<string, char> Digits = new[]
+    internal static readonly IReadOnlyDictionary<char, string[]> Patterns = new Dictionary<char, string[]>
     {
-        ('0', new[] { ".####.", "#....#", "#....#", "#....#", "#....#", "#....#", "#....#", "#....#", ".####." }),
-        ('1', new[] { "..#", "###", "..#", "..#", "..#", "..#", "..#", "..#", "..#" }),
-        ('2', new[] { ".####.", "#....#", ".....#", ".....#", "....#.", "..##..", ".#....", "#.....", "######" }),
-        ('3', new[] { ".####.", "#....#", ".....#", ".....#", "..###.", ".....#", ".....#", "#....#", ".####." }),
-        ('4', new[] { "....#.", "...##.", "..#.#.", ".#..#.", "#...#.", "######", "....#.", "....#.", "....#." }),
-        ('5', new[] { "######", "#.....", "#.....", "#####.", ".....#", ".....#", ".....#", "#....#", ".####." }),
-        ('6', new[] { "..###.", ".#....", "#.....", "#####.", "#....#", "#....#", "#....#", "#....#", ".####." }),
-        ('7', new[] { "######", ".....#", "....#.", "....#.", "...#..", "...#..", "..#...", "..#...", ".#...." }),
-    }.ToDictionary(d => string.Join("/", d.Item2), d => d.Item1);
+        ['0'] = [".####.", "#....#", "#....#", "#....#", "#....#", "#....#", "#....#", "#....#", ".####."],
+        ['1'] = ["..#", "###", "..#", "..#", "..#", "..#", "..#", "..#", "..#"],
+        ['2'] = [".####.", "#....#", ".....#", ".....#", "....#.", "..##..", ".#....", "#.....", "######"],
+        ['3'] = [".####.", "#....#", ".....#", ".....#", "..###.", ".....#", ".....#", "#....#", ".####."],
+        ['4'] = ["....#.", "...##.", "..#.#.", ".#..#.", "#...#.", "######", "....#.", "....#.", "....#."],
+        ['5'] = ["######", "#.....", "#.....", "#####.", ".....#", ".....#", ".....#", "#....#", ".####."],
+        ['6'] = ["..###.", ".#....", "#.....", "#####.", "#....#", "#....#", "#....#", "#....#", ".####."],
+        ['7'] = ["######", ".....#", "....#.", "....#.", "...#..", "...#..", "..#...", "..#...", ".#...."],
+        // 8 and 9: fitted on the stretched frames (not yet seen at 1366×768).
+        ['8'] = [".####.", "#....#", "#....#", "#....#", ".####.", "#....#", "#....#", "#....#", ".####."],
+        ['9'] = [".####.", "#....#", "#....#", "#....#", "#....#", ".#####", ".....#", ".....#", ".####."],
+    };
+
+    /// <summary>
+    /// Each digit as drawn, fill and outline: 11 rows (one above the fill, one below) by its width + 2 columns, '#' fill,
+    /// 'o' black outline, '.' see-through. The outline is drawn by hand per digit (some corners are black, some aren't),
+    /// so it is taken from 1366×768 frames (0, 1, 2, 4, 5) or fitted on stretched frames (<see cref="StretchedCountReader"/>).
+    /// A digit without one gets an outline around its fill's sides only.
+    /// </summary>
+    internal static readonly IReadOnlyDictionary<char, string[]> Glyphs = BuildGlyphs(new Dictionary<char, string[]>
+    {
+        ['0'] = ["..oooo..", ".o####o.", "o#oooo#o", "o#o..o#o", "o#o..o#o", "o#o..o#o", "o#o..o#o", "o#o..o#o", "o#oooo#o", ".o####o.", "..oooo.."],
+        ['1'] = ["...oo", ".oo#o", "o###o", "ooo#o", "..o#o", "..o#o", "..o#o", "..o#o", "..o#o", "..o#o", "..ooo"],
+        ['2'] = ["..oooo..", ".o####o.", "o#oooo#o", "oo...o#o", ".....o#o", "...oo#o.", "..o##o..", ".o#oo...", "o#oooooo", "o######o", "oooooooo"],
+        ['4'] = [".....oo.", ".o..o#o.", "..oo##o.", "..o#o#o.", ".o#oo#o.", "o#ooo#oo", "o######o", "ooooo#oo", "....o#o.", "....o#o.", "....ooo."],
+        ['5'] = ["oooooooo", "o######o", "o#oooooo", "o#oooo..", "o#####o.", ".ooooo#o", ".....o#o", "oo...o#o", "o#oooo#o", ".o####o.", "..oooo.."],
+        // Outlines fitted on the stretched frames (the fill of 3, 6 and 7 is known at 1366×768; 8 and 9 fitted whole).
+        // The same fitting gives 2 and 5 back exactly as seen at 1366×768.
+        ['3'] = ["..oooo..", ".o####o.", "o#oooo#o", "ooo..o#o", "..oooo#o", "..o###o.", "..oooo#o", "oo...o#o", "o#oooo#o", ".o####o.", "..oooo.."],
+        ['6'] = ["...oooo.", "..o###o.", ".o#oooo.", "o#oooo..", "o#####o.", "o#oooo#o", "o#o..o#o", "o#o..o#o", "o#oooo#o", ".o####o.", "..oooo.."],
+        ['7'] = ["oooooooo", "o######o", "oooooo#o", "....o#o.", "....o#o.", "...o#o..", "...o#o..", "..o#o...", "..o#o...", ".o#o....", ".ooo...."],
+        ['8'] = ["..oooo..", ".o####o.", "o#oooo#o", "o#o..o#o", "o#oooo#o", ".o####o.", "o#oooo#o", "o#o..o#o", "o#oooo#o", ".o####o.", "..oooo.."],
+        ['9'] = ["..oooo..", ".o####o.", "o#oooo#o", "o#o..o#o", "o#o..o#o", "o#oooo#o", ".o#####o", "..oooo#o", ".ooooo#o", ".o####o.", ".ooooo.."],
+    });
+
+    /// <summary>The known glyphs, and for the other digits their fill with an outline on its four sides.</summary>
+    internal static IReadOnlyDictionary<char, string[]> BuildGlyphs(Dictionary<char, string[]> known)
+    {
+        foreach (var (digit, fill) in Patterns)
+        {
+            if (known.ContainsKey(digit)) continue;
+            var w = fill[0].Length;
+            var rows = new string[DigitRows + 2];
+            for (var ry = -1; ry <= DigitRows; ry++)
+            {
+                var sb = new System.Text.StringBuilder();
+                for (var rx = -1; rx <= w; rx++)
+                {
+                    bool Fill(int x, int y) => y >= 0 && y < DigitRows && x >= 0 && x < w && fill[y][x] == '#';
+                    sb.Append(Fill(rx, ry) ? '#' : Fill(rx - 1, ry) || Fill(rx + 1, ry) || Fill(rx, ry - 1) || Fill(rx, ry + 1) ? 'o' : '.');
+                }
+                rows[ry + 1] = sb.ToString();
+            }
+            known[digit] = rows;
+        }
+        return known;
+    }
+
+    /// <summary>Fill pattern → digit, for reading exact pixels (the native mode).</summary>
+    private static readonly Dictionary<string, char> Digits =
+        Patterns.ToDictionary(p => string.Join("/", p.Value), p => p.Key);
 
     /// <summary>The item slots in the lower part of the window, numbered by their place in the panel. Null if none.</summary>
-    public static QuickSlotPanel? Find(Frame frame)
+    /// <param name="stretched">The game stretches its picture (its 1920×1080 mode): the border is blurred, so it is
+    /// matched by colour distance (walls within <see cref="StretchedWallTolerance"/>, the top within
+    /// <see cref="StretchedTopTolerance"/>) instead of exactly.</param>
+    public static QuickSlotPanel? Find(Frame frame, bool stretched = false)
     {
         var found = new List<(int X, int Y)>();
         for (var y = frame.Height * 3 / 5; y + SlotHeight <= frame.Height; y++)
         for (var x = 0; x + SlotWidth <= frame.Width; x++)
-            if (IsItemSlot(frame, x, y)) found.Add((x, y));
+            if (IsItemSlot(frame, x, y, stretched)) found.Add((x, y));
         if (found.Count == 0) return null;
 
         // Number the slots from the panel's top left: slots are PitchX/PitchY apart with dark gaps between
@@ -92,7 +151,13 @@ public static class QuickSlotReader
     }
 
     /// <summary>Reads every slot of <paramref name="panel"/> from <paramref name="crop"/>, a copy of its <see cref="QuickSlotPanel.Bounds"/>.</summary>
-    public static IReadOnlyList<QuickSlotReading> Read(Frame crop, QuickSlotPanel panel)
+    /// <param name="stretch">When the game stretches its picture: how (<see cref="StretchModel"/>). Counts are then read
+    /// by drawing and comparing (<see cref="StretchedCountReader"/>), with the slot's item icon behind them when
+    /// <paramref name="name"/> names it.</param>
+    /// <param name="name">Names a slot's item from its icon (stretched mode only): the match, or null.</param>
+    /// <param name="cache">Counts already read, by what the slot looked like (stretched mode only).</param>
+    public static IReadOnlyList<QuickSlotReading> Read(Frame crop, QuickSlotPanel panel, StretchModel? stretch = null,
+        Func<QuickSlotReading, SlotIconMatch?>? name = null, StretchedCountCache? cache = null)
     {
         var result = new List<QuickSlotReading>();
         foreach (var slot in panel.Slots)
@@ -100,6 +165,11 @@ public static class QuickSlotReader
             var x = slot.Box.X - panel.Bounds.X;
             var y = slot.Box.Y - panel.Bounds.Y;
             if (x < 0 || y < 0 || x + SlotWidth > crop.Width || y + SlotHeight > crop.Height) continue;
+            if (stretch is not null)
+            {
+                result.Add(ReadStretched(crop, panel, slot, x, y, stretch, name, cache));
+                continue;
+            }
             var text = ReadCount(crop, x, y);
             int? count = text.Length > 0 && !text.Contains('?') ? int.Parse(text) : null;
             var (icon, mask) = Icon(crop, x, y, text.Length > 0);
@@ -108,19 +178,58 @@ public static class QuickSlotReader
         return result;
     }
 
-    /// <summary>An item slot's border at (x, y): side walls, and most of the top run (an icon can cover some of it).</summary>
-    private static bool IsItemSlot(Frame f, int x, int y)
+    /// <summary>
+    /// A slot in the stretched picture: the icon area with the count's rows masked (a count can't be told apart from
+    /// the icon before it is read), named, then the count read with that icon drawn behind it. A count that fits badly
+    /// (something over the slot) or hardly beats the next reading reads as '?'.
+    /// </summary>
+    private static QuickSlotReading ReadStretched(Frame crop, QuickSlotPanel panel, QuickSlot slot, int x, int y,
+        StretchModel stretch, Func<QuickSlotReading, SlotIconMatch?>? name, StretchedCountCache? cache)
     {
+        var (icon, mask) = Icon(crop, x, y, hasCount: true);
+        var unread = new QuickSlotReading(slot, null, "", icon, mask);
+        var match = name?.Invoke(unread);
+        (Frame Image, (int X, int Y) At)? behind = match is { Item: not null, Icon: { } image } ? (image, match.At) : null;
+        var read = cache is null
+            ? StretchedCountReader.Read(crop, x, y, panel.Bounds.X, panel.Bounds.Y, stretch, behind)
+            : cache.Read(crop, x, y, panel.Bounds.X, panel.Bounds.Y, stretch, behind, match?.Item);
+        if (read.Text.Length == 0) return unread;
+        var sure = read.Error <= StretchedCountReader.MaxError && read.Margin >= StretchedCountReader.MinMargin;
+        return sure
+            ? new QuickSlotReading(slot, read.Count, read.Text, icon, mask)
+            : new QuickSlotReading(slot, null, new string('?', read.Text.Length), icon, mask);
+    }
+
+    /// <summary>An item slot's border at (x, y): side walls, and most of the top run (an icon can cover some of it).</summary>
+    /// <summary>
+    /// How far (sum of |ΔR|+|ΔG|+|ΔB|) a blurred border pixel may be from the border colour. On the player's 1920×1080
+    /// frames the walls came out 2–75 away and the top run 7–39; the corner pixel that must not be border, 147 or more.
+    /// </summary>
+    public const int StretchedWallTolerance = 90, StretchedTopTolerance = 45, StretchedCornerMinimum = 100;
+
+    private static bool IsItemSlot(Frame f, int x, int y, bool stretched = false)
+    {
+        var wall = stretched ? StretchedWallTolerance : 0;
+        bool Border(int px, int py, int tolerance) => Distance(f, px, py, QuickSlotReader.Border) <= tolerance;
         // Top run from x+3 to x+28; walls at x..x+1 and x+30..x+31 from 3 rows down.
-        if (!Is(f, x, y + 5, Border) || !Is(f, x + 1, y + 5, Border) ||
-            !Is(f, x + 30, y + 5, Border) || !Is(f, x + 31, y + 5, Border)) return false;
-        if (Is(f, x + 2, y, Border)) return false; // the run starts at x+3: its rounded corner
+        if (!Border(x, y + 5, wall) || !Border(x + 1, y + 5, wall) ||
+            !Border(x + 30, y + 5, wall) || !Border(x + 31, y + 5, wall)) return false;
+        // The run starts at x+3: its rounded corner.
+        if (stretched ? Distance(f, x + 2, y, QuickSlotReader.Border) < StretchedCornerMinimum : Border(x + 2, y, 0)) return false;
         for (var dy = 5; dy <= 18; dy += 4)
-            if (!Is(f, x, y + dy, Border) || !Is(f, x + 31, y + dy, Border)) return false;
+            if (!Border(x, y + dy, wall) || !Border(x + 31, y + dy, wall)) return false;
         var run = 0;
         for (var i = 3; i < 29; i++)
-            if (Is(f, x + i, y, Border)) run++;
+            if (Border(x + i, y, stretched ? StretchedTopTolerance : 0)) run++;
         return run >= 8;
+    }
+
+    /// <summary>|ΔR|+|ΔG|+|ΔB| from a colour; past the frame's edge, as far as can be.</summary>
+    private static int Distance(Frame f, int x, int y, (byte R, byte G, byte B) c)
+    {
+        if (x < 0 || y < 0 || x >= f.Width || y >= f.Height) return int.MaxValue;
+        var (b, g, r) = f.Pixel(x, y);
+        return Math.Abs(r - c.R) + Math.Abs(g - c.G) + Math.Abs(b - c.B);
     }
 
     private static bool IsGapLeftOf(Frame f, int slotX, int slotY)
@@ -194,9 +303,9 @@ public static class QuickSlotReader
     }
 
     /// <summary>The slot's inside, with the key letter (top left) and the count (bottom) masked out.</summary>
-    private static (Frame Icon, bool[] Mask) Icon(Frame f, int slotX, int slotY, bool hasCount)
+    internal static (Frame Icon, bool[] Mask) Icon(Frame f, int slotX, int slotY, bool hasCount)
     {
-        var icon = f.Crop(new PixelRect(slotX + 3, slotY + 1, IconWidth, IconHeight));
+        var icon = f.Crop(new PixelRect(slotX + IconLeft, slotY + IconTop, IconWidth, IconHeight));
         var mask = new bool[IconWidth * IconHeight];
         for (var y = 0; y < IconHeight; y++)
         for (var x = 0; x < IconWidth; x++)
