@@ -1,0 +1,132 @@
+using MapleTracker.Core.Parsing;
+using MapleTracker.Core.Pricing;
+using MapleTracker.Core.Tracking;
+using Microsoft.Extensions.Time.Testing;
+
+namespace MapleTracker.Core.Tests;
+
+/// <summary>Snapping drop readings to known item names (ITEM-NAMES-PLAN, part C0).</summary>
+public class ItemNameMatcherTests
+{
+    private static readonly string[] Known =
+    [
+        "Squishy Liquid", "Blue Snail Shell", "Red Snail Shell", "Snail Shell", "Blue Mushroom Cap",
+        "Green Mushroom Cap", "Orange Mushroom Cap", "Pumpkin Piece", "Arrows for Bows", "Arrows for Crossbows",
+        "Mushroom Spore", "Pig's Ribbon", "Red Potion", "Blue Potion", "White Potion", "Tree Branch", "Stiff Feather",
+        "Leather",
+    ];
+
+    /// <summary>The misreadings of the session of 2026-12-02 (plan section 1), with the item they were.</summary>
+    [Theory]
+    [InlineData("Squishy Liquid", "Squishy Liquid")]
+    [InlineData("Sguis?y Liquid", "Squishy Liquid")]    // g for q, '?' for h
+    [InlineData("??y Liguid", "Squishy Liquid")]         // cut inside a word
+    [InlineData("BI0e Snail Shell", "Blue Snail Shell")] // I for l, 0 for u
+    [InlineData("Purnpkin Piece", "Pumpkin Piece")]      // rn for m
+    [InlineData("r Bows", "Arrows for Bows")]            // cut inside a word
+    [InlineData("room Spore", "Mushroom Spore")]
+    [InlineData("Green Mushroo", "Green Mushroom Cap")]  // the game cuts long names
+    [InlineData("??en Mushroo", "Green Mushroom Cap")]
+    [InlineData("Green Mushraa... HI", "Green Mushroom Cap")] // aa for oo, a stray "HI" after the cut
+    [InlineData("?Pig's Ribbon", "Pig's Ribbon")]
+    [InlineData("R?? S?ail ?hell", "Red Snail Shell")]
+    [InlineData("red potion", "Red Potion")]
+    [InlineData("Tree Bran?", "Tree Branch")]
+    public void Snaps_a_misreading_to_its_item(string reading, string item) =>
+        Assert.Equal(item, ItemNameMatcher.Snap(reading, Known));
+
+    [Theory]
+    [InlineData("?l Shell")]      // a shell, but which one
+    [InlineData("KI")]            // too little to go on
+    [InlineData("earned Potion")] // part of another line
+    [InlineData("Snail")]
+    [InlineData("Maple Leaf")]    // not in the list
+    [InlineData("Leathr")]        // under 8 letters: a real letter missing is too much
+    public void Leaves_a_reading_alone_when_no_name_clearly_fits(string reading) =>
+        Assert.Null(ItemNameMatcher.Snap(reading, Known));
+
+    [Theory]
+    [InlineData("Blue Snail Shell", "Red Snail Shell")]
+    [InlineData("Blue Potion", "Red Potion")]
+    [InlineData("Arrows for Bows", "Arrows for Crossbows")]
+    [InlineData("Leather", "Stiff Feather")]
+    public void Names_that_differ_in_a_real_letter_stay_apart(string a, string b)
+    {
+        Assert.Equal(a, ItemNameMatcher.Snap(a, [b, a]));
+        Assert.Equal(b, ItemNameMatcher.Snap(b, [a, b]));
+        Assert.Null(ItemNameMatcher.Snap(a, [b]));
+    }
+
+    [Theory]
+    [InlineData("Blue Mushroorn Cap", "Blue Mushroom Cap")] // rn ↔ m
+    [InlineData("Blue Mushrooom Cap", "Blue Mushroom Cap")] // one letter too many, in a long name
+    [InlineData("Arrovvs for Bows", "Arrows for Bows")]     // vv ↔ w
+    [InlineData("Tree Brancl", "Tree Branch")]              // one wrong letter in 10
+    [InlineData("5quishy L1quid", "Squishy Liquid")]        // 5 for S, 1 for i
+    [InlineData("TreeBranch", "Tree Branch")]               // a lost space
+    public void Look_alikes_and_small_slips(string reading, string item) =>
+        Assert.Equal(item, ItemNameMatcher.Snap(reading, Known));
+
+    [Fact]
+    public void A_name_listed_twice_is_one_name() =>
+        Assert.Equal("Tree Branch", ItemNameMatcher.Snap("Tree Bran?h", ["Tree Branch", "tree branch", "Pie Flour"]));
+
+    [Fact]
+    public void Nothing_known_snaps_nothing() => Assert.Null(ItemNameMatcher.Snap("Tree Branch", []));
+}
+
+public class DropSnappingTests
+{
+    [Fact]
+    public void A_snapped_line_keeps_its_real_name()
+    {
+        var drops = new DropTracker();
+        drops.Add("Squishy Liquid", 1, "Etc", known: true);
+        drops.Add("?quishy Liquid", 1, "Etc");  // not snapped, but a reading of it
+        drops.Add("Squishy Liquid", 2, "Etc", known: true);
+
+        var line = Assert.Single(drops.Entries);
+        Assert.Equal(("Squishy Liquid", 4L, true), (line.Item, line.Count, line.Known));
+    }
+
+    [Fact]
+    public void A_known_name_takes_over_a_line_of_readings()
+    {
+        var drops = new DropTracker();
+        drops.Add("Tree Bran?", 1, "Etc");
+        drops.Add("Tree Branch", 1, "Etc", known: true);
+        drops.Add("Tree Bran??", 1, "Etc");
+
+        var line = Assert.Single(drops.Entries);
+        Assert.Equal(("Tree Branch", 3L), (line.Item, line.Count));
+    }
+
+    [Fact]
+    public void Two_known_items_never_merge()
+    {
+        var drops = new DropTracker();
+        drops.Add("Red Snail Shell", 1, "Etc", known: true);
+        drops.Add("Snail Shell", 1, "Etc", known: true);
+
+        Assert.Equal(2, drops.Entries.Count);
+    }
+
+    [Fact]
+    public void The_session_counts_misreadings_under_the_names_the_price_book_knows()
+    {
+        var prices = new PriceBook();
+        foreach (var name in new[] { "Squishy Liquid", "Blue Snail Shell", "Red Snail Shell", "Pumpkin Piece" })
+            prices.Set(new ItemPrice(name, 10, null, null, PriceSource.Manual));
+        var s = new TrackerSession(prices, time: new FakeTimeProvider());
+
+        s.FeedPickupLog(["Sguis?y Liquid (+1) earned (Etc)"]);
+        s.FeedPickupLog(["Sguis?y Liquid (+1) earned (Etc)", "BI0e Snail Shell (+1) earned (Etc)"]);
+        s.FeedPickupLog(["Sguis?y Liquid (+1) earned (Etc)", "BI0e Snail Shell (+1) earned (Etc)", "Purnpkin Piece (+1) earned (Etc)"]);
+        s.FeedPickupLog(["??y Liguid (+2) earned (Etc)"]);
+        s.FeedPickupLog(["??y Liguid (+2) earned (Etc)"]); // a line counts once it has been read twice
+
+        var drops = s.Snapshot().Drops.ToDictionary(d => d.Item, d => d.Count);
+        Assert.Equal(new Dictionary<string, long> { ["Squishy Liquid"] = 3, ["Blue Snail Shell"] = 1, ["Pumpkin Piece"] = 1 }, drops);
+        Assert.Equal(50, s.Snapshot().Profit.DropsNpcValue);
+    }
+}

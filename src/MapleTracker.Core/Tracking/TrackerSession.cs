@@ -98,6 +98,13 @@ public sealed class TrackerSession
     public string? MapName { get; private set; }
     private (int? Hp, int? HpMax, int? Mp, int? MpMax) _vitals;
 
+    /// <summary>
+    /// The real item name a pickup's reading is of, out of every name the price book, the potion and food list and
+    /// the monster list's drops know (<see cref="ItemNameMatcher"/>); null when none fits clearly.
+    /// </summary>
+    private string? ItemName(string reading) =>
+        ItemNameMatcher.Snap(reading, _prices.Names.Concat(Monsters?.All.SelectMany(m => m.Drops) ?? []));
+
     public void FeedStatus(long? exp, decimal? percent, int? hp, int? hpMax, int? mp, int? mpMax)
     {
         lock (_lock)
@@ -167,8 +174,10 @@ public sealed class TrackerSession
                         if (ev.Amount > 0) CurrentMap.Mesos += ev.Amount;
                         break;
                     case PickupKind.Item:
-                        Drops.Add(ev.ItemName!, ev.Amount, ev.Tab);
-                        CurrentMap.Drops.Add(ev.ItemName!, ev.Amount, ev.Tab);
+                        var real = ItemName(ev.ItemName!);
+                        var item = real ?? ev.ItemName!;
+                        Drops.Add(item, ev.Amount, ev.Tab, known: real is not null);
+                        CurrentMap.Drops.Add(item, ev.Amount, ev.Tab, known: real is not null);
                         break;
                     case PickupKind.Exp:
                         // One message per kill. The EXP total itself comes from the status bar, which is exact.
