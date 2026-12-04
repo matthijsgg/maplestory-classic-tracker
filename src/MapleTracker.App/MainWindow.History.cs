@@ -172,6 +172,8 @@ internal sealed partial class SettingsWindow
         if (b.Day is not null && b.Sessions.Count > 0) lines.Add($"{b.Sessions.Count} session{(b.Sessions.Count == 1 ? "" : "s")}");
         if (b.Maps.Count > 0) lines.Add(string.Join(", ", b.Maps.Take(3)) + (b.Maps.Count > 3 ? $" +{b.Maps.Count - 3} more" : ""));
         if (b.Sessions.Count == 0) lines.Add("not played");
+        if (metric == HistoryMetric.Profit && b.Sessions.Count > 0)
+            lines.Add("Profit as counted when saved (with \"Remove consumables from profit\" as it was then)");
         return string.Join("\n", lines);
     }
 

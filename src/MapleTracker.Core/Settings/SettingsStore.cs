@@ -13,6 +13,9 @@ public sealed class AppSettings
     public CharacterSettings Character { get; set; } = new();
     public AutoPauseSettings AutoPause { get; set; } = new();
 
+    /// <summary>How profit is counted.</summary>
+    public ProfitSettings Profit { get; set; } = new();
+
     /// <summary>
     /// Hotkey per action (<see cref="MapleTracker.Core.Hotkeys.HotkeyActions"/>): "Ctrl+Shift+F10", or null for none. Null as a whole
     /// in settings from before hotkeys could be changed; filled in when loaded.
@@ -59,6 +62,17 @@ public sealed class AutoPauseSettings
 
     [System.Text.Json.Serialization.JsonIgnore]
     public TimeSpan IdleAfter => TimeSpan.FromMinutes(Math.Clamp(IdleMinutes, MinMinutes, MaxMinutes));
+}
+
+/// <summary>How profit is counted. Read live, so a change shows at once.</summary>
+public sealed class ProfitSettings
+{
+    /// <summary>
+    /// Potions and food picked up don't count as income (they get drunk, not sold). They still show under Drops,
+    /// and map lines keep their value apart (<see cref="Tracking.MapLine.ConsumablesNpcValue"/>), so saved sessions
+    /// follow this setting too.
+    /// </summary>
+    public bool LeaveOutConsumables { get; set; }
 }
 
 /// <summary>The character's level, typed once and counted up on level-ups (see <see cref="Tracking.CharacterLevel"/>).</summary>

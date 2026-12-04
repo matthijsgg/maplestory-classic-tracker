@@ -140,12 +140,15 @@ internal static class StatsContent
         };
     }
 
+    public const string NotCountedTip = "Not counted: Remove consumables from profit is on.";
+
     private static List<StatRow> DropRows(IReadOnlyList<DropLine> drops, int maxLines)
     {
         if (drops.Count == 0) return [StatRow.Note("No drops yet")];
         var rows = new List<StatRow> { StatRow.Hero(Format.Number(drops.Sum(d => d.Count)), "items picked up") };
         rows.AddRange(drops.Take(maxLines).Select(d => StatRow.Item($"{Format.Number(d.Count)}×", d.Item,
-            string.Join(" · ", new[] { d.NpcValue is { } v ? Format.Compact(v) : null, d.BetterChannel }.Where(x => x is not null)))));
+            string.Join(" · ", new[] { d.NpcValue is { } v ? Format.Compact(v) : null, d.BetterChannel }.Where(x => x is not null)),
+            muted: !d.Counted, tip: d.Counted ? null : NotCountedTip)));
         if (drops.Count > maxLines) rows.Add(StatRow.Note($"+{drops.Count - maxLines} more"));
         return rows;
     }

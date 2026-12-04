@@ -34,6 +34,7 @@ public sealed class PriceRow
 
 /// <summary>What the main window can see and do. Supplied by <see cref="TrackerApp"/>.</summary>
 /// <param name="Actions">The same actions as the tray menu and the hotkeys.</param>
+/// <param name="Refresh">A setting that changes the numbers was changed: show them again now.</param>
 /// <param name="ApplyDisplay">Settings that change the panels or the stats window were saved.</param>
 /// <param name="ApplyHotkeys">The hotkeys were saved: register them again.</param>
 /// <param name="HotkeysInUse">Actions whose hotkey another program already has.</param>
@@ -47,6 +48,7 @@ internal sealed record SettingsHost(
     MonsterBook Monsters,
     Func<TrackerSession> Session,
     Action Save,
+    Action Refresh,
     Action ApplyDisplay,
     Action<IReadOnlyList<TimerSlot>> ArrangeTimers,
     CharacterLevel Level,
@@ -131,6 +133,7 @@ internal sealed partial class SettingsWindow : Window
 
     // Prices.
     private readonly DataGrid _priceGrid = new();
+    private readonly CheckBox _leaveOutConsumables = new() { Content = "Remove consumables from profit", Margin = new Thickness(0, 10, 0, 2) };
 
     // meowdb.
     private readonly TextBlock _meowStatus = new() { FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap };
@@ -271,6 +274,7 @@ internal sealed partial class SettingsWindow : Window
         _autoPause.IsChecked = _ovAutoPause.IsChecked = a.AutoPause();
         _diag.IsChecked = a.Diagnostics();
         _record.IsChecked = a.Recording();
+        _leaveOutConsumables.IsChecked = _settings.Profit.LeaveOutConsumables;
         _syncing = false;
         UpdateIdleControls();
     }
@@ -580,6 +584,7 @@ internal sealed partial class SettingsWindow : Window
         top.Children.Add(add);
         top.Children.Add(CsvImportExport());
         top.Children.Add(ConsumablesImportExport());
+        top.Children.Add(LeaveOutConsumables());
 
         // The grid scrolls itself, so this page fills the window instead of scrolling.
         var body = new DockPanel { Margin = new Thickness(28, 22, 28, 22) };
@@ -590,6 +595,28 @@ internal sealed partial class SettingsWindow : Window
         body.Children.Add(top);
         body.Children.Add(_priceGrid);
         return body;
+    }
+
+    /// <summary>
+    /// "Remove consumables from profit": applies at once (profit, overlay, goals and the map list follow it), like the
+    /// toggles that are also in the tray menu.
+    /// </summary>
+    private UIElement LeaveOutConsumables()
+    {
+        void Set(bool on)
+        {
+            if (_syncing) return;
+            _settings.Profit.LeaveOutConsumables = on;
+            _host.Save();
+            _host.Refresh();
+        }
+        _leaveOutConsumables.Checked += (_, _) => Set(true);
+        _leaveOutConsumables.Unchecked += (_, _) => Set(false);
+        _leaveOutConsumables.IsChecked = _settings.Profit.LeaveOutConsumables;
+        var panel = new StackPanel();
+        panel.Children.Add(_leaveOutConsumables);
+        panel.Children.Add(Hint("Potions and food you pick up don't count as income. They still show under Drops. Applies at once."));
+        return panel;
     }
 
     /// <summary>

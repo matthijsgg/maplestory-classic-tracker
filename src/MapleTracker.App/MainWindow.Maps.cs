@@ -175,7 +175,8 @@ internal sealed partial class SettingsWindow
 
         var history = _host.History();
         var current = SessionRecord.From(v.SessionStarted, v.Snapshot);
-        var query = new MapTierQuery(m.ShowMesos, from, to, m.Days, m.MesosWithItems, m.Prices);
+        var query = new MapTierQuery(m.ShowMesos, from, to, m.Days, m.MesosWithItems, m.Prices,
+            _settings.Profit.LeaveOutConsumables);
         var result = MapTierList.Build(history.Sessions, current, query, v.Snapshot.At);
 
         _mapTable.Children.Clear();

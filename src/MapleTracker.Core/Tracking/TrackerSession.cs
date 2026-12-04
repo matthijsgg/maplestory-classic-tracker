@@ -5,7 +5,10 @@ using MapleTracker.Core.Pricing;
 
 namespace MapleTracker.Core.Tracking;
 
-public sealed record DropLine(string Item, long Count, long? NpcValue, long? FreeMarketValue)
+/// <param name="IsConsumable">A potion or food (<see cref="PriceBook.IsConsumable"/>).</param>
+/// <param name="Counted">Counts towards profit: false for a consumable while "Remove consumables from profit" is on.</param>
+public sealed record DropLine(string Item, long Count, long? NpcValue, long? FreeMarketValue, bool IsConsumable = false,
+    bool Counted = true)
 {
     /// <summary>"NPC" or "FM" when both prices are known; null otherwise.</summary>
     public string? BetterChannel => NpcValue is { } n && FreeMarketValue is { } f ? (f > n ? "FM" : "NPC") : null;
@@ -48,12 +51,15 @@ public sealed class TrackerSession
     private readonly PriceBook _prices;
     private readonly PickupLogTracker _pickupLog;
     private readonly object _lock = new();
+    private readonly ProfitSettings _profit;
 
     /// <param name="level">The character's level, shared by all sessions; null to not track levels.</param>
     /// <param name="autoPause">Auto-pause settings, read live; null: never idle.</param>
+    /// <param name="profit">How profit is counted, read live; null: everything counts.</param>
     public TrackerSession(PriceBook prices, PickupPatterns? patterns = null, TimeProvider? time = null,
-        CharacterLevel? level = null, AutoPauseSettings? autoPause = null)
+        CharacterLevel? level = null, AutoPauseSettings? autoPause = null, ProfitSettings? profit = null)
     {
+        _profit = profit ?? new ProfitSettings();
         Level = level;
         _time = time ?? TimeProvider.System;
         _prices = prices;
@@ -291,18 +297,22 @@ public sealed class TrackerSession
             var exp = Exp.Stats();
             var mesos = Mesos.Stats(Exp.PlayTime);
 
+            var leaveOut = _profit.LeaveOutConsumables;
             var drops = Drops.Entries.Select(d =>
             {
                 var price = _prices.Get(d.Item);
-                return new DropLine(d.Item, d.Count, price?.NpcSellPrice * d.Count, price?.FreeMarketPrice * d.Count);
+                var consumable = _prices.IsConsumable(d.Item);
+                return new DropLine(d.Item, d.Count, price?.NpcSellPrice * d.Count, price?.FreeMarketPrice * d.Count,
+                    consumable, Counted: !(consumable && leaveOut));
             }).ToList();
 
             var potionCost = Potions.Used.Sum(kv => (_prices.Get(kv.Key)?.NpcBuyPrice ?? 0) * kv.Value);
-            var npcValue = drops.Sum(d => d.NpcValue ?? 0);
-            long? fmValue = drops.Any(d => d.FreeMarketValue is not null) ? drops.Sum(d => d.FreeMarketValue ?? 0) : null;
+            var counted = drops.Where(d => d.Counted).ToList();
+            var npcValue = counted.Sum(d => d.NpcValue ?? 0);
+            long? fmValue = counted.Any(d => d.FreeMarketValue is not null) ? counted.Sum(d => d.FreeMarketValue ?? 0) : null;
             var profit = mesos.PickedUp + npcValue - potionCost;
             var hours = Math.Max(Exp.PlayTime.TotalHours, 1.0 / 3600);
-            var unpriced = drops.Count(d => d.NpcValue is null);
+            var unpriced = counted.Count(d => d.NpcValue is null);
 
             return new SessionSnapshot(_time.GetUtcNow(), Exp.PlayTime, exp, mesos, drops,
                 new ProfitStats(mesos.PickedUp, npcValue, fmValue, potionCost, profit, profit / hours, unpriced),

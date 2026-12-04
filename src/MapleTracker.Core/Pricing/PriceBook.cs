@@ -60,6 +60,16 @@ public sealed class PriceBook
         return fits.Count == 1 ? fits[0] : null;
     }
 
+    /// <summary>
+    /// A potion or food: in the potion and food list, or put in a consumable category by the game data
+    /// (<see cref="IsGameConsumable"/>). Arrows, throwing stars and scrolls are not.
+    /// </summary>
+    public bool IsConsumable(string item) =>
+        Consumables?.Get(item) is not null || IsGameConsumable?.Invoke(item.Trim()) == true;
+
+    /// <summary>Whether the game data puts an item among potions and food; null without game data.</summary>
+    public Func<string, bool>? IsGameConsumable { get; set; }
+
     public void Set(ItemPrice price) => _prices[price.Item.Trim()] = price;
 
     public bool Remove(string item) => _prices.Remove(item.Trim());

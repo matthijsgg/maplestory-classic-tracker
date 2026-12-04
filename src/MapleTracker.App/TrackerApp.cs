@@ -147,6 +147,7 @@ internal sealed class TrackerApp : Application
             Monsters: _monsters,
             Session: () => _session,
             Save: Save,
+            Refresh: RefreshStats,
             ApplyDisplay: () => ApplyDisplay(activateWindow: false),
             ArrangeTimers: slots =>
             {
@@ -445,7 +446,7 @@ internal sealed class TrackerApp : Application
     }
 
     private TrackerSession NewSession() =>
-        new(_prices, _settings.PickupPatterns, level: _level, autoPause: _settings.AutoPause) { Monsters = _monsters };
+        new(_prices, _settings.PickupPatterns, level: _level, autoPause: _settings.AutoPause, profit: _settings.Profit) { Monsters = _monsters };
 
     /// <summary>
     /// A session that was running when MapleTracker last stopped without exiting (crash, shutdown) is in

@@ -258,7 +258,8 @@ public sealed class GoalBook
 
     /// <summary>
     /// Worth = mesos (picked up, or the inventory's change when chosen and known) + value of the items looted (by the
-    /// goal's price option, NPC where FM is missing; excluded items left out; unpriced items count 0) − potion cost.
+    /// goal's price option, NPC where FM is missing; excluded items and, with "Remove consumables from profit" on,
+    /// potions and food left out; unpriced items count 0) − potion cost.
     /// </summary>
     public (double Worth, int Unpriced, bool InventoryUsed) Worth(Goal g, SessionSnapshot s)
     {
@@ -267,7 +268,7 @@ public sealed class GoalBook
         var unpriced = 0;
         foreach (var d in s.Drops)
         {
-            if (IsExcluded(d.Item)) continue;
+            if (!d.Counted || IsExcluded(d.Item)) continue;
             long? value = g.Prices switch
             {
                 PriceOption.FreeMarket => d.FreeMarketValue ?? d.NpcValue,

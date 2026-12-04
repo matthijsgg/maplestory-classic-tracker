@@ -46,13 +46,15 @@ public sealed record MapTierResult(
 /// <param name="LevelFrom">Only data recorded at this level or higher; null together with <paramref name="LevelTo"/>: all levels.</param>
 /// <param name="Days">Only sessions started in the last this many days; 0 for all.</param>
 /// <param name="MesosWithItems">Mesos/h: also the looted items' value, minus potions.</param>
+/// <param name="LeaveOutConsumables">Items' value without the potions and food looted (Remove consumables from profit).</param>
 public sealed record MapTierQuery(
     bool Mesos = false,
     int? LevelFrom = null,
     int? LevelTo = null,
     int Days = 0,
     bool MesosWithItems = false,
-    PriceOption Prices = PriceOption.Npc)
+    PriceOption Prices = PriceOption.Npc,
+    bool LeaveOutConsumables = false)
 {
     public bool FiltersLevel => LevelFrom is not null || LevelTo is not null;
 }
@@ -142,11 +144,14 @@ public static class MapTierList
     {
         if (!q.Mesos) return l.ExpGained;
         if (!q.MesosWithItems) return l.MesosPickedUp;
+        var (npcItems, fmItems) = q.LeaveOutConsumables
+            ? (l.ItemsNpcValue - l.ConsumablesNpcValue, l.ItemsFmValue - (l.ConsumablesFmValue ?? 0))
+            : (l.ItemsNpcValue, l.ItemsFmValue);
         var items = q.Prices switch
         {
-            PriceOption.FreeMarket => l.ItemsFmValue ?? l.ItemsNpcValue,
-            PriceOption.Best => Math.Max(l.ItemsNpcValue, l.ItemsFmValue ?? 0),
-            _ => l.ItemsNpcValue,
+            PriceOption.FreeMarket => fmItems ?? npcItems,
+            PriceOption.Best => Math.Max(npcItems, fmItems ?? 0),
+            _ => npcItems,
         };
         return l.MesosPickedUp + items - l.PotionCost;
     }
