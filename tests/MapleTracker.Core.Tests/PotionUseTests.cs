@@ -95,14 +95,52 @@ public class PotionUseTests
     }
 
     [Fact]
-    public void A_rise_long_after_a_pickup_is_not_loot()
+    public void A_rise_without_a_pickup_is_bought_not_looted()
     {
         var s = Session();
         Count(s, 100);
-        s.FeedPickupLog(["Red Potion (+2) earned (Use)"]);
-        _time.Advance(TrackerSession.LootWindow + TimeSpan.FromSeconds(5));
         Count(s, 102);
+        _time.Advance(TrackerSession.LootWindow + TimeSpan.FromSeconds(5));
         Count(s, 101);
+        Assert.Equal(48, s.Snapshot().Profit.PotionCost);
+    }
+
+    // ── Counts seen now and then (on controller the potions are on a page shown only while a button is held) ──
+
+    [Fact]
+    public void A_big_drop_after_a_while_out_of_sight_is_use()
+    {
+        var s = Session();
+        var notUsed = 0;
+        s.PotionNotUsed += (_, _) => notUsed++;
+        Count(s, 100);
+        _time.Advance(TimeSpan.FromMinutes(1)); // the page wasn't shown
+        Count(s, 70);
+        Assert.Equal(30, s.Snapshot().PotionsUsed["Red Potion"]);
+        Assert.Equal(0, notUsed);
+    }
+
+    [Fact]
+    public void Loot_picked_up_out_of_sight_is_free_and_not_hidden_by_drinking()
+    {
+        var s = Session();
+        s.FeedMapName("Snail Hunting Ground I");
+        Count(s, 100);
+        _time.Advance(TimeSpan.FromSeconds(20));
+        s.FeedPickupLog(["Red Potion (+5) earned (Use)"]); // picked up while the page wasn't shown
+        _time.Advance(TimeSpan.FromSeconds(20));
+        Count(s, 97); // 8 drunk meanwhile: 100 + 5 − 8
+        var line = Assert.Single(s.Snapshot().Potions!);
+        Assert.Equal(new PotionLine("Red Potion", 8, 5, 3 * 48), line);
+    }
+
+    [Fact]
+    public void A_pickup_before_the_count_was_ever_seen_is_part_of_the_first_count()
+    {
+        var s = Session();
+        s.FeedPickupLog(["Red Potion (+5) earned (Use)"]);
+        Count(s, 105);
+        Count(s, 104);
         Assert.Equal(48, s.Snapshot().Profit.PotionCost);
     }
 

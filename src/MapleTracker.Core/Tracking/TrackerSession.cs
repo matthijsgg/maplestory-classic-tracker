@@ -84,6 +84,7 @@ public sealed class TrackerSession
         Kills = new KillTracker(_time);
         Maps = new MapStats(_time);
         Activity = new ActivityMonitor(autoPause ?? new AutoPauseSettings { Enabled = false }, _time);
+        Potions = new ConsumableTracker(_time);
         Potions.Restocked += OnRestocked;
         Potions.NotUsed += (item, gone) => PotionNotUsed?.Invoke(item, gone);
     }
@@ -92,7 +93,7 @@ public sealed class TrackerSession
     public ExpTracker Exp { get; }
     public MesoTracker Mesos { get; }
     public DropTracker Drops { get; }
-    public ConsumableTracker Potions { get; } = new();
+    public ConsumableTracker Potions { get; }
     public KillTracker Kills { get; }
     public MapStats Maps { get; }
     public CharacterLevel? Level { get; }
@@ -256,18 +257,17 @@ public sealed class TrackerSession
         }
     }
 
-    /// <summary>A count fell by more than <see cref="ConsumableTracker.MaxUsePerReading"/> at once (sold, dropped): not use. For diag.log.</summary>
+    /// <summary>A count fell by more than could have been drunk since it was last seen (sold, dropped): not use. For diag.log.</summary>
     public event Action<string, int>? PotionNotUsed;
 
-    /// <summary>How close a pickup and a quick slot count going up must be to count as the same loot.</summary>
+    /// <summary>How soon after a quick slot count went up a pickup of that item can still be what made it go up.</summary>
     public static readonly TimeSpan LootWindow = TimeSpan.FromSeconds(10);
 
-    private readonly List<(string Item, long Count, DateTimeOffset At)> _recentPickups = [];
     private readonly List<(string Item, long Count, DateTimeOffset At)> _recentRises = [];
 
     /// <summary>
     /// An item's count went up. On a map where a shop sells it, it was bought there (that shop's price counts from now
-    /// on). Elsewhere, if it was picked up just before or after, it was looted: those units cost nothing when used.
+    /// on). Elsewhere it waits a little for a pickup of that item: the pickup log can be read after the count.
     /// </summary>
     private void OnRestocked(string item, int more)
     {
@@ -276,19 +276,18 @@ public sealed class TrackerSession
             _prices.Consumables.Restocked(item, MapName);
             return;
         }
-        var now = _time.GetUtcNow();
-        var looted = Take(_recentPickups, item, more, now);
-        if (looted > 0) Potions.AddFree(item, looted);
-        if (more - looted > 0) _recentRises.Add((item, more - looted, now));
+        _recentRises.Add((item, more, _time.GetUtcNow()));
     }
 
-    /// <summary>A pickup of an item: a count that went up just before is loot.</summary>
+    /// <summary>
+    /// A pickup of an item: loot, which costs nothing when drunk. A rise of its count seen just before is this loot;
+    /// otherwise the count isn't showing it yet (out of sight, or read later), so the count expected goes up now.
+    /// </summary>
     private void Picked(string item, long amount)
     {
-        var now = _time.GetUtcNow();
-        var looted = Take(_recentRises, item, amount, now);
-        if (looted > 0) Potions.AddFree(item, looted);
-        if (amount - looted > 0) _recentPickups.Add((item, amount - looted, now));
+        var shown = Take(_recentRises, item, amount, _time.GetUtcNow());
+        if (shown > 0) Potions.AddFree(item, shown);
+        if (amount - shown > 0) Potions.Looted(item, amount - shown);
     }
 
     /// <summary>Takes up to <paramref name="wanted"/> units of the item from recent entries (oldest first); drops stale ones.</summary>
