@@ -29,7 +29,7 @@ public sealed class AppSettings
     /// How often the tracker copies the areas it reads and checks whether their text changed (cheap). Text is
     /// only read (OCR, the expensive part) when it changed. 100–1000 ms. See PLAN.md.
     /// </summary>
-    public int ChangeCheckIntervalMs { get; set; } = 250;
+    public int ChangeCheckIntervalMs { get; set; } = 100;
 
     /// <summary>The longest time between two reads of the status bar and pickup log, even when nothing seems to change. 500–5000 ms.</summary>
     public int ReadIntervalMs { get; set; } = 1000;
