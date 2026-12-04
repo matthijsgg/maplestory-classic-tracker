@@ -3,31 +3,25 @@ using System.Text.Json;
 
 namespace MapleTracker.Core.MeowDb;
 
+/// <summary>The kinds of meowdb page looked up: only item pages (for Free Market prices, once NiaDB approves).</summary>
 public enum MeowDbPageKind
 {
-    Monster,
     Item,
-    Map,
 }
 
 public sealed record MeowDbPage(MeowDbPageKind Kind, string Id, Uri Url, DateTimeOffset FetchedAt, string Html);
 
 /// <summary>How long a cached page is used before it is looked up again, per kind of page.</summary>
-public sealed record CacheMaxAge(TimeSpan Item, TimeSpan Monster, TimeSpan Map)
+public sealed record CacheMaxAge(TimeSpan Item)
 {
-    /// <summary>
-    /// Item pages hold NPC buy/sell prices, which rarely change, so they are kept for 90 days.
-    /// Monster and map pages (drops, spawns) are kept for 7 days.
-    /// </summary>
-    public static CacheMaxAge Default { get; } = new(TimeSpan.FromDays(90), TimeSpan.FromDays(7), TimeSpan.FromDays(7));
+    /// <summary>Item pages are kept for 90 days.</summary>
+    public static CacheMaxAge Default { get; } = new(TimeSpan.FromDays(90));
 
-    public static CacheMaxAge All(TimeSpan age) => new(age, age, age);
+    public static CacheMaxAge All(TimeSpan age) => new(age);
 
     public TimeSpan For(MeowDbPageKind kind) => kind switch
     {
         MeowDbPageKind.Item => Item,
-        MeowDbPageKind.Monster => Monster,
-        MeowDbPageKind.Map => Map,
         _ => throw new ArgumentOutOfRangeException(nameof(kind)),
     };
 }

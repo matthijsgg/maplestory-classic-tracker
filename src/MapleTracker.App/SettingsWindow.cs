@@ -943,6 +943,8 @@ internal sealed partial class SettingsWindow : Window
         _enabled.Margin = new Thickness(0, 8, 0, 0);
 
         var status = Card(null, null, _meowStatus, Hint(
+            "meowdb is kept for one thing: Free Market prices, should NiaDB approve. Monsters, maps, NPC prices and " +
+            "item names come from the game data (Game data tab). " +
             "meowdb.com (NiaDB) only allows automated lookups with their permission. Until you have their approval, " +
             "this program never contacts meowdb. When switched on, it makes at most one request every 10 seconds, " +
             "identifies itself with the details below, caches pages on this PC, and stops by itself if meowdb answers " +
@@ -961,7 +963,7 @@ internal sealed partial class SettingsWindow : Window
         buttons.Children.Add(clear);
         buttons.Children.Add(recheck);
         var cache = Card("Cache",
-            "Item pages (NPC prices) are kept on this PC for 90 days, monster and map pages for 7 days. \"Re-check\" " +
+            "Item pages are kept on this PC for 90 days. \"Re-check\" " +
             "fetches nothing now: each page is looked up again the next time it is needed.", buttons);
 
         return Page("meowdb", null, status, details, permission, cache,
@@ -973,7 +975,8 @@ internal sealed partial class SettingsWindow : Window
         var never = Card("What MapleTracker never does", null, Bullets(
             "read or change game memory or files, or inject anything into the game",
             "send keystrokes, clicks or any other input to the game",
-            "upload anything: the only network access is the meowdb lookup, off until NiaDB approves"));
+            "upload anything: it only downloads game data from maplestory.io (Game data tab; can be switched off) and, " +
+            "once NiaDB approves and you switch it on, looks up meowdb"));
         var does = Card("What it does", null, Hint(
             "It copies the game window's pixels from the screen about once a second while the game is in front, and " +
             "reads text from them with Windows' built-in OCR, on this PC."));

@@ -8,8 +8,8 @@ Unofficial and not affiliated with Nexon. **Work in progress:** see [Status](#st
 - It never reads or writes game memory or files, never opens the game's process, and never injects anything.
 - It never sends keystrokes, clicks or window messages to the game. The game window is only *looked at*.
 - It never uploads anything. The only network code is `src/MapleTracker.Core/Network/GatedHttpClient.cs`.
-  It can only send GET requests over HTTPS to hosts in `AllowedHosts.cs` (currently only `meowdb.com`), and
-  that is off until NiaDB approves (see below).
+  It can only send GET requests over HTTPS to hosts in `AllowedHosts.cs`: `maplestory.io` (game data, see
+  [Data sources](#data-sources); can be switched off) and `meowdb.com` (off until NiaDB approves).
 
 Two tests enforce this on every build:
 - `NetworkIsolationTests` fails if any other file uses networking APIs.
@@ -78,15 +78,15 @@ This makes `publish\MapleTracker\MapleTracker.exe` (one file, about 80 MB, needs
   that includes your party's kills on the same map, so "Kills" means mobs that gave you EXP, not mobs you hit.
   Messages that faded before they were read are filled in from the status bar, which is exact (shown as "~N
   missed"), using the EXP of your last kills on that map; big jumps no message explains (quests, events) are not
-  counted. Kills are listed over all maps, one line per EXP amount ("5× 10 EXP", "4× 4 EXP"); once the tracker
-  knows the monsters (your list under *Monsters*, or meowdb data) each line becomes a mob ("5× Mob X"). Mobs are
+  counted. Kills are listed over all maps, one line per EXP amount ("5× 10 EXP", "4× 4 EXP"); once the game data
+  knows the map's monsters (the map is read from the minimap) each line becomes a mob ("5× Blue Snail"). Mobs are
   named solo by the exact EXP per kill (an EXP event multiplier is detected).
 - **Kills in a party**: a kill shared with the party gives a share that differs from kill to kill, plus a party
   bonus (a yellow line under the EXP line; the bar gains both). The tracker tells shared kills from solo ones by
   the party panel under the minimap (no other member with a lit HP bar: solo), by the bonus (on the bar, or its
   line when read) and by whether the amounts repeat the map's solo amounts. A partner who is AFK or on another
   map makes your kills solo again. Shared kills are one line per map ("23× party kills · Forest East, avg 7.4
-  (5–11)"), or with meowdb data one per mob; party names are always "≈", and "≈ Slime or Orange Mushroom" when
+  (5–11)"), or with the map's monsters known one per mob; party names are always "≈", and "≈ Slime or Orange Mushroom" when
   the share fits two. The Kills panel shows "Party: sharing EXP", "partner away" and so on while in a party.
   **In a party, keep the minimap and the party panel under it uncovered** (no inventory or other window over
   them): the panel is the surest sign of who can share your EXP, and it is only read while it can be seen. Without
@@ -127,22 +127,30 @@ This makes `publish\MapleTracker\MapleTracker.exe` (one file, about 80 MB, needs
   screenshots and recordings. *HideFromCapture* in settings.json turns that last part off for streaming.
 - Main window → *Game window*: if the game isn't found, pick its window from the list. The Steam and Nexon
   Launcher builds may use different program names.
-- Main window → *Prices*: NPC sell prices for drop value, and NPC buy prices for potion cost.
-  *Import CSV* adds items from a file, or updates ones already listed; *Export CSV* saves the list in the same
+- **Drops** is a grid of item icons, the most picked up first, with the count in the corner. Over the game it
+  never grows past 4 × 5 cells: from 13 items on the cells get smaller, and past 20 the last cell says "+N". The
+  stats window shows them all; hover a cell for its name, count and value.
+- **Potions**: with the game data loaded, each quick slot's item is named by its icon, and when its count drops,
+  that's use: *Profit* subtracts what they cost (bought units × buy price; the stats window lists each item).
+  Potions you looted cost nothing and are used up first. A drop of more than 10 at once (selling, dropping) isn't
+  use. Buy prices come from the potion & food CSV's `Shops` (or `NpcBuy` in the price list). Only in the
+  1366×768 mode for now.
+- Main window → *Prices*: NPC sell prices come from the game data; what you type here wins. NPC buy prices give
+  potion cost. *Remove consumables from profit* leaves potions and food you pick up out of profit, goals and the map
+  list (they still show under Drops, dimmed). *Import CSV* adds items from a file, or updates ones already listed; *Export CSV* saves the list in the same
   format. The first line names the columns: `Name` (required, as the game spells it), `NpcSell` (what a shop pays
-  for one) and `NpcBuy` (what a shop charges, for potions), in any order. Other columns are ignored, an empty cell
+  for one; optional, it overrides the game data) and `NpcBuy` (what a shop charges, for potions), in any order. Other columns are ignored, an empty cell
   keeps the price already there, and commas, semicolons (Excel in Dutch) or tabs all work. Press Save afterwards.
   *Import potions & food CSV* loads your list of consumables (saved right away; *Export…* writes it back). Columns:
   `Name`, `Type` (Potion or Food), `HP` and `MP` ("300" or "35%"), `Buffs` ("Attack Power +15 | ACC -5"),
   `Minutes`, `NpcSell`, `Shops` and optionally `ItemId`. `Shops` lists where it's sold, as "map: price" separated
   by `|` ("Henesys Market: 50 | Ellinia: 48"), the map as the minimap shows it. A potion's cost is the price at the
   shop where you last restocked it (the quick-slot count went up on that map), or the cheapest shop before that.
-  Prices typed in the list above win over this file.
-- Main window → *Monsters*: your monster list, to name kills. *Import CSV* adds monsters or updates known ones,
-  and is saved right away. Columns: `Name` (required), `Exp` (one kill, solo, without an EXP event; needed for a
-  new monster) and `Drops` (item names separated by `|`, or one line per drop with the same name). Other columns
-  (level, HP, drop chance) are ignored. The list has no maps: a map's monsters are the ones whose drops you loot
-  there (items at most 3 monsters drop) or whose EXP you get there at least twice.
+  Prices typed in the list above win over this file, and the game data's NPC sell price wins over its `NpcSell`.
+- Main window → *Monsters*: the game data's monsters, for reference. There is nothing to import: kills are named
+  from the monsters that spawn on the map you're on. (The old monster CSV is gone; an old `monsters.json` is left
+  alone and no longer read.)
+- Main window → *Game data*: whether it's on, which Classic World build is used and since when, and the cache.
 - Your data (settings, prices, goals, `sessions.jsonl` with one line per session, `current-session.json` for the autosave) lives in
   `%APPDATA%\maplestory-classic-tracker`.
 
@@ -159,14 +167,17 @@ This makes `publish\MapleTracker\MapleTracker.exe` (one file, about 80 MB, needs
 | Character level (the "LV." boxes) | Works on 7 live Classic frames (levels 22 and 25, also in the 1920×1080 mode) and a level-100 screenshot. Digits 0, 1, 2, 3 and 5 are checked against screenshots; 4, 6, 7, 8 and 9 are drawn in the same style and not confirmed yet. A digit that fits no template is never guessed: the level then stays as typed or counted, and diagnostics save a screenshot (`level-unknown-digit`) |
 | Inventory meso count | Works on 3 live Classic frames (1366×768), English and Dutch OCR |
 | Map name (minimap) | Works on live Classic frames, including "Hunting Ground I/II/III". A window over the minimap is ignored (the last map is kept) |
-| Potion use (quick slot counts) | Counting logic done, **reader not built**: needs controller-mode screenshots |
-| meowdb (mob info, NPC and Free Market prices) | Client done and **locked off until NiaDB approves**. Page parsing waits for NiaDB to say which pages or data to use |
+| Game data (maplestory.io) | Works against the live API (Classic World 1.2, checked 2026-12-04): monsters per map, EXP, NPC sell prices, item names and icons |
+| Potion use (quick slot counts) | Slots named by icon on the 1366×768 sample frames (meat, Lemon). **Not in the 1920×1080 mode yet**: the quick slot reader doesn't find the slots there |
+| Shop window (buy prices) | **Not built**: waits for frames of a grocer's window (diagnostics now save one, `shop-window`) |
+| meowdb (Free Market prices only) | Client done and **locked off until NiaDB approves** |
 
 ## Data sources
 
 | Source | Status |
 |---|---|
-| [NiaDB / meowdb.com](https://meowdb.com/msclassic) | **Off by default.** It cannot be switched on until you record NiaDB's approval in Settings ([reuse policy](https://meowdb.com/reuse)). When on, it makes one request at a time, at least 10 s apart, identifies itself in the User-Agent, caches pages locally (item pages with NPC prices for 90 days, monster and map pages for 7; *Re-check cached prices* in Settings refreshes them as they are next needed), and stops entirely on HTTP 429/403. Items are looked up one at a time as you loot them; the tracker never downloads the whole database. Data from NiaDB (meowdb.com) is credited wherever it is shown. |
+| [maplestory.io](https://maplestory.io) | **On by default** (Main window → *Game data* switches it off). The MapleStory Classic World game files: monsters per map with their EXP, NPC sell prices, item names and categories, potion effects and icons. At every start the newest release build is picked (never a beta). One request at a time, at least 1 s apart, with a User-Agent naming this program and its project page (no email). Every answer is cached on this PC for good, per build (`%LOCALAPPDATA%\maplestory-classic-tracker\cache\maplestory-io`), so a first start sends a handful of requests and a new map, monster or item one each, once. On HTTP 429/403 it stops until the next start. Credited as "Game data: maplestory.io" where it's shown. Icons are only shown in MapleTracker's own windows. See [docs/MAPLESTORY-IO-PLAN.md](docs/MAPLESTORY-IO-PLAN.md). |
+| [NiaDB / meowdb.com](https://meowdb.com/msclassic) | Kept for Free Market prices only. **Off by default.** It cannot be switched on until you record NiaDB's approval in Settings ([reuse policy](https://meowdb.com/reuse)). When on, it makes one request at a time, at least 10 s apart, identifies itself in the User-Agent, caches item pages locally for 90 days (*Re-check cached prices* in Settings refreshes them as they are next needed), and stops entirely on HTTP 429/403. Data from NiaDB (meowdb.com) is credited wherever it is shown. |
 
 ## Development
 
