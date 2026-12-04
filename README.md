@@ -17,9 +17,9 @@ Two tests enforce this on every build:
   (`SendInput`, `PostMessage`, `OpenProcess`, `ReadProcessMemory`, `SetWindowsHookEx`, …).
 
 What it does: while the game window is in front, it copies the few small areas it reads (status bar, pickup log,
-minimap name, inventory mesos) from the screen, like a screenshot tool, about 4 times a second. It only reads
+minimap name, inventory mesos) from the screen, like a screenshot tool, about 10 times a second. It only reads
 the text in an area when it changed, and at least once a second. Everything is read on this PC: text with
-Windows' built-in OCR, the status-bar digits with its own glyph reader. `ChangeCheckIntervalMs` (250) and
+Windows' built-in OCR, the status-bar digits with its own glyph reader. `ChangeCheckIntervalMs` (100) and
 `ReadIntervalMs` (1000) in settings.json change these; exit the tracker before editing it.
 
 **Use at your own risk.** Nexon's rules forbid unauthorized third-party software, and Nexon does not say how its
