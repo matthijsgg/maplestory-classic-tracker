@@ -49,29 +49,22 @@ public sealed class PriceBook
     public ConsumableCatalog? Consumables { get; set; }
 
     /// <summary>
-    /// The prices for an item. A price in the book wins; what it leaves empty comes from the potion and food list:
-    /// the NPC sell price, and as buy price the shop you last restocked from (see <see cref="ConsumableCatalog"/>).
-    /// An NPC sell price still missing comes from the game data (<see cref="PriceSource.GameData"/>).
+    /// The prices for an item. A price in the book wins. What it leaves empty: the NPC sell price from the game data
+    /// (<see cref="PriceSource.GameData"/>), else the potion and food list; the buy price from the potion and food list,
+    /// at the shop you last restocked from (see <see cref="ConsumableCatalog"/>).
     /// A name read imperfectly ("Pig's Ribb?n") gets the price of the one item in the book it can be a reading of
     /// (<see cref="FuzzyText.SameName"/>); none when it fits two.
     /// </summary>
     public ItemPrice? Get(string item)
     {
-        var price = FromBookAndList(item);
-        if (price?.NpcSellPrice is not null || GameData?.NpcSellPrice(item) is not { } game) return price;
-        return price is null
-            ? new ItemPrice(item.Trim(), game, null, null, PriceSource.GameData)
-            : price with { NpcSellPrice = game };
-    }
-
-    private ItemPrice? FromBookAndList(string item)
-    {
         var own = Own(item.Trim());
-        if (Consumables?.Get(item) is not { } known) return own;
-        var buy = own?.NpcBuyPrice ?? Consumables.BuyPrice(known.Name);
-        return own is null
-            ? new ItemPrice(item.Trim(), known.NpcSellPrice, buy, null, PriceSource.Catalog)
-            : own with { NpcSellPrice = own.NpcSellPrice ?? known.NpcSellPrice, NpcBuyPrice = buy };
+        var known = Consumables?.Get(item);
+        var game = own?.NpcSellPrice is null ? GameData?.NpcSellPrice(item) : null;
+        var sell = own?.NpcSellPrice ?? game ?? known?.NpcSellPrice;
+        var buy = own?.NpcBuyPrice ?? (known is null ? null : Consumables!.BuyPrice(known.Name));
+        if (own is not null) return own with { NpcSellPrice = sell, NpcBuyPrice = buy };
+        if (known is null && game is null) return null;
+        return new ItemPrice(item.Trim(), sell, buy, null, game is not null ? PriceSource.GameData : PriceSource.Catalog);
     }
 
     private ItemPrice? Own(string item)

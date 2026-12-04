@@ -13,6 +13,7 @@ public sealed record DropLine(string Item, long Count, long? NpcValue, long? Fre
     public string? BetterChannel => NpcValue is { } n && FreeMarketValue is { } f ? (f > n ? "FM" : "NPC") : null;
 }
 
+/// <param name="UnpricedPotions">Potions and food used (bought, not looted) without a known buy price: they cost 0.</param>
 public sealed record ProfitStats(
     long MesosPickedUp,
     long DropsNpcValue,
@@ -20,7 +21,12 @@ public sealed record ProfitStats(
     long PotionCost,
     long Profit,
     double ProfitPerHour,
-    int UnpricedItems);
+    int UnpricedItems,
+    int UnpricedPotions = 0);
+
+/// <summary>A potion or food used this session: how many, how many of those were looted (free), and what the rest cost.</summary>
+/// <param name="Cost">Bought units × buy price; null when no buy price is known.</param>
+public sealed record PotionLine(string Item, long Used, long Free, long? Cost);
 
 public sealed record SessionSnapshot(
     DateTimeOffset At,
@@ -35,7 +41,8 @@ public sealed record SessionSnapshot(
     KillStats? Kills = null,
     IReadOnlyList<MapLine>? ByMap = null,
     int? Level = null,
-    IdleState? Idle = null);
+    IdleState? Idle = null,
+    IReadOnlyList<PotionLine>? Potions = null);
 
 /// <summary>
 /// Auto-pause (<see cref="ActivityMonitor"/>): whether the session is idle now (and since when), all idle time
@@ -70,8 +77,8 @@ public sealed class TrackerSession
         Kills = new KillTracker(_time);
         Maps = new MapStats(_time);
         Activity = new ActivityMonitor(autoPause ?? new AutoPauseSettings { Enabled = false }, _time);
-        // Restocking on a map with a shop that sells the item: that shop's price is what it costs from now on.
-        Potions.Restocked += (item, _) => _prices.Consumables?.Restocked(item, MapName);
+        Potions.Restocked += OnRestocked;
+        Potions.NotUsed += (item, gone) => PotionNotUsed?.Invoke(item, gone);
     }
 
     public DateTimeOffset StartedAt { get; }
@@ -175,6 +182,7 @@ public sealed class TrackerSession
                         var real = ItemName(ev.ItemName!);
                         var item = real ?? ev.ItemName!;
                         Drops.Add(item, ev.Amount, ev.Tab, known: real is not null);
+                        Picked(item, ev.Amount);
                         CurrentMap.Drops.Add(item, ev.Amount, ev.Tab, known: real is not null);
                         break;
                     case PickupKind.Exp:
@@ -222,19 +230,74 @@ public sealed class TrackerSession
         lock (_lock) Mesos.FeedInventory(mesos);
     }
 
+    /// <summary>
+    /// An item's count as a quick slot shows it (the inventory's total, so feed it once per item even when two slots
+    /// hold it). A count that drops is use; see <see cref="ConsumableTracker"/>. The map line counts the bought units.
+    /// </summary>
     public void FeedPotionCount(string item, int count)
     {
         lock (_lock)
         {
-            var before = Potions.Used.GetValueOrDefault(item);
+            var paid = Potions.Paid(item);
             Potions.Feed(item, count);
-            var used = Potions.Used.GetValueOrDefault(item) - before;
-            if (used > 0)
+            var bought = Potions.Paid(item) - paid;
+            if (bought > 0)
             {
                 var potions = CurrentMap.Potions;
-                potions[item] = potions.GetValueOrDefault(item) + used;
+                potions[item] = potions.GetValueOrDefault(item) + bought;
             }
         }
+    }
+
+    /// <summary>A count fell by more than <see cref="ConsumableTracker.MaxUsePerReading"/> at once (sold, dropped): not use. For diag.log.</summary>
+    public event Action<string, int>? PotionNotUsed;
+
+    /// <summary>How close a pickup and a quick slot count going up must be to count as the same loot.</summary>
+    public static readonly TimeSpan LootWindow = TimeSpan.FromSeconds(10);
+
+    private readonly List<(string Item, long Count, DateTimeOffset At)> _recentPickups = [];
+    private readonly List<(string Item, long Count, DateTimeOffset At)> _recentRises = [];
+
+    /// <summary>
+    /// An item's count went up. On a map where a shop sells it, it was bought there (that shop's price counts from now
+    /// on). Elsewhere, if it was picked up just before or after, it was looted: those units cost nothing when used.
+    /// </summary>
+    private void OnRestocked(string item, int more)
+    {
+        if (_prices.Consumables?.SoldOn(item, MapName) == true)
+        {
+            _prices.Consumables.Restocked(item, MapName);
+            return;
+        }
+        var now = _time.GetUtcNow();
+        var looted = Take(_recentPickups, item, more, now);
+        if (looted > 0) Potions.AddFree(item, looted);
+        if (more - looted > 0) _recentRises.Add((item, more - looted, now));
+    }
+
+    /// <summary>A pickup of an item: a count that went up just before is loot.</summary>
+    private void Picked(string item, long amount)
+    {
+        var now = _time.GetUtcNow();
+        var looted = Take(_recentRises, item, amount, now);
+        if (looted > 0) Potions.AddFree(item, looted);
+        if (amount - looted > 0) _recentPickups.Add((item, amount - looted, now));
+    }
+
+    /// <summary>Takes up to <paramref name="wanted"/> units of the item from recent entries (oldest first); drops stale ones.</summary>
+    private static long Take(List<(string Item, long Count, DateTimeOffset At)> recent, string item, long wanted, DateTimeOffset now)
+    {
+        recent.RemoveAll(r => now - r.At > LootWindow);
+        long taken = 0;
+        for (var i = 0; i < recent.Count && taken < wanted; i++)
+        {
+            if (!string.Equals(recent[i].Item, item, StringComparison.OrdinalIgnoreCase)) continue;
+            var take = Math.Min(recent[i].Count, wanted - taken);
+            taken += take;
+            recent[i] = recent[i] with { Count = recent[i].Count - take };
+        }
+        recent.RemoveAll(r => r.Count <= 0);
+        return taken;
     }
 
     /// <summary>Goes idle when nothing happened for a while (taking the play time since then off), or back.</summary>
@@ -298,7 +361,14 @@ public sealed class TrackerSession
                     consumable, Counted: !(consumable && leaveOut));
             }).ToList();
 
-            var potionCost = Potions.Used.Sum(kv => (_prices.Get(kv.Key)?.NpcBuyPrice ?? 0) * kv.Value);
+            var potions = Potions.Used.Select(kv =>
+            {
+                var paid = Potions.Paid(kv.Key);
+                var buy = _prices.Get(kv.Key)?.NpcBuyPrice;
+                return new PotionLine(kv.Key, kv.Value, kv.Value - paid, paid == 0 ? 0 : buy * paid);
+            }).OrderByDescending(p => p.Used).ToList();
+            var potionCost = potions.Sum(p => p.Cost ?? 0);
+            var unpricedPotions = potions.Count(p => p.Cost is null);
             var counted = drops.Where(d => d.Counted).ToList();
             var npcValue = counted.Sum(d => d.NpcValue ?? 0);
             long? fmValue = counted.Any(d => d.FreeMarketValue is not null) ? counted.Sum(d => d.FreeMarketValue ?? 0) : null;
@@ -307,12 +377,13 @@ public sealed class TrackerSession
             var unpriced = counted.Count(d => d.NpcValue is null);
 
             return new SessionSnapshot(_time.GetUtcNow(), Exp.PlayTime, exp, mesos, drops,
-                new ProfitStats(mesos.PickedUp, npcValue, fmValue, potionCost, profit, profit / hours, unpriced),
+                new ProfitStats(mesos.PickedUp, npcValue, fmValue, potionCost, profit, profit / hours, unpriced, unpricedPotions),
                 new Dictionary<string, long>(Potions.Used), MapName,
                 _vitals.Hp, _vitals.HpMax, _vitals.Mp, _vitals.MpMax,
                 Kills.Stats(Exp.PlayTime, MobsForMap),
                 Maps.Lines(_prices), Level?.Level,
-                new IdleState(Activity.IsIdle, Activity.IdleSince, Activity.IdleTime, !Activity.WasOff));
+                new IdleState(Activity.IsIdle, Activity.IdleSince, Activity.IdleTime, !Activity.WasOff),
+                potions);
         }
     }
 }

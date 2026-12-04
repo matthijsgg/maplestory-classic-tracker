@@ -77,6 +77,29 @@ public sealed class Frame(int width, int height, byte[] bgra)
         File.Move(temp, path, overwrite: true);
     }
 
+    /// <summary>
+    /// Decode a PNG (an item icon from the game data). Alpha is kept as is, not premultiplied: pixels with alpha
+    /// below 128 are not part of the icon.
+    /// </summary>
+    public static async Task<Frame?> FromPngAsync(byte[] png)
+    {
+        try
+        {
+            using var memory = new InMemoryRandomAccessStream();
+            await memory.WriteAsync(png.AsBuffer());
+            memory.Seek(0);
+            var decoder = await BitmapDecoder.CreateAsync(memory);
+            using var bitmap = await decoder.GetSoftwareBitmapAsync(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Straight);
+            var data = new byte[bitmap.PixelWidth * bitmap.PixelHeight * 4];
+            bitmap.CopyToBuffer(data.AsBuffer());
+            return new Frame(bitmap.PixelWidth, bitmap.PixelHeight, data);
+        }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or System.Runtime.InteropServices.COMException)
+        {
+            return null;
+        }
+    }
+
     /// <summary>Load a screenshot from disk (used by tests and the calibration tool).</summary>
     public static async Task<Frame> LoadAsync(string path)
     {

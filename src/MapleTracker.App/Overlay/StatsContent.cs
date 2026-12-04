@@ -83,8 +83,15 @@ internal static class StatsContent
             StatRow.Stat("Drops (NPC)", Format.Compact(p.DropsNpcValue)),
             StatRow.Stat("Potions", p.PotionCost > 0 ? "−" + Format.Compact(p.PotionCost) : "–"),
         };
+        if (window)
+            foreach (var potion in s.Potions ?? [])
+                profitRows.Add(StatRow.Sub($"{potion.Item} ×{Format.Number(potion.Used)}",
+                    (potion.Cost is { } cost ? (cost > 0 ? "−" + Format.Compact(cost) : "0") : "no price") +
+                    (potion.Free > 0 ? $" ({Format.Number(potion.Free)} looted, free)" : "")));
         if (p.DropsFreeMarketValue is { } fm) profitRows.Add(StatRow.Stat("Drops (FM)", Format.Compact(fm)));
         if (p.UnpricedItems > 0) profitRows.Add(StatRow.Note($"{p.UnpricedItems} item(s) without a price: add them in Prices"));
+        if (p.UnpricedPotions > 0)
+            profitRows.Add(StatRow.Note($"{p.UnpricedPotions} potion{(p.UnpricedPotions == 1 ? "" : "s")} unpriced: add a buy price in Prices"));
         foreach (var g in Goals(extras, expGoals: false)) profitRows.Add(StatRow.Stat("Goal", GoalText.Short(g)));
 
         return

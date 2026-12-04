@@ -251,6 +251,7 @@ internal sealed class TrackerApp : Application
         }
         _engine = engine;
         engine.Suspended = _overlay.EditMode;
+        engine.SlotIcons = new Vision.Readers.SlotIconSource(() => _gameData);
         engine.PickupRecordingStopped += r => Dispatcher.BeginInvoke(() => RecordingStopped(r));
         SetDiagnostics(_diagnostics);
 
@@ -483,11 +484,20 @@ internal sealed class TrackerApp : Application
         RefreshStats();
     }
 
-    private TrackerSession NewSession() =>
-        new(_prices, _settings.PickupPatterns, level: _level, autoPause: _settings.AutoPause, profit: _settings.Profit)
+    private TrackerSession NewSession()
+    {
+        var session = new TrackerSession(_prices, _settings.PickupPatterns, level: _level, autoPause: _settings.AutoPause,
+            profit: _settings.Profit)
         {
             MobsForMap = map => _gameData?.MobsOnMap(map),
         };
+        // A stack sold or dropped (a big fall in a quick slot count) isn't use: say so in diag.log.
+        session.PotionNotUsed += (item, gone) =>
+        {
+            if (_diagnostics) AppendDiag(new { at = DateTimeOffset.Now, quickslot = "not-used", item, gone });
+        };
+        return session;
+    }
 
     /// <summary>
     /// A session that was running when MapleTracker last stopped without exiting (crash, shutdown) is in
@@ -553,10 +563,10 @@ internal sealed class TrackerApp : Application
     }
 
     /// <summary>
-    /// Potion use can't be read yet (the quick-slot reader can't name the items), so meso goals say potion cost isn't
-    /// counted. See README, Status.
+    /// Potion use is counted once quick slots can be named by their icons, which come with the game data. Without it,
+    /// meso goals say potion cost isn't counted.
     /// </summary>
-    private const bool PotionUseTracked = false;
+    private bool PotionUseTracked => _gameData is not null;
 
     /// <summary>
     /// Once a second, and right after a button: fill the panels, the stats window and the main window, follow the

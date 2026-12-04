@@ -145,6 +145,13 @@ public sealed class ConsumableCatalog
         return Get(name)?.Shops.MinBy(s => s.Price);
     }
 
+    /// <summary>Whether a shop on this map sells the item (by the list's shops).</summary>
+    public bool SoldOn(string name, string? map)
+    {
+        if (string.IsNullOrWhiteSpace(map)) return false;
+        lock (_lock) return Get(name) is { } item && item.Shops.Any(s => MapNames.Same(s.Map, map));
+    }
+
     /// <summary>
     /// The item's count went up while on <paramref name="map"/>. If a shop there sells it (the cheapest, if several
     /// do), that's where it was bought. Elsewhere (a pickup while hunting) nothing changes.
