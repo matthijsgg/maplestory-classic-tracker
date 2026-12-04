@@ -42,30 +42,34 @@ public sealed record PartyStatus(KillRegime Regime, int? Members, int? LitOthers
 public sealed record PartyEpisode(string Map, int Kills, double? BonusPercent, IReadOnlyList<long> Floors, int? Members);
 
 /// <summary>A counted kill as the tracker sees it now (for diagnostics).</summary>
-public sealed record KillInfo(DateTimeOffset At, long Amount, long? Bonus, bool BonusInferred, KillRegime Regime)
+public sealed record KillInfo(DateTimeOffset At, long Amount, long? Bonus, bool BonusInferred, KillRegime Regime, bool Partner = false)
 {
-    /// <summary>"Exp 40+4 shared", "Exp 19 solo", "Exp 12 unknown".</summary>
+    /// <summary>"Exp 40+4 shared", "Exp 15+2 shared partner" (a party member's kill), "Exp 19 solo", "Exp 12 unknown".</summary>
     public string Describe() =>
-        $"Exp {Amount}{(Bonus is > 0 ? $"+{Bonus}{(BonusInferred ? "?" : "")}" : "")} {Regime.ToString().ToLowerInvariant()}";
+        $"Exp {Amount}{(Bonus is > 0 ? $"+{Bonus}{(BonusInferred ? "?" : "")}" : "")} {Regime.ToString().ToLowerInvariant()}" +
+        (Partner ? " partner" : "");
 }
 
 /// <summary>
-/// One line of the kill list, over all maps: one per mob when the mob is known, otherwise one per EXP amount
-/// (so "5× 10 EXP" and "4× 4 EXP" become "5× Mob X" and "4× Mob Y" once mob data is available). Shared kills
-/// are one line per mob, or without mob data one line per map ("23× party kills, avg 7.4 EXP (5–11)").
+/// One line of the kill list, over all maps (never split by map): one per mob when the mob is known, solo and party
+/// kills together, otherwise one per EXP amount (so "5× 10 EXP" and "4× 4 EXP" become "5× Mob X" and "4× Mob Y" once
+/// mob data is available). Unnamed party kills are one line per amount too ("40× 23 EXP · party": in practice a mob
+/// gives the same share kill after kill, while you or a party member kill it alone); amounts seen fewer than
+/// <see cref="KillTracker.MinPartyRepeats"/> times (damage split between members) share one line
+/// ("5× party kills, avg 7.4 EXP (5–11)").
 /// <para><see cref="Mob"/> is null when the mob can't be told (no mob data yet, or a share that fits several
-/// mobs); "X or Y" when it is one of two. <see cref="ExpEach"/>: the EXP per kill, null when the line covers
-/// several amounts. <see cref="Probable"/>: named from a party share or a lowered amount, not from an exact solo
-/// amount. <see cref="Estimated"/>: kills whose message was missed, worked out from the status bar.</para>
+/// mobs); "X or Y" when it is one of two. <see cref="ExpEach"/>: the EXP per kill (the share, without the bonus),
+/// null when the line covers several amounts. <see cref="Probable"/>: some of its kills were named from a party
+/// share or a lowered amount, not from an exact solo amount. <see cref="Estimated"/>: kills whose message was
+/// missed, worked out from the status bar.</para>
 /// <para><see cref="Exp"/>, <see cref="Min"/> and <see cref="Max"/> include the party bonus: what the bar gained.
-/// <see cref="Map"/> is set on unnamed party lines.</para>
+/// <see cref="Min"/> and <see cref="Max"/> are set on lines with party kills.</para>
 /// </summary>
 public sealed record KillLine(string? Mob, long? ExpEach, long Kills, long Exp, bool Probable, bool Estimated = false)
 {
     public KillRegime Regime { get; init; }
     public long? Min { get; init; }
     public long? Max { get; init; }
-    public string? Map { get; init; }
     public double Average => Kills == 0 ? 0 : Exp / (double)Kills;
 }
 
@@ -92,6 +96,15 @@ public sealed record KillStats(
 
     /// <summary>Party bonus EXP the bar showed without a bonus line read for it (reader gaps).</summary>
     public long BonusUnread { get; init; }
+
+    /// <summary>
+    /// All party bonus EXP this session ("Bonus EXP for PARTY" lines, plus bonus EXP the bar showed for a kill whose
+    /// bonus line wasn't read). Part of <see cref="Exp"/>.
+    /// </summary>
+    public long PartyBonusExp { get; init; }
+
+    /// <summary>Of <see cref="Seen"/>: kills by party members (yellow EXP lines).</summary>
+    public long PartnerKills { get; init; }
 }
 
 /// <summary>
@@ -102,12 +115,13 @@ public sealed record KillStats(
 /// message explains (after a few seconds' grace) is turned into estimated kills, using the typical amount
 /// per kill of the recent kills on that map. Large unexplained jumps are not kills (quests, events) and are kept apart.</item>
 /// <item>In a party each kill also gets a yellow bonus line under it, and the bar gains share + bonus. A bonus line
-/// that is read is added to its kill; bar EXP the size of a bonus right after a kill is a bonus line that wasn't read.</item>
+/// that is read is added to its kill; bar EXP the size of a bonus right after a kill is a bonus line that wasn't read.
+/// A party member's kill gives you EXP too, in a yellow line: it is a kill like yours, always shared.</item>
 /// <item>Each kill gets a regime (<see cref="KillRegime"/>) from, strongest first: the party panel (no other lit
 /// member: solo), the bonus line (shared), and whether its amount repeats the map's solo amounts.</item>
 /// <item>The amounts per map are kept, so mobs can be named whenever mob data becomes available, also for
 /// kills made before. The list itself is not split by map: without mob data it has one line per EXP amount,
-/// with it one line per mob.</item>
+/// with it one line per mob (<see cref="KillLine"/>).</item>
 /// <item>Solo, a mob always gives the same EXP, so an exact match names it. A shared multiplier (an EXP event)
 /// is detected. Shared kills are named from bands (<see cref="PartyNaming"/>).</item>
 /// </list>
@@ -148,6 +162,9 @@ public sealed class KillTracker(TimeProvider? time = null)
     /// <summary>An unpaired bonus line's share is estimated with this bonus when none was read before (duo: +10%).</summary>
     private const double DefaultBonusRatio = 0.1;
 
+    /// <summary>An unnamed party share seen at least this often gets a line of its own in the kill list.</summary>
+    public const int MinPartyRepeats = 3;
+
     private readonly TimeProvider _time = time ?? TimeProvider.System;
     // Keyed so that readings of one map name ("Ground I", "Groundl") are one map.
     private readonly Dictionary<string, MapKills> _maps = new(MapNames.Comparer);
@@ -160,6 +177,7 @@ public sealed class KillTracker(TimeProvider? time = null)
     private DateTimeOffset _panelAt = DateTimeOffset.MinValue;
     private bool _panelSeen;
     private long _bonusLinesRead;
+    private long _orphanBonusExp; // bonus lines whose EXP line was missed
 
     public long Seen { get; private set; }
     public long EstimatedMissed { get; private set; }
@@ -178,7 +196,8 @@ public sealed class KillTracker(TimeProvider? time = null)
 
     /// <summary>One EXP message read from the pickup log: one kill.</summary>
     /// <param name="bonus">The party bonus line read with it; 0 when known to have none; null when not known (yet).</param>
-    public void Kill(long exp, string? map, long? bonus = null)
+    /// <param name="partner">A party member's kill: its EXP line was yellow. Always shared.</param>
+    public void Kill(long exp, string? map, long? bonus = null, bool partner = false)
     {
         if (exp <= 0) return;
         var now = _time.GetUtcNow();
@@ -186,9 +205,10 @@ public sealed class KillTracker(TimeProvider? time = null)
         var m = Map(map);
         var kill = new KillRecord(m, now, exp)
         {
-            Bonus = bonus, LitOthers = PanelLitOthers(now), Members = PanelMembers(now), NoPanel = PanelAbsent(now),
+            Bonus = bonus, Partner = partner,
+            LitOthers = PanelLitOthers(now), Members = PanelMembers(now), NoPanel = PanelAbsent(now),
         };
-        if (bonus is > 0) PartyProven(now);
+        if (bonus is > 0 || partner) PartyProven(now);
         m.Kills.Add(kill);
         m.Amounts[exp] = m.Amounts.GetValueOrDefault(exp) + 1;
         m.Dirty = true;
@@ -225,6 +245,7 @@ public sealed class KillTracker(TimeProvider? time = null)
         var m = Map(map);
         m.Missed++;
         EstimatedMissed++;
+        _orphanBonusExp += bonus;
         PartyProven(now);
         for (var node = _barUnexplained.Last; node is not null && now - node.Value.At <= MessageLag; node = node.Previous)
         {
@@ -268,7 +289,7 @@ public sealed class KillTracker(TimeProvider? time = null)
     }
 
     /// <summary>
-    /// A bonus line was read: there is a party. If no panel is found now, something covers it (a window the engine
+    /// A bonus line or a party member's kill was read: there is a party. If no panel is found now, something covers it (a window the engine
     /// doesn't know about), so "no panel" says nothing until the panel is seen again, also for the kills since it went.
     /// </summary>
     private void PartyProven(DateTimeOffset now)
@@ -319,7 +340,7 @@ public sealed class KillTracker(TimeProvider? time = null)
     {
         foreach (var m in _maps.Values) Classify(m);
         return _recent.Skip(Math.Max(0, _recent.Count - count))
-            .Select(k => new KillInfo(k.At, k.Amount, k.Bonus, k.BonusInferred, k.Regime)).ToList();
+            .Select(k => new KillInfo(k.At, k.Amount, k.Bonus, k.BonusInferred, k.Regime, k.Partner)).ToList();
     }
 
     /// <summary>Every kill read, in order, as classified and named now (tests).</summary>
@@ -335,7 +356,8 @@ public sealed class KillTracker(TimeProvider? time = null)
             for (var i = 0; i < m.Kills.Count; i++)
             {
                 var k = m.Kills[i];
-                all.Add((new KillInfo(k.At, k.Amount, k.Bonus, k.BonusInferred, k.Regime), names?[i].Mob, names?[i].Probable ?? false));
+                all.Add((new KillInfo(k.At, k.Amount, k.Bonus, k.BonusInferred, k.Regime, k.Partner), names?[i].Mob,
+                    names?[i].Probable ?? false));
             }
         }
         return all.OrderBy(x => x.Item1.At).ToList();
@@ -364,12 +386,12 @@ public sealed class KillTracker(TimeProvider? time = null)
                 {
                     var kill = m.Kills[i];
                     var (mob, probable) = names[i];
-                    lines.Add(LineFor(kill, mob, probable, m.Name));
+                    lines.Add(LineFor(kill, mob, probable));
                 }
             }
             else
             {
-                lines.AddRange(m.Kills.Select(kill => LineFor(kill, null, false, m.Name)));
+                lines.AddRange(m.Kills.Select(kill => LineFor(kill, null, false)));
             }
             missed += m.Missed;
             missedExp += m.MissedExp;
@@ -394,15 +416,13 @@ public sealed class KillTracker(TimeProvider? time = null)
             Episodes = episodes,
             Party = new PartyStatus(latest, fresh ? _panel?.Members : null, fresh ? _panel?.LitOthers : null),
             BonusUnread = _bonusUnreadExp,
+            PartyBonusExp = _maps.Values.Sum(m => m.Kills.Sum(k => k.Bonus ?? 0)) + _orphanBonusExp,
+            PartnerKills = _maps.Values.Sum(m => m.Kills.Count(k => k.Partner)),
         };
     }
 
-    private static KillLine LineFor(KillRecord kill, string? mob, bool probable, string map) =>
-        new(mob, kill.Regime == KillRegime.Shared ? null : kill.Amount, 1, kill.Total, probable)
-        {
-            Regime = kill.Regime, Min = kill.Total, Max = kill.Total,
-            Map = kill.Regime == KillRegime.Shared && mob is null ? map : null,
-        };
+    private static KillLine LineFor(KillRecord kill, string? mob, bool probable) =>
+        new(mob, kill.Amount, 1, kill.Total, probable) { Regime = kill.Regime, Min = kill.Total, Max = kill.Total };
 
     private IReadOnlyDictionary<string, IReadOnlyDictionary<long, long>> AmountsWhere(KillRegime regime) =>
         _maps.Values
@@ -423,28 +443,38 @@ public sealed class KillTracker(TimeProvider? time = null)
         });
 
     /// <summary>
-    /// Lines for the same mob (or, unnamed, the same EXP amount) on any map become one; most kills first. Shared
-    /// kills are kept apart from solo ones: one line per mob, or unnamed one per map.
+    /// Lines for the same mob on any map become one, solo and party kills together; unnamed, those for the same EXP
+    /// amount, party kills apart from solo ones (the same amount is most likely another mob). Unnamed party amounts
+    /// seen fewer than <see cref="MinPartyRepeats"/> times share one line. Most kills first.
     /// </summary>
-    private static List<KillLine> MergeLines(List<KillLine> lines) =>
-        lines.GroupBy(l => (l.Mob, Amount: l.Mob is null ? l.ExpEach : null, l.Probable,
-                Shared: l.Regime == KillRegime.Shared, Map: l.Regime == KillRegime.Shared && l.Mob is null ? l.Map : null))
-            .Select(g =>
-            {
-                var amounts = g.Select(l => l.ExpEach).Distinct().ToList();
-                var regimes = g.Select(l => l.Regime).Distinct().ToList();
-                return new KillLine(g.Key.Mob, amounts.Count == 1 ? amounts[0] : null,
-                    g.Sum(l => l.Kills), g.Sum(l => l.Exp), g.Key.Probable)
-                {
-                    Regime = regimes.Count == 1 ? regimes[0] : KillRegime.Unknown,
-                    Min = g.Key.Shared ? g.Min(l => l.Min) : null,
-                    Max = g.Key.Shared ? g.Max(l => l.Max) : null,
-                    Map = g.Key.Map,
-                };
-            })
-            .OrderByDescending(l => l.Kills)
-            .ThenByDescending(l => l.ExpEach ?? 0)
+    private static List<KillLine> MergeLines(List<KillLine> lines)
+    {
+        var merged = lines
+            .GroupBy(l => (l.Mob, Amount: l.Mob is null ? l.ExpEach : null, Shared: l.Mob is null && l.Regime == KillRegime.Shared))
+            .Select(g => Merge(g.Key.Mob, g.ToList()))
             .ToList();
+        var rare = merged.Where(l => l is { Mob: null, Regime: KillRegime.Shared } && l.Kills < MinPartyRepeats).ToList();
+        if (rare.Count > 1)
+        {
+            merged.RemoveAll(rare.Contains);
+            merged.Add(Merge(null, rare));
+        }
+        return merged.OrderByDescending(l => l.Kills).ThenByDescending(l => l.ExpEach ?? 0).ToList();
+    }
+
+    private static KillLine Merge(string? mob, List<KillLine> lines)
+    {
+        var amounts = lines.Select(l => l.ExpEach).Distinct().ToList();
+        var regimes = lines.Select(l => l.Regime).Distinct().ToList();
+        var party = lines.Any(l => l.Regime == KillRegime.Shared);
+        return new KillLine(mob, amounts.Count == 1 ? amounts[0] : null, lines.Sum(l => l.Kills), lines.Sum(l => l.Exp),
+            lines.Any(l => l.Probable))
+        {
+            Regime = regimes.Count == 1 ? regimes[0] : KillRegime.Unknown,
+            Min = party ? lines.Min(l => l.Min) : null,
+            Max = party ? lines.Max(l => l.Max) : null,
+        };
+    }
 
     /// <summary>
     /// Message EXP explains unexplained bar EXP, or waits for the bar as credit. Only recent bar EXP
@@ -551,11 +581,12 @@ public sealed class KillTracker(TimeProvider? time = null)
     /// Unexplained bar EXP the size of a party bonus right after a kill is that kill's bonus line, unread
     /// (plan signal 2); bar EXP of two kills read together can hold both their bonuses. Only when a party is
     /// possible: the panel shows another member on the map, or the panel or a bonus line was seen this session
-    /// while the panel can't be read now. Once bonuses are known on the map, a bonus can't be much bigger than those.
+    /// while the panel can't be read now. Once bonuses are known on the map, a bonus can't be much bigger than those;
+    /// when the panel shows the party's size, it can be as big as the bonus for that size (<see cref="MaxBonusFor"/>).
     /// </summary>
     private bool InferBonus(MapKills m, DateTimeOffset at, long exp)
     {
-        var ratio = Math.Min(MaxBonusRatio, (RecentBonusRatio(m, inferredToo: true) ?? MaxBonusRatio) + 0.1);
+        var recentRatio = Math.Min(MaxBonusRatio, (RecentBonusRatio(m, inferredToo: true) ?? MaxBonusRatio) + 0.1);
         var candidates = new List<KillRecord>();
         for (var i = m.Kills.Count - 1; i >= 0; i--)
         {
@@ -568,7 +599,7 @@ public sealed class KillTracker(TimeProvider? time = null)
         candidates = candidates.OrderBy(k => (k.At - at).Duration()).Take(2).ToList();
         if (candidates.Count == 0) return false;
 
-        long Allowed(KillRecord k) => (long)Math.Floor(k.Amount * ratio) + 1;
+        long Allowed(KillRecord k) => (long)Math.Floor(k.Amount * (k.Members is > 1 and var n ? MaxBonusFor(n) : recentRatio)) + 1;
         var takers = exp <= Allowed(candidates[0]) ? candidates.Take(1).ToList()
             : candidates.Count == 2 && exp <= Allowed(candidates[0]) + Allowed(candidates[1]) ? candidates
             : [];
@@ -591,6 +622,13 @@ public sealed class KillTracker(TimeProvider? time = null)
         _bonusUnreadExp += exp;
         return true;
     }
+
+    /// <summary>
+    /// The biggest party bonus for a party of this size (docs/PARTY-EXP-PLAN.md, section 1): +10% per other eligible
+    /// member up to +30%, +5% per other member who hit the mob, and 5% to spare (meowdb's glossary gives a little more).
+    /// </summary>
+    internal static double MaxBonusFor(int members) =>
+        Math.Min(MaxBonusRatio, Math.Min(0.3, 0.1 * (members - 1)) + 0.05 * (members - 1) + 0.05);
 
     /// <summary>
     /// The kills to convert missed bar EXP with: the last <see cref="RecentKills"/> on the map within
@@ -685,6 +723,9 @@ internal sealed class KillRecord(KillTracker.MapKills owner, DateTimeOffset at, 
 
     /// <summary>The EXP line's amount: your share (the whole mob's EXP when solo).</summary>
     public long Amount { get; } = amount;
+
+    /// <summary>A party member's kill: its EXP line was yellow.</summary>
+    public bool Partner { get; init; }
 
     /// <summary>The party bonus; 0 when known to have none; null when not known.</summary>
     public long? Bonus { get; set; }

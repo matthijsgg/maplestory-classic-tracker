@@ -4,7 +4,11 @@ namespace MapleTracker.Core.Tracking;
 
 /// <summary>A line of the pickup log as read now.</summary>
 /// <param name="Row">Its row on the log's line grid, counted downwards in the window (the newest line is lowest).</param>
-public sealed record PickupLogLine(int Row, string Text);
+/// <param name="Yellow">
+/// Drawn in yellow: the party bonus ("Bonus EXP for PARTY (+2)"), or "You received EXP" for a kill by a party member
+/// (yours are white).
+/// </param>
+public sealed record PickupLogLine(int Row, string Text, bool Yellow = false);
 
 /// <summary>
 /// Counts each message of the pickup log once.
@@ -46,7 +50,7 @@ public sealed class PickupLogTracker(PickupLogParser parser, TimeProvider? time 
         var events = new List<(int Row, PickupEvent Event)>();
         _expWithoutBonus.Clear();
         var readings = current.GroupBy(c => c.Row).Select(g => g.First())
-            .Select(c => new Reading(c.Row, c.Text, parser.Parse(c.Text))).ToList();
+            .Select(c => new Reading(c.Row, c.Text, parser.Parse(c.Text), c.Yellow)).ToList();
 
         var shift = Shift(readings);
         var lines = _lines.ToDictionary(kv => kv.Key - shift, kv => kv.Value);
@@ -138,12 +142,14 @@ public sealed class PickupLogTracker(PickupLogParser parser, TimeProvider? time 
     private static void Commit(int row, Line line, List<(int Row, PickupEvent Event)> events)
     {
         if (line.Committed || line.Best() is not { } ev) return;
+        // Your kills are white; a party member's kill gives you the same message in yellow.
+        if (ev.Kind == PickupKind.Exp && line.Yellow) ev = ev with { Kind = PickupKind.ExpPartner };
         line.Committed = true;
         line.Counted = ev;
         events.Add((row, ev));
     }
 
-    private sealed record Reading(int Row, string Text, PickupEvent? Event)
+    private sealed record Reading(int Row, string Text, PickupEvent? Event, bool Yellow = false)
     {
         /// <summary>Parsed, with every character recognised.</summary>
         public bool Clean => Event is not null && !Text.Contains('?');
@@ -183,6 +189,9 @@ public sealed class PickupLogTracker(PickupLogParser parser, TimeProvider? time 
         }
 
         public bool Matches(Reading r) => _readings.Any(x => x.SameLine(r));
+
+        /// <summary>Read in yellow more often than in white.</summary>
+        public bool Yellow => _readings.Count(r => r.Yellow) * 2 > _readings.Count;
 
         /// <summary>Ready to count: a clean reading, or two readings that agree.</summary>
         public bool Ready => !Committed && (_readings.Any(r => r.Clean) || Agreeing().Count() >= 2);

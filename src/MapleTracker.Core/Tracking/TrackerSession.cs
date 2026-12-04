@@ -204,6 +204,11 @@ public sealed class TrackerSession
                         Kills.Kill(ev.Amount, MapName);
                         if (ev.Amount > 0) CurrentMap.Kills++;
                         break;
+                    case PickupKind.ExpPartner:
+                        // A party member's kill (its EXP line is yellow): yours too, as "Kills" counts mobs that gave you EXP.
+                        Kills.Kill(ev.Amount, MapName, partner: true);
+                        if (ev.Amount > 0) CurrentMap.Kills++;
+                        break;
                     case PickupKind.ExpBonus:
                         // The party bonus line under a kill's EXP line (the tracker counts that line first).
                         Kills.Bonus(ev.Amount, MapName);

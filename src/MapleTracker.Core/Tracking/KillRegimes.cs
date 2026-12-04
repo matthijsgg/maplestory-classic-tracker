@@ -5,7 +5,7 @@ namespace MapleTracker.Core.Tracking;
 /// episodes (3.4). Recomputed from the start of the map's kills whenever something changed, so a later signal
 /// can still relabel earlier kills.
 /// <list type="number">
-/// <item>Definite, per kill: a bonus line read (shared); the line under the EXP line read as another message, once
+/// <item>Definite, per kill: a party member's kill (its yellow EXP line) or a bonus line read (shared); the line under the EXP line read as another message, once
 /// bonus lines are known to be readable (solo); the bar gaining just the message's EXP (solo); the party panel
 /// showing no other lit member (solo); bonus EXP on the bar without its line (shared).</item>
 /// <item>Otherwise the amounts: solo amounts on a map are a fixed set that repeats exactly, shares spread. Over
@@ -92,7 +92,7 @@ internal static class KillRegimes
 
     private static KillRegime? Definite(KillRecord k, bool trustNoBonusLines)
     {
-        if (k is { Bonus: > 0, BonusInferred: false }) return KillRegime.Shared;
+        if (k.Partner || k is { Bonus: > 0, BonusInferred: false }) return KillRegime.Shared;
         if (k.Bonus == 0 || (k.NoBonusLine && trustNoBonusLines) || k.BarNoBonus) return KillRegime.Solo;
         if (k.LitOthers == 0) return KillRegime.Solo;
         if (k is { Bonus: > 0, BonusInferred: true }) return KillRegime.Shared;

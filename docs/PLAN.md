@@ -27,7 +27,7 @@ It must:
    Windows Graphics Capture was rejected because Windows 10 draws a yellow border around the captured window.
 3. **Find (every ~10 s, or when a reading fails).** Windows OCR on the whole frame locates landmarks by their
    text: `EXP`, `HP`, `MP`, `LV.`, `MINI MAP`, `meso`, and pickup-log lines. Positions are not hard-coded.
-4. **Read when changed (checked every 250 ms, read at least every 1 s).** Only the small regions found in step 3
+4. **Read when changed (checked every 100 ms, read at least every 1 s).** Only the small regions found in step 3
    are copied from the screen, each on its own. A cheap fingerprint of each copy (text-edge pixels: light,
    unsaturated pixels next to clearly darker ones, counted per 4×4 cell) is compared with the previous copy, and
    the expensive read only runs when it changed:

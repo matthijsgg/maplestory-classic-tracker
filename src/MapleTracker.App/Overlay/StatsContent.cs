@@ -55,6 +55,10 @@ internal static class StatsContent
                                    (exp.Deaths > 0 ? $" · {exp.Deaths}✝" : "")),
             StatRow.Stat("Played", Format.Clock(s.PlayTime)),
         };
+        // Under "Gained": how much of it the party bonus gave ("Bonus EXP for PARTY" lines, and bonuses the bar showed).
+        if (s.Kills is { PartyBonusExp: > 0 } party)
+            expRows.Insert(5, StatRow.Stat("Party bonus", "+" + Format.Compact(party.PartyBonusExp) +
+                (exp.GainedSession > 0 ? $" · {party.PartyBonusExp * 100.0 / exp.GainedSession:0.#}% of gained" : "")));
         if (extras.Eta?.KillsToLevel is { } kills) expRows.Insert(4, StatRow.Stat("Kills to level", "≈ " + Format.Number(kills)));
         if (trends && extras.ExpTrend is { Count: > 1 } expTrend) expRows.Insert(1, StatRow.TrendLine(expTrend));
         // Auto-pause: play time, rates and running timers wait for the next kill, pickup or map change.
@@ -168,10 +172,11 @@ internal static class StatsContent
         (d.Counted ? "" : "\n" + NotCountedTip);
 
     /// <summary>
-    /// Kills this session, over all maps: one line per mob once the game data names it ("3× Zombie Mushroom"), else per
-    /// EXP amount ("5× 10 EXP"). "≈" = named from a party share or a lowered amount; "missed" = messages that faded unread, filled in from
-    /// the status bar. Kills shared with the party are one line per mob, or per map without mob data, with the
-    /// average and range of what they gave (share + party bonus).
+    /// Kills this session, over all maps and never split by map: one line per mob once the game data names them
+    /// ("3× Zombie Mushroom", solo and party kills together), otherwise one per EXP amount ("5× 10 EXP", "40× 23 EXP ·
+    /// party"). "≈" = named from a party share or a lowered amount; "missed" = messages that faded unread, filled in
+    /// from the status bar. Party amounts seen only once or twice share one line, with the average and range of what
+    /// they gave (share + party bonus).
     /// </summary>
     private static List<StatRow> KillRows(KillStats? k, int maxLines)
     {
@@ -182,6 +187,7 @@ internal static class StatsContent
             StatRow.Stat("EXP per kill", Format.Compact(k.Exp / (double)Math.Max(1, k.Total)) + " avg"),
         };
         if (PartyText(k.Party) is { } party) rows.Add(StatRow.Stat("Party", party));
+        if (k.PartnerKills > 0) rows.Add(StatRow.Stat("By your party", Format.Number(k.PartnerKills)));
         if (k.Multiplier is { } x) rows.Add(StatRow.Stat("EXP event", $"×{x:0.##}"));
         foreach (var l in k.Lines.Take(maxLines))
         {
@@ -190,11 +196,11 @@ internal static class StatsContent
             rows.Add(l switch
             {
                 { Estimated: true } => StatRow.Item(count, "missed", $"{Format.Compact(l.Exp)} EXP"),
-                { Regime: KillRegime.Shared } => StatRow.Item(count,
-                    l.Mob is { } mob ? $"≈ {mob} (party)" : "party kills" + (l.Map is { } map ? " · " + Format.ShortMap(map) : ""),
-                    $"avg {Format.Average(l.Average)}" + (l.Min is { } lo && l.Max is { } hi && lo != hi ? $" ({Format.Number(lo)}–{Format.Number(hi)})" : "")),
                 // A named mob needs no EXP; an unnamed one is shown by its EXP per kill.
                 { Mob: { } mob } => StatRow.Item(count, (l.Probable ? "≈ " : "") + mob),
+                { Regime: KillRegime.Shared, ExpEach: not null } => StatRow.Item(count, each + " · party"),
+                { Regime: KillRegime.Shared } => StatRow.Item(count, "party kills",
+                    $"avg {Format.Average(l.Average)}" + (l.Min is { } lo && l.Max is { } hi && lo != hi ? $" ({Format.Number(lo)}–{Format.Number(hi)})" : "")),
                 _ => StatRow.Item(count, each ?? "–"),
             });
         }

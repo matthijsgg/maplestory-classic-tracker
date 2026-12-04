@@ -10,6 +10,11 @@ namespace MapleTracker.Core.Tracking;
 /// the band round(E·0.8r) … round(E·(0.8r + 0.2)). Kills where you did no damage all give the bottom, the floor,
 /// so floors repeat, and two mobs' floors are in the ratio of their EXP. r is the value whose floors and bands
 /// explain the episode's amounts best; without enough kills (or no good fit) the bands are the widest, 1 … E.
+/// Once a party member's kill (a yellow EXP line) has been read in the episode, only those can be floors: a kill
+/// you made took your damage, so it is above the floor. (A party member's repeated amount is not always a floor: with
+/// small shares, kills where you did some damage repeat too.)
+/// Shares under <see cref="SmallShare"/> EXP are named against bands one EXP wider at each end: rounding moves such small
+/// bands' edges by a whole EXP (a party of 4 or more gives shares of a few EXP).
 /// A kill is named when one mob's band holds it, "X or Y" for two, else not at all. Never one picked at random.</item>
 /// </list>
 /// </summary>
@@ -23,6 +28,9 @@ internal static class PartyNaming
 
     /// <summary>Shares below this are rounded too much to say anything about r: an episode with many is left unnamed.</summary>
     public const long MinFloor = 3;
+
+    /// <summary>Shares below this are named with a band one EXP wider at each end (rounding).</summary>
+    public const long SmallShare = 4;
 
     /// <summary>Shares below this round the bonus too much to read its percentage from.</summary>
     public const long MinShareForRatio = 20;
@@ -69,14 +77,16 @@ internal static class PartyNaming
                      .GroupBy(i => kills[i].Episode))
         {
             var indexes = episode.ToList();
-            var rs = PlausibleR(indexes.Select(i => kills[i].Amount).ToList(), mobs, best);
+            var partners = indexes.Where(i => kills[i].Partner).Select(i => kills[i].Amount).ToHashSet();
+            var rs = PlausibleR(indexes.Select(i => kills[i].Amount).ToList(), mobs, best, partners.Count > 0 ? partners : null);
             foreach (var i in indexes)
             {
                 // A mob fits when its band holds the amount for any r the amounts allow.
                 var amount = kills[i].Amount;
+                var slack = amount < SmallShare ? 1 : 0;
                 var fits = rs.Count == 0
                     ? mobs.Where(m => InBand(amount, m.Exp * best, null)).ToList()
-                    : mobs.Where(m => rs.Any(r => InBand(amount, m.Exp * best, r))).ToList();
+                    : mobs.Where(m => rs.Any(r => InBand(amount, m.Exp * best, r, slack))).ToList();
                 var mob = Fitting(fits);
                 names[i] = (mob, mob is not null);
             }
@@ -101,10 +111,10 @@ internal static class PartyNaming
         ? (Math.Max(1, RoundHalfUp(exp * 0.8 * rr)), Math.Max(1, RoundHalfUp(exp * (0.8 * rr + 0.2))))
         : (1, Math.Max(1, RoundHalfUp(exp)));
 
-    private static bool InBand(long amount, double exp, double? r)
+    private static bool InBand(long amount, double exp, double? r, int slack = 0)
     {
         var (low, high) = Band(exp, r);
-        return amount >= low && amount <= high;
+        return amount >= low - slack && amount <= high + slack;
     }
 
     /// <summary>
@@ -114,13 +124,16 @@ internal static class PartyNaming
     /// for what all of them agree on. Empty when there are too few kills or no r explains at least
     /// <see cref="MinExplained"/> of them, or the shares are mostly tiny: then the bands are the widest.
     /// </summary>
-    public static IReadOnlyList<double> PlausibleR(IReadOnlyList<long> amounts, IReadOnlyList<MobInfo> mobs, double multiplier)
+    /// <param name="floorsFrom">The amounts of party members' kills, when any were read: only those can be floors.</param>
+    public static IReadOnlyList<double> PlausibleR(IReadOnlyList<long> amounts, IReadOnlyList<MobInfo> mobs, double multiplier,
+        IReadOnlySet<long>? floorsFrom = null)
     {
         if (amounts.Count < MinEpisodeKills) return [];
         var counts = amounts.GroupBy(a => a).ToDictionary(g => g.Key, g => g.Count());
         // Shares of 1 or 2 EXP are rounded too much to tell mobs' floors apart (1 is every small mob's floor).
         if (amounts.Count(a => a < MinFloor) >= 0.2 * amounts.Count) return [];
-        var repeated = counts.Where(c => c.Value >= FloorRepeats).Select(c => c.Key).ToList();
+        bool CanBeFloor(long amount) => floorsFrom is null || floorsFrom.Contains(amount);
+        var repeated = counts.Where(c => c.Value >= FloorRepeats && CanBeFloor(c.Key)).Select(c => c.Key).ToList();
         if (repeated.Count == 0) return [];
 
         var scored = new List<(double R, double Score)>();
@@ -146,7 +159,7 @@ internal static class PartyNaming
                         if (amount == low) isFloor = true;
                     }
                     if (inBand) explained += n;
-                    if (isFloor && n >= FloorRepeats) onFloor += n;
+                    if (isFloor && n >= FloorRepeats && CanBeFloor(amount)) onFloor += n;
                 }
                 if (explained >= MinExplained * amounts.Count) scored.Add((r, explained + onFloor));
             }
