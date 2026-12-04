@@ -109,6 +109,12 @@ public sealed class TrackerSession
     /// </summary>
     public Func<string, IReadOnlyList<MobInfo>?>? MobsForMap { get; set; }
 
+    /// <summary>
+    /// A minimap reading spelled as the game data spells it (<see cref="GameData.GameDataStore.CorrectMapName"/>).
+    /// Null, or a null answer, keeps the reading as it is.
+    /// </summary>
+    public Func<string, string?>? CorrectMapName { get; set; }
+
     public string? MapName { get; private set; }
     private (int? Hp, int? HpMax, int? Mp, int? MpMax) _vitals;
 
@@ -336,16 +342,26 @@ public sealed class TrackerSession
     /// <summary>Where gains go now: the current map at the current level.</summary>
     private MapStats.Entry CurrentMap => Maps.For(MapName, Level?.Level, Level?.Settings.SplitMapsByLevel ?? true);
 
-    /// <summary>The map name as read. Another reading of the same map ("Groundl" for "Ground I") keeps the better spelling.</summary>
+    /// <summary>
+    /// The map name as read, spelled as the game data spells it when it knows the map. Another reading of the same map
+    /// ("Groundl" for "Ground I") keeps the better spelling.
+    /// </summary>
     public void FeedMapName(string? name)
     {
         if (string.IsNullOrWhiteSpace(name)) return;
         var read = name.Trim();
+        read = CorrectMapName?.Invoke(read) ?? read;
         lock (_lock)
         {
             if (MapName is { } current && MapNames.Same(current, read))
             {
                 MapName = MapNames.Better(current, read);
+                return;
+            }
+            if (MapName is { } before && CorrectMapName?.Invoke(before) is { } corrected && MapNames.Same(corrected, read))
+            {
+                // Read before the game data was there: the same map, now spelled right.
+                MapName = read;
                 return;
             }
             MapName = read;

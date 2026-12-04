@@ -293,6 +293,34 @@ public sealed class GameDataTests : IDisposable
     }
 
     [Fact]
+    public async Task Misread_map_names_get_the_game_datas_spelling()
+    {
+        var store = (await GameDataStore.LoadAsync(Client(), "1.2"))!;
+        Assert.Equal("Maple Road: Snail Hunting Ground I", store.CorrectMapName("M aple Rnad: Snail Hunting Groundl"));
+        Assert.Equal("Snail Hunting Ground I", store.CorrectMapName("Snail Huntinq Ground I")); // no region read: none added
+        Assert.Equal("Rainbow Street: Mushroom Town", store.CorrectMapName("Rainbovv Stret: Mushroom Town"));
+        Assert.Equal("Mushroom Town", store.CorrectMapName("Mushroom Tovn")); // two regions, one spelling
+        Assert.Equal("Maple Road: Snail Hunting Ground I", store.CorrectMapName("Xqzzy: Snail Hunting Ground I")); // one region has it
+        Assert.Null(store.CorrectMapName("Xqzzy: Mushroom Town")); // two regions have it
+        Assert.Null(store.CorrectMapName("Victoria Road: Henesys"));
+        Assert.Null(store.CorrectMapName("Maple Road: Mushroom Village")); // too far off
+    }
+
+    [Fact]
+    public async Task The_session_keeps_the_corrected_map_name_and_its_monsters()
+    {
+        var store = (await GameDataStore.LoadAsync(Client(), "1.2"))!;
+        var s = new TrackerSession(new Pricing.PriceBook());
+        s.FeedMapName("Maple Rnad: Snail Hunting Groundl"); // read before the game data was there
+        Assert.Equal("Maple Rnad: Snail Hunting Groundl", s.MapName);
+        s.CorrectMapName = store.CorrectMapName;
+        s.FeedMapName("Maple Rnad: Snail Hunting Groundl");
+        Assert.Equal("Maple Road: Snail Hunting Ground I", s.MapName);
+        s.FeedMapName("Mapie Road: Snail Hunting Ground I");
+        Assert.Equal("Maple Road: Snail Hunting Ground I", s.MapName);
+    }
+
+    [Fact]
     public async Task A_kill_of_one_monsters_exact_exp_gets_its_name()
     {
         var store = (await GameDataStore.LoadAsync(Client(), "1.2"))!;

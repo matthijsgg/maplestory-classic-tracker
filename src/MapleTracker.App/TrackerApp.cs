@@ -491,6 +491,7 @@ internal sealed class TrackerApp : Application
             profit: _settings.Profit)
         {
             MobsForMap = map => _gameData?.MobsOnMap(map),
+            CorrectMapName = map => _gameData?.CorrectMapName(map),
         };
         // A stack sold or dropped (a big fall in a quick slot count) isn't use: say so in diag.log.
         session.PotionNotUsed += (item, gone) =>

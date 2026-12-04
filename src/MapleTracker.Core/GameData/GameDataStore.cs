@@ -29,6 +29,7 @@ public sealed class GameDataStore
     private readonly ConcurrentDictionary<string, DateTimeOffset> _failedAt = new();
     private readonly ConcurrentDictionary<string, byte> _fetching = new();
     private readonly ConcurrentDictionary<string, IReadOnlyList<MobInfo>> _mobsOnMap = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConcurrentDictionary<string, string?> _mapNameFor = new(StringComparer.Ordinal);
 
     private GameDataStore(GameDataClient client, string version, IReadOnlyList<GameMobInfo> mobs, IReadOnlyList<GameItem> items,
         IReadOnlyList<GameMapInfo> maps, TimeProvider? time)
@@ -112,6 +113,53 @@ public sealed class GameDataStore
         if (region is null) return named.Count == 1 ? named : [];
         var inRegion = named.Where(m => MapNames.Same(m.StreetName, region)).ToList();
         return inRegion.Count is > 0 and <= MaxSameNameMaps ? inRegion : [];
+    }
+
+    /// <summary>
+    /// A minimap reading spelled as the game data spells it: "D unoeon: Ant Tunnel l" → "Dungeon: Ant Tunnel I". OCR
+    /// mistakes are allowed, about one letter in six in the name and one in four in the region (regions are few and
+    /// far apart), as long as one spelling fits best. A region read past fixing is left to the name, if that name is
+    /// in one region only. A reading without a region stays without one. Null when no map fits, or several fit
+    /// equally well.
+    /// </summary>
+    public string? CorrectMapName(string reading) => _mapNameFor.GetOrAdd(reading.Trim(), FitMapName);
+
+    private string? FitMapName(string reading)
+    {
+        var (region, name) = SplitMapName(reading);
+        var nameKey = MapNames.Key(name);
+        if (nameKey.Length == 0) return null;
+        if (region is null) return OneOf(BestFits(nameKey, null).Select(m => m.Name));
+        var fits = BestFits(nameKey, MapNames.Key(region));
+        if (fits.Count == 0) fits = BestFits(nameKey, null);
+        return OneOf(fits.Select(m => string.IsNullOrEmpty(m.StreetName) ? m.Name : $"{m.StreetName}: {m.Name}"));
+
+        static string? OneOf(IEnumerable<string> names) => names.Distinct().ToList() is [var one] ? one : null;
+    }
+
+    /// <summary>The maps closest to a reading's name (and region, when given), within the OCR mistakes allowed.</summary>
+    private List<GameMapInfo> BestFits(string nameKey, string? regionKey)
+    {
+        var best = int.MaxValue;
+        var fits = new List<GameMapInfo>();
+        foreach (var m in Maps)
+        {
+            var d = FuzzyText.Distance(nameKey, MapNames.Key(m.Name));
+            if (d > nameKey.Length / 6) continue;
+            if (regionKey is not null)
+            {
+                var r = FuzzyText.Distance(regionKey, MapNames.Key(m.StreetName));
+                if (r > regionKey.Length / 4) continue;
+                d += r;
+            }
+            if (d < best)
+            {
+                best = d;
+                fits.Clear();
+            }
+            if (d == best) fits.Add(m);
+        }
+        return fits;
     }
 
     /// <summary>"Victoria Road: Henesys Hunting Ground I" → (region, map); a name without a region → (null, name).</summary>

@@ -230,7 +230,7 @@ internal static class StatsContent
         { Count: > 0 } => string.Join(", ", mobs.Select(m => m.Name)),
         { Count: 0 } => "none",
         _ when !gameDataLoaded => "no game data yet",
-        _ when !mapKnown => "â€“",
+        _ when !mapKnown => "–",
         _ => "not found in the game data",
     };
 
