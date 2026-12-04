@@ -2,7 +2,7 @@ using MapleTracker.Core.Parsing;
 
 namespace MapleTracker.Core.Tracking;
 
-/// <summary>A monster that lives on a map, with the EXP it gives a solo player (from meowdb, once allowed).</summary>
+/// <summary>A monster that lives on a map, with the EXP it gives a solo player (from the game data).</summary>
 public sealed record MobInfo(string Name, long Exp);
 
 /// <summary>
@@ -341,19 +341,7 @@ public sealed class KillTracker(TimeProvider? time = null)
         return all.OrderBy(x => x.Item1.At).ToList();
     }
 
-    /// <summary>
-    /// The EXP amounts of the kills on a map not shared with a party, and how often each was read: what a list of
-    /// mobs (<see cref="Monsters.MonsterBook"/>) is matched against. Empty for a map without kills.
-    /// </summary>
-    public IReadOnlyDictionary<long, long> NotSharedAmounts(string map)
-    {
-        if (!_maps.TryGetValue(map, out var m)) return new Dictionary<long, long>();
-        Classify(m);
-        return m.Kills.Where(k => k.Regime != KillRegime.Shared).GroupBy(k => k.Amount)
-            .ToDictionary(g => g.Key, g => (long)g.Count());
-    }
-
-    /// <param name="mobsForMap">The mobs on a map, or null when not known (no meowdb data).</param>
+    /// <param name="mobsForMap">The mobs on a map, or null when not known (no game data for it yet).</param>
     public KillStats Stats(TimeSpan playTime, Func<string, IReadOnlyList<MobInfo>?>? mobsForMap = null)
     {
         var now = _time.GetUtcNow();

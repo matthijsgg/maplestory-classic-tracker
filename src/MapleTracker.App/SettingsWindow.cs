@@ -14,7 +14,7 @@ using MapleTracker.App.Overlay;
 using MapleTracker.Core;
 using MapleTracker.Core.Hotkeys;
 using MapleTracker.Core.MeowDb;
-using MapleTracker.Core.Monsters;
+using MapleTracker.Core.GameData;
 using MapleTracker.Core.Pricing;
 using MapleTracker.Core.Settings;
 using MapleTracker.Core.Tracking;
@@ -40,12 +40,16 @@ public sealed class PriceRow
 /// <param name="HotkeysInUse">Actions whose hotkey another program already has.</param>
 /// <param name="SuspendHotkeys">While a hotkey box has focus, the hotkeys are off so it can record any combination.</param>
 /// <param name="GoalsChanged">A goal was added or removed, or an item excluded: save goals.json.</param>
+/// <param name="GameData">The game data, once loaded.</param>
+/// <param name="LoadGameData">Load the game data (in the background), e.g. once downloading is switched on.</param>
 /// <param name="History">The saved sessions (read once, again after a session ends).</param>
 internal sealed record SettingsHost(
     AppActions Actions,
     MeowDbClient MeowDb,
     PriceBook Prices,
-    MonsterBook Monsters,
+    Func<GameDataStore?> GameData,
+    GameDataClient GameDataClient,
+    Action LoadGameData,
     Func<TrackerSession> Session,
     Action Save,
     Action Refresh,
@@ -135,6 +139,12 @@ internal sealed partial class SettingsWindow : Window
     private readonly DataGrid _priceGrid = new();
     private readonly CheckBox _leaveOutConsumables = new() { Content = "Remove consumables from profit", Margin = new Thickness(0, 10, 0, 2) };
 
+    // Game data and monsters.
+    private readonly TextBlock _gameDataStatus = new() { FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 8) };
+    private readonly CheckBox _gameDataOn = new() { Content = "Download game data from maplestory.io (applies at once)", Margin = new Thickness(0, 0, 0, 6) };
+    private readonly DataGrid _monsterGrid = new();
+    private readonly TextBlock _monsterStatus = new() { Foreground = Palette.TextDim, TextWrapping = TextWrapping.Wrap };
+
     // meowdb.
     private readonly TextBlock _meowStatus = new() { FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap };
     private readonly TextBox _contact = new();
@@ -181,6 +191,7 @@ internal sealed partial class SettingsWindow : Window
         _tabs.Items.Add(new TabItem { Header = "Game window", Content = GamePage() });
         _tabs.Items.Add(new TabItem { Header = "Prices", Content = PricesPage() });
         _tabs.Items.Add(new TabItem { Header = "Monsters", Content = MonstersPage() });
+        _tabs.Items.Add(new TabItem { Header = "Game data", Content = GameDataPage() });
         _tabs.Items.Add(new TabItem { Header = "meowdb", Content = MeowPage() });
         _tabs.Items.Add(new TabItem { Header = "Privacy", Content = PrivacyPage() });
 
@@ -809,113 +820,25 @@ internal sealed partial class SettingsWindow : Window
     }
 
     /// <summary>
-    /// The user's monster list (<see cref="MonsterBook"/>): imported from a CSV with each monster's EXP and drops, and
-    /// used to name kills. Saved right away, like the potion and food import; the grid only shows it.
+    /// The monsters in the game data (<see cref="GameDataStore"/>), to look up. Kills are named from the monsters that
+    /// spawn on the map you're on; nothing to import. EXP shows for monsters whose details are on this PC already.
     /// </summary>
     private UIElement MonstersPage()
     {
-        var grid = new DataGrid
-        {
-            AutoGenerateColumns = false, IsReadOnly = true, CanUserAddRows = false,
-            HeadersVisibility = DataGridHeadersVisibility.Column,
-        };
-        grid.Columns.Add(new DataGridTextColumn { Header = "Monster", Binding = new Binding(nameof(Monster.Name)), Width = 170 });
-        grid.Columns.Add(new DataGridTextColumn { Header = "EXP", Binding = new Binding(nameof(Monster.Exp)), Width = 70 });
-        grid.Columns.Add(new DataGridTextColumn
-        {
-            Header = "Drops", Binding = new Binding(nameof(Monster.Drops)) { Converter = new JoinConverter() },
-            Width = new DataGridLength(1, DataGridLengthUnitType.Star),
-        });
-
-        var status = new TextBlock { Foreground = Palette.TextDim, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(10, 0, 0, 0), TextWrapping = TextWrapping.Wrap };
-        void Show(string? news = null)
-        {
-            var all = _host.Monsters.All;
-            grid.ItemsSource = all.OrderBy(m => m.Name, StringComparer.OrdinalIgnoreCase).ToList();
-            var count = all.Count == 0 ? "No monsters known yet." : $"{all.Count} monsters known.";
-            status.Text = news is null ? count : $"{news} {count}";
-        }
-        var separator = System.Globalization.CultureInfo.CurrentCulture.TextInfo.ListSeparator is ";" ? ';' : ',';
-
-        var import = new Button { Content = "Import CSV…", Margin = new Thickness(0, 0, 8, 0) };
-        import.Click += (_, _) =>
-        {
-            var dialog = new Microsoft.Win32.OpenFileDialog
-            {
-                Title = "Monsters (CSV with columns Name, Exp, Drops)",
-                Filter = "CSV or text (*.csv;*.txt;*.tsv)|*.csv;*.txt;*.tsv|All files|*.*",
-            };
-            if (dialog.ShowDialog(this) != true) return;
-            MonsterCsvResult result;
-            try
-            {
-                result = MonsterCsv.Parse(System.IO.File.ReadAllText(dialog.FileName));
-            }
-            catch (System.IO.IOException ex)
-            {
-                MessageBox.Show(this, ex.Message, "MapleTracker", MessageBoxButton.OK, MessageBoxImage.Warning);
-                return;
-            }
-            var (added, updated, skipped) = _host.Monsters.Import(result.Rows);
-            _host.Save();
-            var file = System.IO.Path.GetFileName(dialog.FileName);
-            Show($"{file}: {added} added, {updated} updated.");
-            var problems = result.Problems.Concat(skipped).ToList();
-            if (problems.Count > 0)
-            {
-                const int shown = 15;
-                var lines = string.Join("\n", problems.Take(shown)) +
-                            (problems.Count > shown ? $"\n… and {problems.Count - shown} more" : "");
-                MessageBox.Show(this, $"Some of {file} couldn't be read:\n\n{lines}\n\n" +
-                                      $"Expected a first line naming the columns, e.g. {MonsterCsv.NameColumn}{separator}{MonsterCsv.ExpColumn}{separator}{MonsterCsv.DropsColumn}, " +
-                                      "then one monster per line with its EXP as a whole number and its drops separated by |.",
-                    "MapleTracker", MessageBoxButton.OK, MessageBoxImage.Warning);
-            }
-        };
-
-        var export = new Button { Content = "Export CSV…", Margin = new Thickness(0, 0, 8, 0) };
-        export.Click += (_, _) =>
-        {
-            var dialog = new Microsoft.Win32.SaveFileDialog { Title = "Save the monster list as CSV", Filter = "CSV (*.csv)|*.csv", FileName = "maple-monsters.csv" };
-            if (dialog.ShowDialog(this) != true) return;
-            try
-            {
-                System.IO.File.WriteAllText(dialog.FileName, MonsterCsv.Write(_host.Monsters.All, separator), new System.Text.UTF8Encoding(true));
-                Show($"Saved {System.IO.Path.GetFileName(dialog.FileName)}.");
-            }
-            catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException)
-            {
-                MessageBox.Show(this, ex.Message, "MapleTracker", MessageBoxButton.OK, MessageBoxImage.Warning);
-            }
-        };
-
-        var clear = new Button { Content = "Remove all" };
-        clear.Click += (_, _) =>
-        {
-            if (_host.Monsters.All.Count == 0 ||
-                MessageBox.Show(this, "Remove every monster from the list? Kills are no longer named until you import again.",
-                    "MapleTracker", MessageBoxButton.OKCancel, MessageBoxImage.Question) != MessageBoxResult.OK) return;
-            _host.Monsters.Clear();
-            _host.Save();
-            Show("Removed.");
-        };
-
-        var buttons = new DockPanel { Margin = new Thickness(0, 8, 0, 0) };
-        foreach (var b in new[] { import, export, clear })
-        {
-            DockPanel.SetDock(b, Dock.Left);
-            buttons.Children.Add(b);
-        }
-        buttons.Children.Add(status);
+        _monsterGrid.AutoGenerateColumns = false;
+        _monsterGrid.IsReadOnly = true;
+        _monsterGrid.CanUserAddRows = false;
+        _monsterGrid.HeadersVisibility = DataGridHeadersVisibility.Column;
+        _monsterGrid.Columns.Add(new DataGridTextColumn { Header = "Monster", Binding = new Binding(nameof(MonsterRow.Name)), Width = new DataGridLength(1, DataGridLengthUnitType.Star) });
+        _monsterGrid.Columns.Add(new DataGridTextColumn { Header = "Level", Binding = new Binding(nameof(MonsterRow.Level)), Width = 70 });
+        _monsterGrid.Columns.Add(new DataGridTextColumn { Header = "EXP", Binding = new Binding(nameof(MonsterRow.Exp)) { TargetNullValue = "" }, Width = 80 });
 
         var top = new StackPanel { Margin = new Thickness(0, 0, 0, 12) };
-        top.Children.Add(Hint("Each monster's EXP (one kill, solo, no event) and the items it drops, to name your kills. " +
-                              "A map's monsters are the ones whose drops you loot there (items at most " +
-                              $"{MonsterBook.MaxDroppers} monsters drop) or whose EXP you get there at least {MonsterBook.MinRepeats} times. " +
-                              "Import CSV adds monsters from a file (columns Name, Exp, Drops; drops separated by |, or one line per drop) " +
-                              "or updates the ones already here. It is saved right away, on this PC only."));
-        top.Children.Add(buttons);
-        Show();
+        top.Children.Add(Hint("Kills are named from the monsters that spawn on the map you're on, with the EXP each gives a solo " +
+                              "player. These come from the game data (see the Game data tab); there is nothing to import. " +
+                              "EXP shows here for the monsters of maps you have visited."));
+        top.Children.Add(_monsterStatus);
+        ShowMonsters();
 
         var body = new DockPanel { Margin = new Thickness(28, 22, 28, 22) };
         var title = PageTitle("Monsters");
@@ -923,18 +846,93 @@ internal sealed partial class SettingsWindow : Window
         DockPanel.SetDock(top, Dock.Top);
         body.Children.Add(title);
         body.Children.Add(top);
-        body.Children.Add(grid);
+        body.Children.Add(_monsterGrid);
         return body;
     }
 
-    /// <summary>A list of strings as "a, b, c" (the Drops column).</summary>
-    private sealed class JoinConverter : IValueConverter
-    {
-        public object Convert(object value, Type targetType, object parameter, System.Globalization.CultureInfo culture) =>
-            value is IEnumerable<string> items ? string.Join(", ", items) : "";
+    /// <summary>A line of the Monsters tab.</summary>
+    public sealed record MonsterRow(string Name, int Level, long? Exp);
 
-        public object ConvertBack(object value, Type targetType, object parameter, System.Globalization.CultureInfo culture) =>
-            throw new NotSupportedException();
+    private void ShowMonsters()
+    {
+        if (_host.GameData() is not { } data)
+        {
+            _monsterGrid.ItemsSource = null;
+            _monsterStatus.Text = "No game data loaded yet.";
+            return;
+        }
+        _monsterGrid.ItemsSource = data.Mobs
+            .Select(m => new MonsterRow(m.Name, m.Level, data.KnownMob(m.Id)?.Exp))
+            .OrderBy(m => m.Level).ThenBy(m => m.Name, StringComparer.OrdinalIgnoreCase).ToList();
+        _monsterStatus.Text = $"{data.Mobs.Count} monsters in Classic World {data.Version}. {GameDataClient.Attribution}";
+    }
+
+    /// <summary>The game data was loaded, or its status changed (switched, blocked).</summary>
+    public void GameDataChanged()
+    {
+        ShowMonsters();
+        UpdateGameDataControls();
+    }
+
+    /// <summary>
+    /// maplestory.io: the switch (applies at once, nothing is sent while off), which build is used and since when, and
+    /// what happens on the network.
+    /// </summary>
+    private UIElement GameDataPage()
+    {
+        _gameDataOn.Checked += (_, _) => SetGameData(true);
+        _gameDataOn.Unchecked += (_, _) => SetGameData(false);
+        var status = Card(null, null, _gameDataStatus, _gameDataOn, Hint(
+            "Monsters and their EXP per map (to name your kills), what NPCs pay for items, real item names (to fix " +
+            "misread pickups) and potion data come from maplestory.io, which serves the Classic World game files. " +
+            "MapleTracker picks the newest release build at every start (never a beta). Off, nothing is sent; what is " +
+            "already on this PC is still used."));
+        var network = Card("What is sent", null, Bullets(
+            "only GET requests to https://maplestory.io/api/, one at a time, at least a second apart",
+            $"a User-Agent naming this program and its project page ({AppInfo.ProjectUrl}); no email or anything about you",
+            "a first start sends a handful of requests (the build list and three lists); a map, monster or item the first time it's met, one each",
+            "every answer is kept on this PC for good (a build's data never changes) and never asked for again",
+            "if maplestory.io answers 429 or 403, MapleTracker stops asking until it starts again"));
+        var open = new Button { Content = "Open cache folder", HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 6, 0, 0) };
+        open.Click += (_, _) =>
+        {
+            System.IO.Directory.CreateDirectory(GameDataClient.DefaultCacheRoot);
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("explorer.exe", $"\"{GameDataClient.DefaultCacheRoot}\"") { UseShellExecute = true });
+        };
+        var cache = Card("Cache", "Each build has its own folder; an older build's is removed once a newer one has loaded.",
+            new TextBox { Text = GameDataClient.DefaultCacheRoot, IsReadOnly = true }, open);
+        UpdateGameDataControls();
+        return Page("Game data", null, status, network, cache, Hint($"{GameDataClient.Attribution} — {GameDataClient.AttributionUrl}"));
+    }
+
+    private void SetGameData(bool on)
+    {
+        if (_syncing) return;
+        _host.GameDataClient.SetEnabled(on);
+        if (on) _host.LoadGameData();
+        UpdateGameDataControls();
+    }
+
+    private void UpdateGameDataControls()
+    {
+        var client = _host.GameDataClient;
+        var data = _host.GameData();
+        var version = data?.Version ?? _settings.GameData.Version;
+        var checkedAt = _settings.GameData.VersionCheckedAt;
+        var build = version is null ? "no build picked yet"
+            : $"Classic World {version}" + (checkedAt is { } at ? $", checked {Format.Ago(at)}" : "");
+        _gameDataStatus.Text = client.Status switch
+        {
+            GameDataStatus.Blocked => $"Game data: {build}. maplestory.io answered {client.BlockedStatusCode}: paused until MapleTracker starts again.",
+            GameDataStatus.Off => $"Game data: {build}. Downloading is off; what is on this PC is used.",
+            _ when data is null => $"Game data: {build}. Loading…",
+            _ => $"Game data: {build}.",
+        };
+        _gameDataStatus.Foreground = client.Status == GameDataStatus.Blocked ? Palette.Bad : Palette.Text;
+        var was = _syncing;
+        _syncing = true;
+        _gameDataOn.IsChecked = _settings.GameData.Enabled;
+        _syncing = was;
     }
 
     private UIElement MeowPage()

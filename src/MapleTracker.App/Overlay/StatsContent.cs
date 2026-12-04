@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using MapleTracker.Core.MeowDb;
 using MapleTracker.Core.Tracking;
 using MapleTracker.Vision;
 
@@ -38,7 +37,8 @@ internal static class StatsContent
 
     /// <param name="maxLines">The most drop and kill lines to list.</param>
     /// <param name="trends">Draw the trend lines (full panels and the stats window; off in Settings → Display).</param>
-    public static IReadOnlyList<StatsSection> Build(SessionSnapshot s, MeowDbStatus meowDb, EngineStatus? status,
+    /// <param name="mapMobs">What the Map section says about the map's monsters (<see cref="MapMobs"/>).</param>
+    public static IReadOnlyList<StatsSection> Build(SessionSnapshot s, string mapMobs, EngineStatus? status,
         IReadOnlyList<StatTimerSnapshot> timers, int maxLines, StatsExtras? extras = null, bool trends = false)
     {
         extras ??= StatsExtras.None;
@@ -93,7 +93,7 @@ internal static class StatsContent
             new("profit", "Profit", profitRows),
             new("timers", "Timers", TimerRows(timers)),
             new("kills", "Kills", KillRows(s.Kills, maxLines)),
-            new("map", "Map", MapRows(s.MapName, meowDb)),
+            new("map", "Map", MapRows(s.MapName, mapMobs)),
         ];
     }
 
@@ -207,7 +207,20 @@ internal static class StatsContent
         };
     }
 
-    private static List<StatRow> MapRows(string? map, MeowDbStatus meowDb)
+    /// <summary>
+    /// The Map section's "Mobs" line: the monsters that spawn on the map (from the game data), or why they aren't
+    /// known.
+    /// </summary>
+    public static string MapMobs(IReadOnlyList<MobInfo>? mobs, bool gameDataLoaded, bool mapKnown) => mobs switch
+    {
+        { Count: > 0 } => string.Join(", ", mobs.Select(m => m.Name)),
+        { Count: 0 } => "none",
+        _ when !gameDataLoaded => "no game data yet",
+        _ when !mapKnown => "â€“",
+        _ => "not found in the game data",
+    };
+
+    private static List<StatRow> MapRows(string? map, string mapMobs)
     {
         var rows = new List<StatRow>();
         if (map is null)
@@ -220,14 +233,7 @@ internal static class StatsContent
             rows.Add(StatRow.Heading(split >= 0 ? map[(split + 2)..] : map, ""));
             if (split >= 0) rows.Add(StatRow.Note(map[..split]));
         }
-        rows.Add(StatRow.Stat("Mobs", meowDb switch
-        {
-            MeowDbStatus.On => "lookup format still to be confirmed",
-            MeowDbStatus.NotApproved => "need NiaDB approval",
-            MeowDbStatus.MissingContactDetails => "meowdb email missing",
-            MeowDbStatus.Blocked => "meowdb paused (429/403)",
-            _ => "meowdb lookups off",
-        }));
+        rows.Add(StatRow.Stat("Mobs", mapMobs));
         return rows;
     }
 

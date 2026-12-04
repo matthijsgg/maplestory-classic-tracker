@@ -46,7 +46,8 @@ public class LeaveOutConsumablesTests
     [Fact]
     public void An_unpriced_consumable_left_out_is_not_counted_as_unpriced_either()
     {
-        var prices = new PriceBook { IsGameConsumable = name => name == "Pure Water" };
+        var prices = new PriceBook { Consumables = new ConsumableCatalog() };
+        prices.Consumables.Import([new ConsumableCsvRow(2, "Pure Water", ConsumableKind.Food, null, null, [], null)]);
         var s = new TrackerSession(prices, time: _time, profit: _profit);
         s.FeedPickupLog(["Pure Water (+3) earned (Use)", "Snail Shell (+2) earned (Etc)"]);
         Assert.Equal(2, s.Snapshot().Profit.UnpricedItems);

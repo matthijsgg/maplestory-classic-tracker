@@ -1,4 +1,5 @@
 using System.Text.Json;
+using MapleTracker.Core.GameData;
 using MapleTracker.Core.Parsing;
 
 namespace MapleTracker.Core.Pricing;
@@ -13,6 +14,9 @@ public enum PriceSource
 
     /// <summary>From the imported potion and food list (<see cref="ConsumableCatalog"/>); never saved here.</summary>
     Catalog,
+
+    /// <summary>The NPC sell price from maplestory.io's game data (<see cref="GameDataStore"/>); never saved here.</summary>
+    GameData,
 }
 
 /// <summary>Prices for one item. Free Market prices are only ever filled from meowdb, never typed in.</summary>
@@ -30,9 +34,16 @@ public sealed class PriceBook
 
     public IReadOnlyCollection<ItemPrice> All => _prices.Values;
 
-    /// <summary>Every item name this book knows: its own, and the imported potions and food.</summary>
+    /// <summary>
+    /// Every item name this book knows: its own, the imported potions and food, and every item that can drop in the
+    /// game data.
+    /// </summary>
     public IEnumerable<string> Names =>
-        _prices.Values.Select(p => p.Item).ToList().Concat(Consumables?.Items.Select(i => i.Name) ?? []);
+        _prices.Values.Select(p => p.Item).ToList().Concat(Consumables?.Items.Select(i => i.Name) ?? [])
+            .Concat(GameData?.DropNames ?? []);
+
+    /// <summary>The game data, once loaded: NPC sell prices for items nothing else prices, and which items are consumables.</summary>
+    public GameDataStore? GameData { get; set; }
 
     /// <summary>The imported potions and food. They fill in prices the book doesn't have.</summary>
     public ConsumableCatalog? Consumables { get; set; }
@@ -40,10 +51,20 @@ public sealed class PriceBook
     /// <summary>
     /// The prices for an item. A price in the book wins; what it leaves empty comes from the potion and food list:
     /// the NPC sell price, and as buy price the shop you last restocked from (see <see cref="ConsumableCatalog"/>).
+    /// An NPC sell price still missing comes from the game data (<see cref="PriceSource.GameData"/>).
     /// A name read imperfectly ("Pig's Ribb?n") gets the price of the one item in the book it can be a reading of
     /// (<see cref="FuzzyText.SameName"/>); none when it fits two.
     /// </summary>
     public ItemPrice? Get(string item)
+    {
+        var price = FromBookAndList(item);
+        if (price?.NpcSellPrice is not null || GameData?.NpcSellPrice(item) is not { } game) return price;
+        return price is null
+            ? new ItemPrice(item.Trim(), game, null, null, PriceSource.GameData)
+            : price with { NpcSellPrice = game };
+    }
+
+    private ItemPrice? FromBookAndList(string item)
     {
         var own = Own(item.Trim());
         if (Consumables?.Get(item) is not { } known) return own;
@@ -62,13 +83,9 @@ public sealed class PriceBook
 
     /// <summary>
     /// A potion or food: in the potion and food list, or put in a consumable category by the game data
-    /// (<see cref="IsGameConsumable"/>). Arrows, throwing stars and scrolls are not.
+    /// (<see cref="GameItem.IsConsumable"/>). Arrows, throwing stars and scrolls are not.
     /// </summary>
-    public bool IsConsumable(string item) =>
-        Consumables?.Get(item) is not null || IsGameConsumable?.Invoke(item.Trim()) == true;
-
-    /// <summary>Whether the game data puts an item among potions and food; null without game data.</summary>
-    public Func<string, bool>? IsGameConsumable { get; set; }
+    public bool IsConsumable(string item) => Consumables?.Get(item) is not null || GameData?.IsConsumable(item) == true;
 
     public void Set(ItemPrice price) => _prices[price.Item.Trim()] = price;
 

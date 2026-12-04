@@ -1,4 +1,3 @@
-using MapleTracker.Core.Monsters;
 using MapleTracker.Core.Settings;
 using MapleTracker.Core.Parsing;
 using MapleTracker.Core.Pricing;
@@ -89,27 +88,20 @@ public sealed class TrackerSession
     private TimeSpan _playTimeAtActivity;
     private MapStats.Entry? _mapAtActivity;
 
-    /// <summary>The mobs on a map with their EXP, to name kills. Null until mob data (meowdb) is available.</summary>
-    public Func<string, IReadOnlyList<MobInfo>?>? MobsForMap { get; set; }
-
     /// <summary>
-    /// The user's monster list. Without <see cref="MobsForMap"/>, a map's mobs are the monsters this session points to
-    /// there: their drops looted, their EXP read (<see cref="MonsterBook.OnMap"/>).
+    /// The monsters on a map (as the minimap reads, "Region: Map") with their EXP, to name kills: the game data's
+    /// (<see cref="GameData.GameDataStore.MobsOnMap"/>). Null, or a null answer, while not known.
     /// </summary>
-    public MonsterBook? Monsters { get; set; }
-
-    private Func<string, IReadOnlyList<MobInfo>?>? MobSource =>
-        MobsForMap ?? (Monsters is { } book ? map => book.OnMap(Maps.LootedOn(map), Kills.NotSharedAmounts(map)) : null);
+    public Func<string, IReadOnlyList<MobInfo>?>? MobsForMap { get; set; }
 
     public string? MapName { get; private set; }
     private (int? Hp, int? HpMax, int? Mp, int? MpMax) _vitals;
 
     /// <summary>
     /// The real item name a pickup's reading is of, out of every name the price book, the potion and food list and
-    /// the monster list's drops know (<see cref="ItemNameMatcher"/>); null when none fits clearly.
+    /// the game data know (<see cref="ItemNameMatcher"/>); null when none fits clearly.
     /// </summary>
-    private string? ItemName(string reading) =>
-        ItemNameMatcher.Snap(reading, _prices.Names.Concat(Monsters?.All.SelectMany(m => m.Drops) ?? []));
+    private string? ItemName(string reading) => ItemNameMatcher.Snap(reading, _prices.Names);
 
     public void FeedStatus(long? exp, decimal? percent, int? hp, int? hpMax, int? mp, int? mpMax)
     {
@@ -318,7 +310,7 @@ public sealed class TrackerSession
                 new ProfitStats(mesos.PickedUp, npcValue, fmValue, potionCost, profit, profit / hours, unpriced),
                 new Dictionary<string, long>(Potions.Used), MapName,
                 _vitals.Hp, _vitals.HpMax, _vitals.Mp, _vitals.MpMax,
-                Kills.Stats(Exp.PlayTime, MobSource),
+                Kills.Stats(Exp.PlayTime, MobsForMap),
                 Maps.Lines(_prices), Level?.Level,
                 new IdleState(Activity.IsIdle, Activity.IdleSince, Activity.IdleTime, !Activity.WasOff));
         }

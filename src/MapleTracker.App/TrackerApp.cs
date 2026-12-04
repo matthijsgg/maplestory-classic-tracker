@@ -11,7 +11,7 @@ using MapleTracker.App.Overlay;
 using MapleTracker.Core;
 using MapleTracker.Core.Hotkeys;
 using MapleTracker.Core.MeowDb;
-using MapleTracker.Core.Monsters;
+using MapleTracker.Core.GameData;
 using MapleTracker.Core.Network;
 using MapleTracker.Core.Pricing;
 using MapleTracker.Core.Settings;
@@ -29,8 +29,9 @@ internal sealed class TrackerApp : Application
     private PriceBook _prices = null!;
     private string _pricesPath = null!;
     private string _consumablesPath = null!;
-    private MonsterBook _monsters = null!;
-    private string _monstersPath = null!;
+    private GameDataClient _gameDataClient = null!;
+    private GameDataStore? _gameData; // once loaded, in the background after start
+    private bool _gameDataLoading;
     private MeowDbClient _meowDb = null!;
     private GatedHttpClient _http = null!;
     private TrackerSession _session = null!;
@@ -86,9 +87,11 @@ internal sealed class TrackerApp : Application
         _consumablesPath = Path.Combine(AppInfo.SettingsDirectory, "consumables.json");
         _prices.Consumables = ConsumableCatalog.Load(_consumablesPath);
         _prices.Consumables.Changed += () => Dispatcher.BeginInvoke(Save); // restocks come from the engine's thread
-        _monstersPath = Path.Combine(AppInfo.SettingsDirectory, "monsters.json");
-        _monsters = MonsterBook.Load(_monstersPath);
+        // An old monsters.json (the monster CSV, replaced by the game data) is left on disk, but no longer read.
         _http = new GatedHttpClient();
+        _gameDataClient = new GameDataClient(_settings.GameData, _http, GameDataClient.DefaultCacheRoot,
+            saveSettings: () => Dispatcher.BeginInvoke(Save));
+        _gameDataClient.StatusChanged += () => Dispatcher.BeginInvoke(() => _mainWindow.GameDataChanged());
         _meowDb = new MeowDbClient(_settings.MeowDb, _http,
             new PageCache(Path.Combine(AppInfo.CacheDirectory, "meowdb"), CacheMaxAge.Default, TimeProvider.System),
             saveSettings: _ => Save());
@@ -144,7 +147,9 @@ internal sealed class TrackerApp : Application
             Actions: actions,
             MeowDb: _meowDb,
             Prices: _prices,
-            Monsters: _monsters,
+            GameData: () => _gameData,
+            GameDataClient: _gameDataClient,
+            LoadGameData: () => _ = LoadGameDataAsync(),
             Session: () => _session,
             Save: Save,
             Refresh: RefreshStats,
@@ -258,6 +263,38 @@ internal sealed class TrackerApp : Application
         }, Dispatcher);
         _autosave.Start();
         _ = Task.Run(() => engine.RunAsync(_cts.Token));
+        _ = LoadGameDataAsync();
+    }
+
+    /// <summary>
+    /// In the background: picks the game data build (the newest release build of Classic World) and loads its lists,
+    /// from the cache or maplestory.io. Without it the tracker works as before: kills unnamed, only typed-in prices.
+    /// </summary>
+    private async Task LoadGameDataAsync()
+    {
+        if (_gameData is not null || _gameDataLoading) return;
+        _gameDataLoading = true;
+        try
+        {
+            var (version, changed) = await Task.Run(() => _gameDataClient.PickVersionAsync(_cts.Token));
+            if (version is null) return;
+            if (changed && _diagnostics) AppendDiag(new { at = DateTimeOffset.Now, gameData = version, change = "new build" });
+            var store = await Task.Run(() => GameDataStore.LoadAsync(_gameDataClient, version, ct: _cts.Token));
+            if (store is null) return;
+            _gameData = store;
+            _prices.GameData = store;
+            if (_diagnostics)
+                AppendDiag(new { at = DateTimeOffset.Now, gameData = version, mobs = store.Mobs.Count, items = store.Items.Count, maps = store.Maps.Count });
+            _mainWindow.GameDataChanged();
+            RefreshStats();
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        finally
+        {
+            _gameDataLoading = false;
+        }
     }
 
     /// <summary>
@@ -418,7 +455,6 @@ internal sealed class TrackerApp : Application
         _store.Save(_settings);
         _prices.Save(_pricesPath);
         _prices.Consumables?.Save(_consumablesPath);
-        _monsters.Save(_monstersPath);
     }
 
     private void ToggleEdit()
@@ -446,7 +482,10 @@ internal sealed class TrackerApp : Application
     }
 
     private TrackerSession NewSession() =>
-        new(_prices, _settings.PickupPatterns, level: _level, autoPause: _settings.AutoPause, profit: _settings.Profit) { Monsters = _monsters };
+        new(_prices, _settings.PickupPatterns, level: _level, autoPause: _settings.AutoPause, profit: _settings.Profit)
+        {
+            MobsForMap = map => _gameData?.MobsOnMap(map),
+        };
 
     /// <summary>
     /// A session that was running when MapleTracker last stopped without exiting (crash, shutdown) is in
@@ -537,12 +576,13 @@ internal sealed class TrackerApp : Application
         }
 
         var extras = new StatsExtras(eta, _trends.Exp, _trends.Mesos, _goalProgress);
-        var meow = _meowDb.Status;
+        var mobs = snapshot.MapName is { } map ? _gameData?.MobsOnMap(map) : null;
+        var mapMobs = StatsContent.MapMobs(mobs, _gameData is not null, snapshot.MapName is not null);
         var trends = _settings.Overlay.ShowTrends;
-        _overlay.Refresh(StatsContent.Build(snapshot, meow, _lastStatus, timers, maxLines: 8, extras, trends && !_settings.Overlay.Compact),
+        _overlay.Refresh(StatsContent.Build(snapshot, mapMobs, _lastStatus, timers, maxLines: 8, extras, trends && !_settings.Overlay.Compact),
             StatsContent.CompactLines(snapshot, timers, extras));
         if (_statsWindow is { IsVisible: true } w)
-            w.Refresh(StatsContent.Build(snapshot, meow, _lastStatus, timers, maxLines: 30, extras, trends), timers, _overlay.IsVisible, _lastStatus);
+            w.Refresh(StatsContent.Build(snapshot, mapMobs, _lastStatus, timers, maxLines: 30, extras, trends), timers, _overlay.IsVisible, _lastStatus);
         _mainWindow.ShowLive(new LiveView(snapshot, _session.StartedAt, timers, _lastStatus, eta, _trends, _goalProgress));
         WriteDiagnostics(snapshot);
     }

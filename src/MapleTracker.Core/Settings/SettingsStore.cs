@@ -7,6 +7,9 @@ namespace MapleTracker.Core.Settings;
 public sealed class AppSettings
 {
     public MeowDbSettings MeowDb { get; set; } = new();
+
+    /// <summary>Game data from maplestory.io (monsters, maps, NPC prices, item names and icons).</summary>
+    public GameData.GameDataSettings GameData { get; set; } = new();
     public GameWindowSettings GameWindow { get; set; } = new();
     public OverlaySettings Overlay { get; set; } = new();
     public PickupPatterns PickupPatterns { get; set; } = new();

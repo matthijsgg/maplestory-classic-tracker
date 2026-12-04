@@ -188,7 +188,7 @@ internal sealed class OverlayManager
         if (!layouts.TryGetValue(id, out var layout))
         {
             // Default: one column on the right-hand side, below the quest helper / buff icons, each panel hanging
-            // under the one before it. The Map panel starts hidden: without meowdb access it only shows the map name.
+            // under the one before it. The Map panel starts hidden: it only shows the map name and its monsters.
             // The strip goes where the first panel would.
             var index = id == StripId ? 0 : Array.FindIndex(PanelDefs, d => d.Id == id);
             var width = _gameRect?.Width ?? 1280;
