@@ -92,8 +92,6 @@ public class MapTierListTests
         double Rate(MapTierQuery q) => MapTierList.Build(history, null, q, Now).Ranked.Single().Rate;
         Assert.Equal(100_000, Rate(new MapTierQuery(Mesos: true)));
         Assert.Equal(130_000, Rate(new MapTierQuery(Mesos: true, MesosWithItems: true)));
-        Assert.Equal(120_000, Rate(new MapTierQuery(Mesos: true, MesosWithItems: true, Prices: PriceOption.FreeMarket)));
-        Assert.Equal(130_000, Rate(new MapTierQuery(Mesos: true, MesosWithItems: true, Prices: PriceOption.Best)));
         Assert.Equal(300, MapTierList.Build(history, null, new MapTierQuery(), Now).Ranked.Single().KillsPerHour);
     }
 

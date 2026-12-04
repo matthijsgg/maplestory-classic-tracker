@@ -101,6 +101,8 @@ public sealed record SessionRecord
             ItemsFmValue = m.ItemsFreeMarketValue,
             ConsumablesNpcValue = m.ConsumablesNpcValue,
             ConsumablesFmValue = m.ConsumablesFreeMarketValue,
+            ItemsValue = m.ItemsValue,
+            ConsumablesValue = m.ConsumablesValue,
             PotionCost = m.PotionCost,
             Kills = m.Kills,
         }).ToList(),
@@ -136,6 +138,15 @@ public sealed record SessionMapRecord
 
     /// <summary>The part of <see cref="ItemsFmValue"/> that is potions and food; null when none was known.</summary>
     public long? ConsumablesFmValue { get; init; }
+
+    /// <summary>
+    /// Items looted, each at NPC or FM by its category's choice when saved (the plan's 10b). Null in lines from older
+    /// versions: those count at NPC.
+    /// </summary>
+    public long? ItemsValue { get; init; }
+
+    /// <summary>The part of <see cref="ItemsValue"/> that is potions and food.</summary>
+    public long? ConsumablesValue { get; init; }
 
     public long PotionCost { get; init; }
     public long Kills { get; init; }

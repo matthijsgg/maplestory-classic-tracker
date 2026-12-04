@@ -22,7 +22,6 @@ internal sealed partial class SettingsWindow
     private readonly TextBox _goalAmount = new() { Width = 160, HorizontalAlignment = HorizontalAlignment.Left };
     private readonly TextBlock _goalAmountLabel = new() { Foreground = Palette.TextDim, Margin = new Thickness(0, 0, 0, 6) };
     private readonly StackPanel _goalAmountField = new() { Margin = new Thickness(0, 4, 0, 10) };
-    private readonly Segmented<PriceOption> _goalPrices = new((PriceOption.Npc, "NPC price"), (PriceOption.FreeMarket, "FM price"), (PriceOption.Best, "Best of both"));
     private readonly CheckBox _goalInventory = new() { Content = "Use the inventory's meso count when known (includes what you spend at NPCs)", Margin = new Thickness(0, 4, 0, 6) };
     private readonly StackPanel _goalMesoOptions = new();
     private readonly CheckBox _goalOnlySession = new() { Content = "Count only this session", Margin = new Thickness(0, 4, 0, 10) };
@@ -36,13 +35,11 @@ internal sealed partial class SettingsWindow
     {
         _goalKind.Value = nameof(GoalKind.GainExp);
         _goalKind.Changed += _ => UpdateGoalForm();
-        _goalPrices.Value = PriceOption.Npc;
         _goalAmountField.Children.Add(_goalAmountLabel);
         _goalAmountField.Children.Add(_goalAmount);
-        _goalMesoOptions.Children.Add(Row("Items at", _goalPrices));
         _goalMesoOptions.Children.Add(_goalInventory);
         _goalMesoOptions.Children.Add(Hint("Worth = mesos picked up + value of the items looted − cost of the potions used. Items " +
-                                           "without a price count as 0; NPC is used where an FM price is missing."));
+                                           "count at NPC or FM per kind, as chosen on the Prices tab; items without a price count as 0."));
         var add = new Button { Content = "Add goal", Style = Theme.Style("AccentButton"), HorizontalAlignment = HorizontalAlignment.Left };
         add.Click += (_, _) => AddGoal();
         _goalAmount.KeyDown += (_, e) => { if (e.Key == System.Windows.Input.Key.Enter) AddGoal(); };
@@ -80,7 +77,6 @@ internal sealed partial class SettingsWindow
         {
             Kind = kind == FinishLevel ? GoalKind.ReachPercent : Enum.Parse<GoalKind>(kind),
             OnlyThisSession = _goalOnlySession.IsChecked == true,
-            Prices = _goalPrices.Value,
             UseInventoryMesos = _goalInventory.IsChecked == true,
         };
         string? error = null;

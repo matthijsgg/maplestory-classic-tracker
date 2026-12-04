@@ -80,7 +80,8 @@ internal static class StatsContent
         {
             StatRow.Hero(Format.Compact(p.Profit), p.ProfitPerHour != 0 ? $"profit · {Format.Compact(p.ProfitPerHour)}/h" : "profit"),
             StatRow.Stat("Mesos", Format.Compact(p.MesosPickedUp)),
-            StatRow.Stat("Drops (NPC)", Format.Compact(p.DropsNpcValue)),
+            StatRow.Stat("Drops", Format.Compact(p.DropsValue) +
+                                  (p.DropsFreeMarketValue is { } fmTotal ? $" (NPC {Format.Compact(p.DropsNpcValue)} · FM {Format.Compact(fmTotal)})" : "")),
             StatRow.Stat("Potions", p.PotionCost > 0 ? "−" + Format.Compact(p.PotionCost) : "–"),
         };
         if (window)
@@ -88,7 +89,7 @@ internal static class StatsContent
                 profitRows.Add(StatRow.Sub($"{potion.Item} ×{Format.Number(potion.Used)}",
                     (potion.Cost is { } cost ? (cost > 0 ? "−" + Format.Compact(cost) : "0") : "no price") +
                     (potion.Free > 0 ? $" ({Format.Number(potion.Free)} looted, free)" : "")));
-        if (p.DropsFreeMarketValue is { } fm) profitRows.Add(StatRow.Stat("Drops (FM)", Format.Compact(fm)));
+        if (p.AtNpcForLackOfFm > 0) profitRows.Add(StatRow.Note($"{p.AtNpcForLackOfFm} at NPC (no FM price)"));
         if (p.UnpricedItems > 0) profitRows.Add(StatRow.Note($"{p.UnpricedItems} item(s) without a price: add them in Prices"));
         if (p.UnpricedPotions > 0)
             profitRows.Add(StatRow.Note($"{p.UnpricedPotions} potion{(p.UnpricedPotions == 1 ? "" : "s")} unpriced: add a buy price in Prices"));
@@ -163,6 +164,7 @@ internal static class StatsContent
     /// <summary>"Snail Shell · 5x · NPC 5 · FM –", and why it doesn't count when it doesn't.</summary>
     internal static string DropTip(DropLine d) =>
         $"{d.Item} · {Format.Number(d.Count)}x · NPC {(d.NpcValue is { } n ? Format.Compact(n) : "–")} · FM {(d.FreeMarketValue is { } f ? Format.Compact(f) : "–")}" +
+        (d.FreeMarketNote is { } note ? $" ({note})" : "") +
         (d.Counted ? "" : "\n" + NotCountedTip);
 
     /// <summary>

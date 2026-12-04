@@ -9,7 +9,7 @@ public enum PriceSource
     /// <summary>Typed in by the user.</summary>
     Manual,
 
-    /// <summary>From meowdb (NiaDB), only once access is approved and switched on.</summary>
+    /// <summary>From meowdb (NiaDB), only once access is approved and switched on. Older price lists only.</summary>
     MeowDb,
 
     /// <summary>From the imported potion and food list (<see cref="ConsumableCatalog"/>); never saved here.</summary>
@@ -19,7 +19,7 @@ public enum PriceSource
     GameData,
 }
 
-/// <summary>Prices for one item. Free Market prices are only ever filled from meowdb, never typed in.</summary>
+/// <summary>Prices for one item. A Free Market price here was typed in; online ones come from <see cref="FreeMarketPrices"/>.</summary>
 public sealed record ItemPrice(
     string Item,
     long? NpcSellPrice,
@@ -45,6 +45,25 @@ public sealed class PriceBook
     /// <summary>The game data, once loaded: NPC sell prices for items nothing else prices, and which items are consumables.</summary>
     public GameDataStore? GameData { get; set; }
 
+    /// <summary>Free Market prices from online sources, by item id (none yet; step 10c of the plan).</summary>
+    public FreeMarketPrices? FreeMarket { get; set; }
+
+    /// <summary>How the item is valued (NPC, FM or Best per category); null when the game data doesn't know it.</summary>
+    public ValueCategory? CategoryOf(string item) =>
+        ItemValuation.CategoryOf(GameData?.Item(item)) ?? (Consumables?.Get(item) is not null ? ValueCategory.PotionsAndFood : null);
+
+    /// <summary>Where the item's FM price comes from, for hover text: "typed in", or "maplefm.gg · 2 days ago".</summary>
+    public string? FreeMarketNote(string item, DateTimeOffset now)
+    {
+        if (Own(item.Trim())?.FreeMarketPrice is not null) return "typed in";
+        if (OnlineFm(item) is not { } fm) return null;
+        var days = (int)(now - fm.AsOf).TotalDays;
+        return $"{fm.Source} · {(days <= 0 ? "today" : days == 1 ? "1 day ago" : $"{days} days ago")}";
+    }
+
+    private FmPrice? OnlineFm(string item) =>
+        FreeMarket is { } fm && GameData?.Item(item) is { } known ? fm.Get(known.Id) : null;
+
     /// <summary>The imported potions and food. They fill in prices the book doesn't have.</summary>
     public ConsumableCatalog? Consumables { get; set; }
 
@@ -62,9 +81,10 @@ public sealed class PriceBook
         var game = own?.NpcSellPrice is null ? GameData?.NpcSellPrice(item) : null;
         var sell = own?.NpcSellPrice ?? game ?? known?.NpcSellPrice;
         var buy = own?.NpcBuyPrice ?? (known is null ? null : Consumables!.BuyPrice(known.Name));
-        if (own is not null) return own with { NpcSellPrice = sell, NpcBuyPrice = buy };
-        if (known is null && game is null) return null;
-        return new ItemPrice(item.Trim(), sell, buy, null, game is not null ? PriceSource.GameData : PriceSource.Catalog);
+        var fm = own?.FreeMarketPrice ?? OnlineFm(item)?.Price;
+        if (own is not null) return own with { NpcSellPrice = sell, NpcBuyPrice = buy, FreeMarketPrice = fm };
+        if (known is null && game is null && fm is null) return null;
+        return new ItemPrice(item.Trim(), sell, buy, fm, game is not null ? PriceSource.GameData : PriceSource.Catalog);
     }
 
     private ItemPrice? Own(string item)

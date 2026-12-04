@@ -583,12 +583,12 @@ internal sealed partial class SettingsWindow : Window
         _priceGrid.Columns.Add(new DataGridTextColumn { Header = "Item", Binding = new Binding(nameof(PriceRow.Item)), Width = new DataGridLength(1, DataGridLengthUnitType.Star), EditingElementStyle = edit });
         _priceGrid.Columns.Add(new DataGridTextColumn { Header = "NPC sell", Binding = new Binding(nameof(PriceRow.NpcSellPrice)) { TargetNullValue = "" }, Width = 100, EditingElementStyle = edit });
         _priceGrid.Columns.Add(new DataGridTextColumn { Header = "NPC buy", Binding = new Binding(nameof(PriceRow.NpcBuyPrice)) { TargetNullValue = "" }, Width = 100, EditingElementStyle = edit });
-        _priceGrid.Columns.Add(new DataGridTextColumn { Header = "Free Market", Binding = new Binding(nameof(PriceRow.FreeMarketPrice)) { TargetNullValue = "" }, Width = 110, IsReadOnly = true });
+        _priceGrid.Columns.Add(new DataGridTextColumn { Header = "Free Market", Binding = new Binding(nameof(PriceRow.FreeMarketPrice)) { TargetNullValue = "" }, Width = 110, EditingElementStyle = edit });
 
         var top = new StackPanel { Margin = new Thickness(0, 0, 0, 12) };
-        top.Children.Add(Hint("NPC sell price per item gives the drops' value; NPC buy price of potions gives what they cost. " +
-                              "Free Market prices are only filled in from meowdb once access is approved. Select a row and press Delete to remove it. " +
-                              "Import CSV adds items from a file (columns Name, NpcSell, NpcBuy) or updates the ones already here; " +
+        top.Children.Add(Hint("NPC sell prices come from the game data; one typed here wins. NPC buy prices of potions give what they cost. " +
+                              "A Free Market price typed here wins over any found online. Select a row and press Delete to remove it. " +
+                              "Import CSV adds items from a file (columns Name, NpcSell, NpcBuy, FmPrice; all but Name optional) or updates the ones already here; " +
                               "Export CSV saves the list in the same format. " +
                               "The potion & food CSV (columns Name, Type, HP, MP, Buffs, Minutes, NpcSell, Shops) fills in what this list " +
                               "leaves empty; it's saved right away. An item sold in several shops costs what the shop you last restocked at asks."));
@@ -596,6 +596,7 @@ internal sealed partial class SettingsWindow : Window
         top.Children.Add(CsvImportExport());
         top.Children.Add(ConsumablesImportExport());
         top.Children.Add(LeaveOutConsumables());
+        top.Children.Add(ValueChoices());
 
         // The grid scrolls itself, so this page fills the window instead of scrolling.
         var body = new DockPanel { Margin = new Thickness(28, 22, 28, 22) };
@@ -631,6 +632,40 @@ internal sealed partial class SettingsWindow : Window
     }
 
     /// <summary>
+    /// What each kind of item counts for in profit, goals and the map list: NPC, FM or Best (FM when it pays more),
+    /// per category (docs/MAPLESTORY-IO-PLAN.md, 10b). Applies at once. An item the game data doesn't know counts at NPC;
+    /// with FM chosen and no FM price known, NPC.
+    /// </summary>
+    private UIElement ValueChoices()
+    {
+        var grid = new System.Windows.Controls.Primitives.UniformGrid { Columns = 2, Margin = new Thickness(0, 4, 0, 0) };
+        foreach (var category in ItemValuation.Categories)
+        {
+            var choice = new Segmented<ValueChoice>((ValueChoice.Npc, "NPC"), (ValueChoice.FreeMarket, "FM"), (ValueChoice.Best, "Best"))
+            {
+                Value = _settings.Profit.Choice(category),
+            };
+            choice.Changed += value =>
+            {
+                if (value == ItemValuation.Default(category)) _settings.Profit.ValueBy.Remove(category);
+                else _settings.Profit.ValueBy[category] = value;
+                _host.Save();
+                _host.Refresh();
+            };
+            var row = new DockPanel { Margin = new Thickness(0, 0, 16, 4) };
+            DockPanel.SetDock(choice, Dock.Right);
+            row.Children.Add(choice);
+            row.Children.Add(new TextBlock { Text = ItemValuation.Label(category), VerticalAlignment = VerticalAlignment.Center, Foreground = Palette.TextDim, TextTrimming = TextTrimming.CharacterEllipsis });
+            grid.Children.Add(row);
+        }
+        var panel = new StackPanel { Margin = new Thickness(0, 10, 0, 0) };
+        panel.Children.Add(new TextBlock { Text = "Count items at", FontWeight = FontWeights.SemiBold });
+        panel.Children.Add(grid);
+        panel.Children.Add(Hint("Best: the Free Market price when it pays more than an NPC. With FM chosen and no FM price known, the NPC price counts. Applies at once."));
+        return panel;
+    }
+
+    /// <summary>
     /// Items and their NPC prices from a CSV file (<see cref="PriceCsv"/>): a new name is added to the grid, a name
     /// already there gets the prices the file fills in (an empty cell keeps the price it had). Like "Add items from
     /// this session", nothing is kept until Save. Export writes the grid as such a file, as a starting point.
@@ -645,7 +680,7 @@ internal sealed partial class SettingsWindow : Window
         {
             var dialog = new Microsoft.Win32.OpenFileDialog
             {
-                Title = "Items and prices (CSV with columns Name, NpcSell, NpcBuy)",
+                Title = "Items and prices (CSV with columns Name, NpcSell, NpcBuy, FmPrice)",
                 Filter = "CSV or text (*.csv;*.txt;*.tsv)|*.csv;*.txt;*.tsv|All files|*.*",
             };
             if (dialog.ShowDialog(this) != true) return;
@@ -667,14 +702,16 @@ internal sealed partial class SettingsWindow : Window
                 var row = _priceRows.LastOrDefault(p => string.Equals(p.Item.Trim(), r.Name, StringComparison.OrdinalIgnoreCase));
                 if (row is null)
                 {
-                    _priceRows.Add(new PriceRow { Item = r.Name, NpcSellPrice = r.NpcSellPrice, NpcBuyPrice = r.NpcBuyPrice });
+                    _priceRows.Add(new PriceRow { Item = r.Name, NpcSellPrice = r.NpcSellPrice, NpcBuyPrice = r.NpcBuyPrice, FreeMarketPrice = r.FreeMarketPrice });
                     added++;
                     continue;
                 }
-                if ((r.NpcSellPrice is { } sell && sell != row.NpcSellPrice) || (r.NpcBuyPrice is { } buy && buy != row.NpcBuyPrice))
+                if ((r.NpcSellPrice is { } sell && sell != row.NpcSellPrice) || (r.NpcBuyPrice is { } buy && buy != row.NpcBuyPrice) ||
+                    (r.FreeMarketPrice is { } fm && fm != row.FreeMarketPrice))
                     updated++;
                 row.NpcSellPrice = r.NpcSellPrice ?? row.NpcSellPrice;
                 row.NpcBuyPrice = r.NpcBuyPrice ?? row.NpcBuyPrice;
+                row.FreeMarketPrice = r.FreeMarketPrice ?? row.FreeMarketPrice;
             }
             _priceGrid.Items.Refresh();
             UpdateFooter();
@@ -707,7 +744,7 @@ internal sealed partial class SettingsWindow : Window
             if (dialog.ShowDialog(this) != true) return;
             _priceGrid.CommitEdit(DataGridEditingUnit.Row, true);
             var prices = _priceRows.Where(r => !string.IsNullOrWhiteSpace(r.Item))
-                .Select(r => new ItemPrice(r.Item.Trim(), r.NpcSellPrice, r.NpcBuyPrice, null, PriceSource.Manual));
+                .Select(r => new ItemPrice(r.Item.Trim(), r.NpcSellPrice, r.NpcBuyPrice, r.FreeMarketPrice, PriceSource.Manual));
             try
             {
                 // With a BOM, so Excel reads names with accents or apostrophes right.
@@ -1081,8 +1118,7 @@ internal sealed partial class SettingsWindow : Window
         var prices = _host.Prices;
         foreach (var existing in prices.All.ToList()) prices.Remove(existing.Item);
         foreach (var row in _priceRows.Where(r => !string.IsNullOrWhiteSpace(r.Item)))
-            prices.Set(new ItemPrice(row.Item.Trim(), row.NpcSellPrice, row.NpcBuyPrice, row.FreeMarketPrice,
-                row.FreeMarketPrice is null ? PriceSource.Manual : PriceSource.MeowDb));
+            prices.Set(new ItemPrice(row.Item.Trim(), row.NpcSellPrice, row.NpcBuyPrice, row.FreeMarketPrice, PriceSource.Manual));
         var hotkeysChanged = !SameHotkeys(_settings.Hotkeys, _hotkeyEdits);
         _settings.Hotkeys = new Dictionary<string, string?>(_hotkeyEdits);
         _host.Save();

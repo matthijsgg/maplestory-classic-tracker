@@ -13,7 +13,9 @@ namespace MapleTracker.Core.Tracking;
 /// estimated from the status bar are not split by map).</para>
 /// <para><see cref="ItemsNpcValue"/> and <see cref="ItemsFreeMarketValue"/> count every item looted; of that,
 /// <see cref="ConsumablesNpcValue"/> and <see cref="ConsumablesFreeMarketValue"/> is the potions and food, kept apart
-/// so the tier list and goals can leave them out (<see cref="Settings.ProfitSettings.LeaveOutConsumables"/>).</para>
+/// so the tier list and goals can leave them out (<see cref="Settings.ProfitSettings.LeaveOutConsumables"/>).
+/// <see cref="ItemsValue"/> and <see cref="ConsumablesValue"/> are the same at NPC or FM per category, as profit counts
+/// them (<see cref="ItemValuation"/>).</para>
 /// </summary>
 public sealed record MapLine(
     string Map,
@@ -28,7 +30,9 @@ public sealed record MapLine(
     long Kills,
     int UnpricedItems,
     long ConsumablesNpcValue = 0,
-    long? ConsumablesFreeMarketValue = null);
+    long? ConsumablesFreeMarketValue = null,
+    long ItemsValue = 0,
+    long ConsumablesValue = 0);
 
 /// <summary>
 /// Adds up a session's gains per map and level, using the map name current when each gain arrives. Gains before
@@ -52,17 +56,22 @@ public sealed class MapStats(TimeProvider? time = null)
     }
 
     /// <summary>The lines with anything in them, items and potions valued with today's prices; longest first.</summary>
-    public IReadOnlyList<MapLine> Lines(PriceBook prices) =>
+    /// <param name="choice">NPC, FM or Best per item (by its category); null: NPC.</param>
+    public IReadOnlyList<MapLine> Lines(PriceBook prices, Func<string, ValueChoice>? choice = null) =>
         _entries.Where(e => !e.IsEmpty)
             .Select(e =>
             {
-                long npc = 0, fm = 0, consumablesNpc = 0, consumablesFm = 0;
+                long npc = 0, fm = 0, consumablesNpc = 0, consumablesFm = 0, value = 0, consumablesValue = 0;
                 bool anyFm = false, anyConsumableFm = false;
                 var unpriced = 0;
                 foreach (var d in e.Drops.Entries)
                 {
                     var price = prices.Get(d.Item);
                     var consumable = prices.IsConsumable(d.Item);
+                    var worth = ItemValuation.Value(price?.NpcSellPrice * d.Count, price?.FreeMarketPrice * d.Count,
+                        choice?.Invoke(d.Item) ?? ValueChoice.Npc).Amount ?? 0;
+                    value += worth;
+                    if (consumable) consumablesValue += worth;
                     if (price?.NpcSellPrice is { } n)
                     {
                         npc += n * d.Count;
@@ -82,7 +91,8 @@ public sealed class MapStats(TimeProvider? time = null)
                 }
                 var potions = e.Potions.Sum(p => (prices.Get(p.Key)?.NpcBuyPrice ?? 0) * p.Value);
                 return new MapLine(e.Map, e.Level, e.ExpRequirement, e.PlayTime, e.Exp, e.Mesos, npc,
-                    anyFm ? fm : null, potions, e.Kills, unpriced, consumablesNpc, anyConsumableFm ? consumablesFm : null);
+                    anyFm ? fm : null, potions, e.Kills, unpriced, consumablesNpc, anyConsumableFm ? consumablesFm : null,
+                    value, consumablesValue);
             })
             .OrderByDescending(l => l.PlayTime)
             .ToList();

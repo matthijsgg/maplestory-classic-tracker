@@ -97,8 +97,8 @@ public class LeaveOutConsumablesTests
         var book = new GoalBook();
         var s = Make(drops:
         [
-            new DropLine("Red Potion", 10, 50, null, IsConsumable: true, Counted: false),
-            new DropLine("Snail Shell", 10, 10, null),
+            new DropLine("Red Potion", 10, 50, null, IsConsumable: true, Counted: false, Value: 50),
+            new DropLine("Snail Shell", 10, 10, null, Value: 10),
         ]);
         Assert.Equal(10, book.Worth(new Goal { Kind = GoalKind.MesoWorth }, s).Worth);
     }

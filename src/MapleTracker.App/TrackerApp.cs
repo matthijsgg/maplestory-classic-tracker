@@ -88,6 +88,7 @@ internal sealed class TrackerApp : Application
         _consumablesPath = Path.Combine(AppInfo.SettingsDirectory, "consumables.json");
         _prices.Consumables = ConsumableCatalog.Load(_consumablesPath);
         _prices.Consumables.Changed += () => Dispatcher.BeginInvoke(Save); // restocks come from the engine's thread
+        _prices.FreeMarket = new FreeMarketPrices(() => TimeSpan.FromDays(Math.Max(1, _settings.Profit.FmMaxAgeDays)));
         // An old monsters.json (the monster CSV, replaced by the game data) is left on disk, but no longer read.
         _http = new GatedHttpClient();
         _gameDataClient = new GameDataClient(_settings.GameData, _http, GameDataClient.DefaultCacheRoot,

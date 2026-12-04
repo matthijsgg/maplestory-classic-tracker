@@ -103,7 +103,8 @@ public class PriceCsvTests
         var text = PriceCsv.Write(prices, separator);
         var back = PriceCsv.Parse(text);
 
-        Assert.StartsWith($"Name{separator}NpcSell{separator}NpcBuy\r\n", text);
+        Assert.StartsWith($"Name{separator}NpcSell{separator}NpcBuy{separator}FmPrice\r\n", text);
+        Assert.Equal(40, back.Rows.Single(r => r.Name == "Red Potion").FreeMarketPrice); // typed FM prices round-trip
         Assert.Empty(back.Problems);
         Assert.Equal(
             [("Odd, name", 3L, (long?)null), ("Red Potion", 25L, 50L), ("Squishy Liquid", 24L, null)],

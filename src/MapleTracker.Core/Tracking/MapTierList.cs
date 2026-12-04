@@ -2,18 +2,6 @@ using MapleTracker.Core.Parsing;
 
 namespace MapleTracker.Core.Tracking;
 
-/// <summary>How looted items are valued: NPC sell price, Free Market price, or the better of the two.</summary>
-public enum PriceOption
-{
-    Npc,
-
-    /// <summary>Free Market price, with the NPC price where no FM price is known.</summary>
-    FreeMarket,
-
-    /// <summary>Per item the higher of NPC and FM.</summary>
-    Best,
-}
-
 public enum Tier
 {
     S,
@@ -45,7 +33,7 @@ public sealed record MapTierResult(
 /// <param name="Mesos">Mesos/h instead of EXP/h.</param>
 /// <param name="LevelFrom">Only data recorded at this level or higher; null together with <paramref name="LevelTo"/>: all levels.</param>
 /// <param name="Days">Only sessions started in the last this many days; 0 for all.</param>
-/// <param name="MesosWithItems">Mesos/h: also the looted items' value, minus potions.</param>
+/// <param name="MesosWithItems">Mesos/h: also the looted items' value (NPC or FM per category, as saved), minus potions.</param>
 /// <param name="LeaveOutConsumables">Items' value without the potions and food looted (Remove consumables from profit).</param>
 public sealed record MapTierQuery(
     bool Mesos = false,
@@ -53,7 +41,6 @@ public sealed record MapTierQuery(
     int? LevelTo = null,
     int Days = 0,
     bool MesosWithItems = false,
-    PriceOption Prices = PriceOption.Npc,
     bool LeaveOutConsumables = false)
 {
     public bool FiltersLevel => LevelFrom is not null || LevelTo is not null;
@@ -137,22 +124,15 @@ public static class MapTierList
     }
 
     /// <summary>
-    /// What a line counts for: EXP, or mesos (with items and potions when asked). Lines keep item totals, not items,
-    /// so "best" takes the higher of the line's NPC and FM totals.
+    /// What a line counts for: EXP, or mesos (with items and potions when asked). Items count as valued when the line
+    /// was saved (NPC or FM per category); lines from before that count at NPC.
     /// </summary>
     private static double Gain(SessionMapRecord l, MapTierQuery q)
     {
         if (!q.Mesos) return l.ExpGained;
         if (!q.MesosWithItems) return l.MesosPickedUp;
-        var (npcItems, fmItems) = q.LeaveOutConsumables
-            ? (l.ItemsNpcValue - l.ConsumablesNpcValue, l.ItemsFmValue - (l.ConsumablesFmValue ?? 0))
-            : (l.ItemsNpcValue, l.ItemsFmValue);
-        var items = q.Prices switch
-        {
-            PriceOption.FreeMarket => fmItems ?? npcItems,
-            PriceOption.Best => Math.Max(npcItems, fmItems ?? 0),
-            _ => npcItems,
-        };
+        var items = l.ItemsValue ?? l.ItemsNpcValue;
+        if (q.LeaveOutConsumables) items -= l.ConsumablesValue ?? l.ConsumablesNpcValue;
         return l.MesosPickedUp + items - l.PotionCost;
     }
 }

@@ -76,6 +76,18 @@ public sealed class ProfitSettings
     /// follow this setting too.
     /// </summary>
     public bool LeaveOutConsumables { get; set; }
+
+    /// <summary>
+    /// How each kind of item is valued in profit, the map list and goals: NPC, FM or Best (docs/MAPLESTORY-IO-PLAN.md,
+    /// 10b). Only the choices that differ from <see cref="Pricing.ItemValuation.Default"/> need to be here.
+    /// </summary>
+    public Dictionary<Pricing.ValueCategory, Pricing.ValueChoice> ValueBy { get; set; } = new();
+
+    /// <summary>Free Market prices from online sources older than this many days count as unknown.</summary>
+    public int FmMaxAgeDays { get; set; } = 14;
+
+    public Pricing.ValueChoice Choice(Pricing.ValueCategory category) =>
+        ValueBy.TryGetValue(category, out var choice) ? choice : Pricing.ItemValuation.Default(category);
 }
 
 /// <summary>The character's level, typed once and counted up on level-ups (see <see cref="Tracking.CharacterLevel"/>).</summary>
@@ -218,10 +230,8 @@ public sealed class MapListSettings
     /// <summary>Days back (7, 30), or 0 for all.</summary>
     public int Days { get; set; } = 30;
 
-    /// <summary>Mesos/h: also item value, minus potions (the "worth" of the meso goal).</summary>
+    /// <summary>Mesos/h: also item value (NPC or FM per category, as on the Prices tab), minus potions.</summary>
     public bool MesosWithItems { get; set; }
-
-    public Tracking.PriceOption Prices { get; set; } = Tracking.PriceOption.Npc;
 }
 
 /// <summary>The History tab's choices.</summary>

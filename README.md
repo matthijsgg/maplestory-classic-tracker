@@ -136,10 +136,14 @@ This makes `publish\MapleTracker\MapleTracker.exe` (one file, about 80 MB, needs
   use. Buy prices come from the potion & food CSV's `Shops` (or `NpcBuy` in the price list). Only in the
   1366×768 mode for now.
 - Main window → *Prices*: NPC sell prices come from the game data; what you type here wins. NPC buy prices give
-  potion cost. *Remove consumables from profit* leaves potions and food you pick up out of profit, goals and the map
-  list (they still show under Drops, dimmed). *Import CSV* adds items from a file, or updates ones already listed; *Export CSV* saves the list in the same
+  potion cost, and a Free Market price you type in counts as that item's FM price. *Remove consumables from profit*
+  leaves potions and food you pick up out of profit, goals and the map list (they still show under Drops, dimmed).
+  *Count items at* picks, per kind of item (Equip, scrolls, potions and food, other Use, Etc, Set-up), whether it
+  counts at the NPC price, the FM price, or the better of the two (*Best*; default for Equip and scrolls). With FM
+  and no FM price known, the NPC price counts and Profit says so. *Import CSV* adds items from a file, or updates ones already listed; *Export CSV* saves the list in the same
   format. The first line names the columns: `Name` (required, as the game spells it), `NpcSell` (what a shop pays
-  for one; optional, it overrides the game data) and `NpcBuy` (what a shop charges, for potions), in any order. Other columns are ignored, an empty cell
+  for one; optional, it overrides the game data), `NpcBuy` (what a shop charges, for potions) and `FmPrice` (what
+  it fetches on the Free Market), in any order. Other columns are ignored, an empty cell
   keeps the price already there, and commas, semicolons (Excel in Dutch) or tabs all work. Press Save afterwards.
   *Import potions & food CSV* loads your list of consumables (saved right away; *Export…* writes it back). Columns:
   `Name`, `Type` (Potion or Food), `HP` and `MP` ("300" or "35%"), `Buffs` ("Attack Power +15 | ACC -5"),

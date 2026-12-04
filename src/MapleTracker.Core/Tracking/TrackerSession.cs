@@ -6,14 +6,19 @@ namespace MapleTracker.Core.Tracking;
 
 /// <param name="IsConsumable">A potion or food (<see cref="PriceBook.IsConsumable"/>).</param>
 /// <param name="Counted">Counts towards profit: false for a consumable while "Remove consumables from profit" is on.</param>
+/// <param name="Value">What it counts for in profit: NPC or FM by its category's choice (<see cref="ItemValuation"/>); null when unpriced.</param>
+/// <param name="AtNpcForLackOfFm">FM was chosen for its category, but no FM price is known: valued at NPC.</param>
+/// <param name="FreeMarketNote">Where the FM price comes from ("typed in", "maplefm.gg · 2 days ago").</param>
 public sealed record DropLine(string Item, long Count, long? NpcValue, long? FreeMarketValue, bool IsConsumable = false,
-    bool Counted = true)
+    bool Counted = true, long? Value = null, bool AtNpcForLackOfFm = false, string? FreeMarketNote = null)
 {
     /// <summary>"NPC" or "FM" when both prices are known; null otherwise.</summary>
     public string? BetterChannel => NpcValue is { } n && FreeMarketValue is { } f ? (f > n ? "FM" : "NPC") : null;
 }
 
 /// <param name="UnpricedPotions">Potions and food used (bought, not looted) without a known buy price: they cost 0.</param>
+/// <param name="DropsValue">The drops counted, each at NPC or FM by its category's choice: what profit uses.</param>
+/// <param name="AtNpcForLackOfFm">Drops valued at NPC because FM was chosen and no FM price is known.</param>
 public sealed record ProfitStats(
     long MesosPickedUp,
     long DropsNpcValue,
@@ -22,7 +27,9 @@ public sealed record ProfitStats(
     long Profit,
     double ProfitPerHour,
     int UnpricedItems,
-    int UnpricedPotions = 0);
+    int UnpricedPotions = 0,
+    long DropsValue = 0,
+    int AtNpcForLackOfFm = 0);
 
 /// <summary>A potion or food used this session: how many, how many of those were looted (free), and what the rest cost.</summary>
 /// <param name="Cost">Bought units × buy price; null when no buy price is known.</param>
@@ -300,6 +307,9 @@ public sealed class TrackerSession
         return taken;
     }
 
+    /// <summary>NPC, FM or Best for this item, by its category (NPC for an item the game data doesn't know).</summary>
+    private ValueChoice ChoiceFor(string item) => _prices.CategoryOf(item) is { } category ? _profit.Choice(category) : ValueChoice.Npc;
+
     /// <summary>Goes idle when nothing happened for a while (taking the play time since then off), or back.</summary>
     private void UpdateIdle()
     {
@@ -353,12 +363,15 @@ public sealed class TrackerSession
             var mesos = Mesos.Stats(Exp.PlayTime);
 
             var leaveOut = _profit.LeaveOutConsumables;
+            var now = _time.GetUtcNow();
             var drops = Drops.Entries.Select(d =>
             {
                 var price = _prices.Get(d.Item);
                 var consumable = _prices.IsConsumable(d.Item);
-                return new DropLine(d.Item, d.Count, price?.NpcSellPrice * d.Count, price?.FreeMarketPrice * d.Count,
-                    consumable, Counted: !(consumable && leaveOut));
+                var (npc, fm) = (price?.NpcSellPrice * d.Count, price?.FreeMarketPrice * d.Count);
+                var value = ItemValuation.Value(npc, fm, ChoiceFor(d.Item));
+                return new DropLine(d.Item, d.Count, npc, fm, consumable, Counted: !(consumable && leaveOut),
+                    value.Amount, value.AtNpcForLackOfFm, fm is null ? null : _prices.FreeMarketNote(d.Item, now));
             }).ToList();
 
             var potions = Potions.Used.Select(kv =>
@@ -372,16 +385,18 @@ public sealed class TrackerSession
             var counted = drops.Where(d => d.Counted).ToList();
             var npcValue = counted.Sum(d => d.NpcValue ?? 0);
             long? fmValue = counted.Any(d => d.FreeMarketValue is not null) ? counted.Sum(d => d.FreeMarketValue ?? 0) : null;
-            var profit = mesos.PickedUp + npcValue - potionCost;
+            var dropsValue = counted.Sum(d => d.Value ?? 0);
+            var profit = mesos.PickedUp + dropsValue - potionCost;
             var hours = Math.Max(Exp.PlayTime.TotalHours, 1.0 / 3600);
-            var unpriced = counted.Count(d => d.NpcValue is null);
+            var unpriced = counted.Count(d => d.Value is null);
 
             return new SessionSnapshot(_time.GetUtcNow(), Exp.PlayTime, exp, mesos, drops,
-                new ProfitStats(mesos.PickedUp, npcValue, fmValue, potionCost, profit, profit / hours, unpriced, unpricedPotions),
+                new ProfitStats(mesos.PickedUp, npcValue, fmValue, potionCost, profit, profit / hours, unpriced, unpricedPotions,
+                    dropsValue, counted.Count(d => d.AtNpcForLackOfFm)),
                 new Dictionary<string, long>(Potions.Used), MapName,
                 _vitals.Hp, _vitals.HpMax, _vitals.Mp, _vitals.MpMax,
                 Kills.Stats(Exp.PlayTime, MobsForMap),
-                Maps.Lines(_prices), Level?.Level,
+                Maps.Lines(_prices, ChoiceFor), Level?.Level,
                 new IdleState(Activity.IsIdle, Activity.IdleSince, Activity.IdleTime, !Activity.WasOff),
                 potions);
         }

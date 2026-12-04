@@ -4,7 +4,7 @@ namespace MapleTracker.Core.Pricing;
 
 /// <summary>One item from a price CSV. A null price is an empty cell: it leaves the price already known unchanged.</summary>
 /// <param name="Line">The line in the file (1 is the header), for messages.</param>
-public sealed record PriceCsvRow(int Line, string Name, long? NpcSellPrice, long? NpcBuyPrice);
+public sealed record PriceCsvRow(int Line, string Name, long? NpcSellPrice, long? NpcBuyPrice, long? FreeMarketPrice = null);
 
 /// <param name="Problems">Lines that were skipped or cells that were ignored, as "line 5: …".</param>
 public sealed record PriceCsvResult(IReadOnlyList<PriceCsvRow> Rows, IReadOnlyList<string> Problems);
@@ -13,19 +13,21 @@ public sealed record PriceCsvResult(IReadOnlyList<PriceCsvRow> Rows, IReadOnlyLi
 /// The item list as a CSV file, for the Prices page's import and export. Columns, in any order, with a header row:
 /// <list type="bullet">
 /// <item><c>Name</c> (required): the item as the game spells it.</item>
-/// <item><c>NpcSell</c>: what an NPC shop pays you for one: the value of a drop.</item>
+/// <item><c>NpcSell</c>: what an NPC shop pays you for one; optional, it overrides the game data's price.</item>
 /// <item><c>NpcBuy</c>: what an NPC shop charges for one: the cost of a potion.</item>
+/// <item><c>FmPrice</c>: what one fetches on the Free Market, typed in by you; it wins over online FM prices.</item>
 /// </list>
 /// Other columns are ignored. Separated by commas, semicolons (Excel with a Dutch or German list separator) or tabs;
 /// prices are whole mesos, with or without thousands separators ("1,000", "1.000", "1 000").
 /// </summary>
 public static class PriceCsv
 {
-    public const string NameColumn = "Name", SellColumn = "NpcSell", BuyColumn = "NpcBuy";
+    public const string NameColumn = "Name", SellColumn = "NpcSell", BuyColumn = "NpcBuy", FmColumn = "FmPrice";
 
     private static readonly string[] NameKeys = ["name", "item", "itemname"];
     private static readonly string[] SellKeys = ["npcsell", "npcsellprice", "sell", "sellprice"];
     private static readonly string[] BuyKeys = ["npcbuy", "npcbuyprice", "buy", "buyprice", "shop", "shopprice"];
+    private static readonly string[] FmKeys = ["fmprice", "fm", "freemarket", "freemarketprice"];
 
     public static PriceCsvResult Parse(string text)
     {
@@ -40,6 +42,7 @@ public static class PriceCsv
         var name = header.FindIndex(h => NameKeys.Contains(h));
         var sell = header.FindIndex(h => SellKeys.Contains(h));
         var buy = header.FindIndex(h => BuyKeys.Contains(h));
+        var fm = header.FindIndex(h => FmKeys.Contains(h));
         if (name < 0)
             return new PriceCsvResult(rows,
                 [$"line {headerIndex + 1}: no \"{NameColumn}\" column; the first line must name the columns ({NameColumn},{SellColumn},{BuyColumn})"]);
@@ -57,20 +60,22 @@ public static class PriceCsv
             }
             var sellPrice = Price(cells, sell, SellColumn, line, problems);
             var buyPrice = Price(cells, buy, BuyColumn, line, problems);
-            rows.Add(new PriceCsvRow(line, item, sellPrice, buyPrice));
+            var fmPrice = Price(cells, fm, FmColumn, line, problems);
+            rows.Add(new PriceCsvRow(line, item, sellPrice, buyPrice, fmPrice));
         }
         return new PriceCsvResult(rows, problems);
     }
 
-    /// <summary>The CSV for these prices (Free Market prices left out: they only come from meowdb).</summary>
+    /// <summary>The CSV for these prices, with the Free Market prices typed in.</summary>
     /// <param name="separator">The list separator Excel expects on this PC (',' or ';').</param>
     public static string Write(IEnumerable<ItemPrice> prices, char separator = ',')
     {
         var sb = new StringBuilder();
-        sb.Append(NameColumn).Append(separator).Append(SellColumn).Append(separator).Append(BuyColumn).Append("\r\n");
+        sb.Append(NameColumn).Append(separator).Append(SellColumn).Append(separator).Append(BuyColumn).Append(separator)
+            .Append(FmColumn).Append("\r\n");
         foreach (var p in prices.OrderBy(p => p.Item, StringComparer.OrdinalIgnoreCase))
             sb.Append(Quote(p.Item, separator)).Append(separator).Append(p.NpcSellPrice).Append(separator)
-                .Append(p.NpcBuyPrice).Append("\r\n");
+                .Append(p.NpcBuyPrice).Append(separator).Append(p.FreeMarketPrice).Append("\r\n");
         return sb.ToString();
     }
 

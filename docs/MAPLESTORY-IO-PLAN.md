@@ -10,6 +10,22 @@ icon grid (9) and prepares Free Market prices next to NPC prices (10).
 Read [IMPROVEMENT-PLAN](IMPROVEMENT-PLAN.md) step 5 and [ITEM-NAMES-PLAN](ITEM-NAMES-PLAN.md) part B first: this
 plan replaces both.
 
+## Progress (2026-12-04)
+
+| Step | State |
+|---|---|
+| 0 Remove consumables from profit | Done |
+| 1 Network access | Done. No byte-array GET: `item/{id}` carries the icon as base64, with the same pixels as `item/{id}/icon`, so icons cost no extra request |
+| 2 Pick the build | Done |
+| 3 Client and cache | Done (`GameDataClient`, `GameDataStore`). Lists are `mob`, `item` and `map` (the map list is needed for step 4) |
+| 4 Monsters on the map | Done. MCW ids are small (Snail = mob 2, Snail Hunting Ground I = map 40). Maps of one name in one region (Maple Road has two "Mushroom Town"s) count together, up to 3 |
+| 5 NPC prices and item names | Done. The `NpcSell` column was already optional |
+| 9 Drops icon grid | Done (overlay and stats window; the main window has no drops list). Not checked on screen yet |
+| 6 Potion cost | Done at 1366×768: meat and Lemon score 0, the next item 49+, empty slots 57+. **Not at 1920×1080**: `QuickSlotReader.Find` needs the slot border's exact colour, which the stretched picture blurs. "Status Cure" isn't a subcategory in 1.2; the consumables are `Potion`, `Food and Drink` and `Consumable` (Pure Water, Red Bean Porridge, …) |
+| 8 Shop window | Only the `shop-window` diagnostics frame. Waits for those frames |
+| 7 meowdb narrowed | Done |
+| 10a, 10b | Done. No online FM source (10c: none has said yes) |
+
 ## 1. What maplestory.io has (checked 2026-12-04)
 
 - **Region `MCW` = MapleStory Classic World.** The builds are `1`, `CBT2` and `1.2`. **`1.2` is the live game.
