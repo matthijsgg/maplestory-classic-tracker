@@ -23,7 +23,7 @@ public sealed record PickupRecord(
     public string ImageName => $"{Index:00000}.png";
 }
 
-public sealed record PickupRecordLine(int Row, string Text);
+public sealed record PickupRecordLine(int Row, string Text, bool Yellow = false);
 
 /// <summary>
 /// Records every read of the pickup log (the crop that was read, and what was read and counted) into a
@@ -53,7 +53,7 @@ public sealed class PickupRecorder(string directory, DateTimeOffset startedAt, T
         {
             System.IO.Directory.CreateDirectory(Directory);
             var record = new PickupRecord(Reads, at, [area.X, area.Y, area.Width, area.Height], frameWidth, frameHeight,
-                lines.Select(l => new PickupRecordLine(l.Row, l.Text)).ToList(),
+                lines.Select(l => new PickupRecordLine(l.Row, l.Text, l.Yellow)).ToList(),
                 counted.Select(PickupScore.Describe).ToList());
             var image = Path.Combine(Directory, record.ImageName);
             await crop.SavePngAsync(image);

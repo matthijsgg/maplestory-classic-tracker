@@ -434,15 +434,16 @@ public sealed class TrackerEngine
 
     /// <summary>
     /// The messages counted, as diag.log writes them: "Mesos 14", "Item 1 Tree Branch", and kills as the kill tracker
-    /// sees them ("Exp 40+4 shared", "Exp 19 solo"; a "?" after the bonus: from the bar, its line unread), and bonus
-    /// lines as read ("ExpBonus 4").
+    /// sees them ("Exp 40+4 shared", "Exp 15+2 shared partner", "Exp 19 solo"; a "?" after the bonus: from the bar, its
+    /// line unread), and bonus lines as read ("ExpBonus 4").
     /// </summary>
     private static IReadOnlyList<string> DescribeCounted(TrackerSession session, IReadOnlyList<PickupEvent> counted)
     {
-        var kills = counted.Count(e => e.Kind == PickupKind.Exp);
+        static bool IsKill(PickupEvent e) => e.Kind is PickupKind.Exp or PickupKind.ExpPartner;
+        var kills = counted.Count(IsKill);
         var described = kills > 0 ? session.DescribeRecentKills(kills) : [];
         var next = 0;
-        return counted.Select(e => e.Kind == PickupKind.Exp && next < described.Count ? described[next++] : PickupScore.Describe(e)).ToList();
+        return counted.Select(e => IsKill(e) && next < described.Count ? described[next++] : PickupScore.Describe(e)).ToList();
     }
 
     /// <summary>A rise larger than natural regeneration: a potion (or a heal).</summary>

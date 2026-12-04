@@ -71,8 +71,10 @@ public sealed record SessionRecord
                 ByMob = k.Lines.Select(l => new SessionKillLine
                 {
                     Mob = l.Mob, ExpEach = l.ExpEach, Kills = l.Kills, Exp = l.Exp, Probable = l.Probable, Estimated = l.Estimated,
-                    Party = l.Regime == KillRegime.Shared ? true : null, Map = l.Map,
+                    Party = l.Regime == KillRegime.Shared ? true : null,
                 }).ToList(),
+                PartyBonusExp = k.PartyBonusExp > 0 ? k.PartyBonusExp : null,
+                PartnerKills = k.PartnerKills > 0 ? k.PartnerKills : null,
                 // EXP per kill → how many, per map: lets the mobs be named later, once mob data is available.
                 ExpAmountsByMap = AmountsJson(k.AmountsByMap)!,
                 SoloAmountsByMap = AmountsJson(k.SoloAmountsByMap),
@@ -152,6 +154,14 @@ public sealed record SessionKills
     public Dictionary<string, Dictionary<string, long>>? SoloAmountsByMap { get; init; }
     public Dictionary<string, Dictionary<string, long>>? PartyAmountsByMap { get; init; }
 
+    /// <summary>All party bonus EXP (part of <see cref="ExpFromKills"/>); null without any.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public long? PartyBonusExp { get; init; }
+
+    /// <summary>Of <see cref="Seen"/>: kills by party members (yellow EXP lines); null without any.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public long? PartnerKills { get; init; }
+
     /// <summary>Stretches of shared kills with one party, so their mobs can be named later (docs/PARTY-EXP-PLAN.md, 3.4).</summary>
     public List<SessionPartyEpisode>? PartyEpisodes { get; init; }
 }
@@ -183,7 +193,7 @@ public sealed record SessionKillLine
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public bool? Party { get; init; }
 
-    /// <summary>The map of an unnamed party line.</summary>
+    /// <summary>The map of an unnamed party line: only in sessions saved before 2026-12-04, when those were per map.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Map { get; init; }
 }

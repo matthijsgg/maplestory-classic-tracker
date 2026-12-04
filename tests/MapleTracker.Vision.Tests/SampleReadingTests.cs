@@ -165,6 +165,67 @@ public class SampleReadingTests
         Assert.Equal(expected, events);
     }
 
+    private const string Party = "samples/user/diag-frames/frame-20261204-";
+
+    /// <summary>
+    /// A duo in the Ant Tunnel (2026-12-04), its cave as yellow as the party lines. Yours: a white EXP line with a yellow
+    /// "Bonus EXP for PARTY (+2)" under it; the partner's kill: the EXP line itself is yellow, with its own bonus line.
+    /// Lines that are faded, or have scenery (the cave, a mushroom) in front of them, may be missed in one read, as
+    /// white ones are; nothing may be read in the wrong colour, and the clear lines (<c>mustRead</c>) must be read.
+    /// Items are compared by count only (their names are another test's business).
+    /// </summary>
+    public static TheoryData<string, string[], string[]> PartySamples => new()
+    {
+        { Party + "111008-pickup.png", ["Exp 41", "Item 1"], [] },
+        { Party + "111028-pickup-unrecognized.png", ["Y ExpBonus 2", "Mesos 19", "Mesos 20", "Exp 23", "Y ExpBonus 2", "Item 1"],
+            ["Exp 23", "Y ExpBonus 2"] },
+        { Party + "111052-potion.png", ["Y ExpBonus 2", "Mesos 31", "Exp 23", "Y ExpBonus 2", "Y Exp 15", "Y ExpBonus 2"],
+            ["Exp 23", "Y ExpBonus 2"] },
+        { Party + "111117-exp-bonus-unread.png", ["Exp 23", "Y ExpBonus 2", "Exp 23", "Y ExpBonus 2", "Exp 41"],
+            ["Exp 23", "Y ExpBonus 2", "Exp 41"] },
+        { Party + "111139-pickup-unrecognized.png", ["Exp 23", "Y ExpBonus 2", "Mesos 30", "Item 1", "Exp 23", "Y ExpBonus 2"],
+            ["Exp 23", "Y ExpBonus 2"] },
+        { Party + "111228-pickup.png", ["Mesos 19", "Exp 23", "Y ExpBonus 2", "Item 1"], ["Y ExpBonus 2"] },
+        { Party + "111249-exp-bonus-unread.png", ["Item 1", "Y Exp 15", "Y ExpBonus 2"], ["Y Exp 15", "Y ExpBonus 2"] },
+        { Party + "111340-pickup-unrecognized.png", ["Y Exp 15", "Y ExpBonus 2", "Mesos 20"], [] },
+        { Party + "111418-potion.png", ["Y ExpBonus 2", "Exp 23", "Y ExpBonus 2", "Mesos 18", "Item 1", "Mesos 28"], [] },
+        { Party + "111453-exp-bonus-unread.png", ["Y ExpBonus 2", "Y Exp 15", "Mesos 18", "Mesos 27", "Item 1"], [] },
+        { Party + "111629-pickup.png", ["Y Exp 15", "Y ExpBonus 2", "Y Exp 15", "Y ExpBonus 2", "Exp 23", "Y ExpBonus 2"],
+            ["Y Exp 15", "Y ExpBonus 2", "Exp 23", "Y ExpBonus 2"] },
+        { Party + "111719-map.png", ["Y Exp 15", "Y ExpBonus 2", "Y Exp 15", "Y ExpBonus 2"], ["Y ExpBonus 2"] },
+    };
+
+    [Theory]
+    [MemberData(nameof(PartySamples))]
+    public async Task Reads_yellow_party_lines(string sample, string[] onScreen, string[] mustRead)
+    {
+        var path = Sample(sample);
+        if (path is null) return;
+
+        var frame = await LoadAsync(path);
+        var parser = new MapleTracker.Core.Parsing.PickupLogParser();
+        var reader = new PickupLogReader(new TextFinder(), parser);
+        var lines = await reader.ReadAsync(frame, null, DateTimeOffset.UtcNow);
+        var read = lines.Select(l => (l.Yellow, Event: parser.Parse(l.Text))).Where(l => l.Event is not null)
+            .Select(l => $"{(l.Yellow ? "Y " : "")}{l.Event!.Kind} {l.Event.Amount}")
+            .ToList();
+        var seen = $"read [{string.Join(", ", read)}], seen [{string.Join(" | ", reader.LastSeen)}]";
+        Assert.True(InOrder(read, onScreen), $"{seen}, on screen [{string.Join(", ", onScreen)}]");
+        Assert.True(InOrder(mustRead, read), $"{seen}, must read [{string.Join(", ", mustRead)}]");
+    }
+
+    /// <summary>Every line of <paramref name="part"/> is in <paramref name="whole"/>, in the same order.</summary>
+    private static bool InOrder(IReadOnlyList<string> part, IReadOnlyList<string> whole)
+    {
+        var at = 0;
+        foreach (var line in part)
+        {
+            while (at < whole.Count && whole[at] != line) at++;
+            if (at++ >= whole.Count) return false;
+        }
+        return true;
+    }
+
     [Fact]
     public async Task Reads_old_gms_pickup_message()
     {

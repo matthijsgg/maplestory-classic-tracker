@@ -51,7 +51,7 @@ public class LevelReaderTests
             if (frame.Width != 1366) continue;
             var level = LevelReader.Read(frame, Area)?.Level;
             // A window over the status bar may hide the boxes, but a level that is read is right.
-            Assert.True(level is null or 22 or 25, $"{Path.GetFileName(file)} read as {level}");
+            Assert.True(level is null or 22 or 25 or 27, $"{Path.GetFileName(file)} read as {level}");
         }
     }
 
