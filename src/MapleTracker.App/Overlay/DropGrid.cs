@@ -23,20 +23,24 @@ internal sealed record DropCell(string Item, long Count, ImageSource? Icon, bool
 /// </summary>
 internal static class DropGrid
 {
-    /// <param name="fontSize">The panel's text size; cells grow and shrink with it (32 px at 12).</param>
+    /// <summary>Space between cells, in px.</summary>
+    private const double Gap = 2;
+
+    /// <param name="fontSize">The panel's text size; cells grow and shrink with it (the grid fills a panel's width).</param>
     public static FrameworkElement Build(IReadOnlyList<DropCell> cells, bool overlay, double fontSize)
     {
         var scale = fontSize / 12;
         if (overlay)
         {
             var layout = DropGridLayout.Overlay(cells.Count);
-            var size = Math.Round(layout.CellSize * scale);
-            var grid = new UniformGrid { Columns = layout.Columns, Rows = layout.Rows, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 2, 0, 2) };
+            // Each cell gets an equal share of the panel's width; a panel wider than its least width spreads them out.
+            var size = Math.Floor(layout.CellSize * scale) - Gap;
+            var grid = new UniformGrid { Columns = layout.Columns, Rows = layout.Rows, HorizontalAlignment = HorizontalAlignment.Stretch, Margin = new Thickness(0, 2, 0, 2) };
             foreach (var cell in cells.Take(layout.Shown)) grid.Children.Add(Cell(cell, size));
             if (layout.More > 0) grid.Children.Add(MoreCell(layout.More, size, cells.Skip(layout.Shown).ToList()));
             return grid;
         }
-        var full = Math.Round(DropGridLayout.FullCell * scale);
+        var full = Math.Round(DropGridLayout.FullCell * scale) - Gap;
         var wrap = new WrapPanel { Margin = new Thickness(0, 2, 0, 2), MinWidth = full * 3 };
         foreach (var cell in cells) wrap.Children.Add(Cell(cell, full));
         return wrap;
@@ -84,7 +88,7 @@ internal static class DropGrid
         {
             Width = size,
             Height = size,
-            Margin = new Thickness(0, 0, 2, 2),
+            Margin = new Thickness(Gap / 2),
             CornerRadius = new CornerRadius(3),
             Background = Palette.PanelLine,
             Opacity = cell.Counted ? 1 : 0.35,
@@ -97,7 +101,7 @@ internal static class DropGrid
     {
         Width = size,
         Height = size,
-        Margin = new Thickness(0, 0, 2, 2),
+        Margin = new Thickness(Gap / 2),
         CornerRadius = new CornerRadius(3),
         Background = Palette.PanelLine,
         ToolTip = string.Join("\n", rest.Select(c => c.Tip)),

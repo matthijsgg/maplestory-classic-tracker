@@ -2,23 +2,35 @@ using MapleTracker.Core.Layout;
 
 namespace MapleTracker.Core.Tests;
 
-/// <summary>The Drops grid (docs/MAPLESTORY-IO-PLAN.md, step 9).</summary>
+/// <summary>The Drops grid (docs/MAPLESTORY-IO-PLAN.md, step 9): one cell per distinct item, as wide as the panel.</summary>
 public class DropGridLayoutTests
 {
     [Theory]
-    [InlineData(0, 3, 0, 32, 0, 0)]
-    [InlineData(1, 3, 1, 32, 1, 0)]
-    [InlineData(3, 3, 1, 32, 3, 0)]
-    [InlineData(4, 3, 2, 32, 4, 0)]   // never an empty row
-    [InlineData(7, 3, 3, 32, 7, 0)]
-    [InlineData(12, 3, 4, 32, 12, 0)]
-    [InlineData(13, 4, 4, 24, 13, 0)] // shrinks
-    [InlineData(20, 4, 5, 24, 20, 0)]
-    [InlineData(21, 4, 5, 24, 19, 2)] // then stops: 19 and "+2"
-    [InlineData(40, 4, 5, 24, 19, 21)]
-    public void The_overlay_grid_shrinks_then_stops(int items, int columns, int rows, double cell, int shown, int more)
+    [InlineData(0, 4, 0, 0, 0)]
+    [InlineData(1, 4, 1, 1, 0)]
+    [InlineData(4, 4, 1, 4, 0)]
+    [InlineData(5, 4, 2, 5, 0)]   // never an empty row
+    [InlineData(16, 4, 4, 16, 0)]
+    [InlineData(17, 6, 3, 17, 0)] // shrinks
+    [InlineData(30, 6, 5, 30, 0)]
+    [InlineData(31, 6, 5, 29, 2)] // then stops: 29 and "+2"
+    [InlineData(60, 6, 5, 29, 31)]
+    public void The_overlay_grid_shrinks_then_stops(int items, int columns, int rows, int shown, int more)
     {
-        Assert.Equal(new DropGridLayout(columns, rows, cell, shown, more), DropGridLayout.Overlay(items));
+        var l = DropGridLayout.Overlay(items);
+        Assert.Equal((columns, rows, shown, more), (l.Columns, l.Rows, l.Shown, l.More));
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(16)]
+    [InlineData(17)]
+    [InlineData(40)]
+    public void The_cells_fill_the_panels_width(int items)
+    {
+        var l = DropGridLayout.Overlay(items);
+        Assert.Equal(DropGridLayout.PanelWidth, l.Columns * l.CellSize, 3);
+        Assert.True(l.CellSize >= DropGridLayout.SmallCell);
     }
 
     [Fact]
@@ -27,9 +39,15 @@ public class DropGridLayoutTests
         for (var n = 0; n <= 200; n++)
         {
             var l = DropGridLayout.Overlay(n);
-            Assert.True(l.Columns * l.CellSize <= 4 * 32 && l.Rows * l.CellSize <= 4 * 32, $"{n} items: {l}");
+            Assert.True(l.Rows * l.CellSize <= DropGridLayout.PanelWidth, $"{n} items: {l}");
             Assert.Equal(n, l.Shown + l.More);
             Assert.True(l.Shown + (l.More > 0 ? 1 : 0) <= l.Columns * l.Rows);
         }
+    }
+
+    [Fact]
+    public void A_wider_panel_gets_more_columns()
+    {
+        Assert.Equal(5, DropGridLayout.Overlay(10, width: 180).Columns);
     }
 }

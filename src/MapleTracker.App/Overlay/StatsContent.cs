@@ -168,8 +168,8 @@ internal static class StatsContent
         (d.Counted ? "" : "\n" + NotCountedTip);
 
     /// <summary>
-    /// Kills this session, over all maps: one line per EXP amount ("5× 10 EXP"), or per mob once mob data names
-    /// them. "≈" = named from a party share or a lowered amount; "missed" = messages that faded unread, filled in from
+    /// Kills this session, over all maps: one line per mob once the game data names it ("3× Zombie Mushroom"), else per
+    /// EXP amount ("5× 10 EXP"). "≈" = named from a party share or a lowered amount; "missed" = messages that faded unread, filled in from
     /// the status bar. Kills shared with the party are one line per mob, or per map without mob data, with the
     /// average and range of what they gave (share + party bonus).
     /// </summary>
@@ -193,8 +193,8 @@ internal static class StatsContent
                 { Regime: KillRegime.Shared } => StatRow.Item(count,
                     l.Mob is { } mob ? $"≈ {mob} (party)" : "party kills" + (l.Map is { } map ? " · " + Format.ShortMap(map) : ""),
                     $"avg {Format.Average(l.Average)}" + (l.Min is { } lo && l.Max is { } hi && lo != hi ? $" ({Format.Number(lo)}–{Format.Number(hi)})" : "")),
-                { Mob: { } mob } => StatRow.Item(count, (l.Probable ? "≈ " : "") + mob, each),
-                _ when k.MobDataAvailable => StatRow.Item(count, "Unknown mob", each),
+                // A named mob needs no EXP; an unnamed one is shown by its EXP per kill.
+                { Mob: { } mob } => StatRow.Item(count, (l.Probable ? "≈ " : "") + mob),
                 _ => StatRow.Item(count, each ?? "–"),
             });
         }
