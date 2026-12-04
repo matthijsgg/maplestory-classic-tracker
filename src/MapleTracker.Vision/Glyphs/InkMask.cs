@@ -57,23 +57,42 @@ public sealed class InkMask(int width, int height, bool[] ink)
     /// saturation (max − min channel) stays high (faded text over blue sky ≈ 110, opaque text ≈ 240), while
     /// sky, grass, leaves and hay are far lower (≈ 40), so their sharp edges don't count as text.
     /// </para>
+    /// <para>
+    /// With <paramref name="yellow"/>: the yellow lines of a party instead ("Bonus EXP for PARTY (+2)", and the EXP of
+    /// a party member's kill). Their ink has red = green and almost no blue, (162, 162, 20) on black at 1366×768, so
+    /// a pixel's brightness is taken from min(red, green) and the whiteness test becomes a yellowness test. The yellow
+    /// cave of the Ant Tunnel is orange (red well above green) or dull, and its edges have no dark shadow.
+    /// </para>
     /// </summary>
     public static InkMask ShadowedText(Frame frame, PixelRect region, int minContrast = 40, int minLuminance = 90,
-        int minWhiteness = 90)
+        int minWhiteness = 90, bool yellow = false)
     {
         var r = region.ClampTo(frame.Width, frame.Height);
         // Luminance of the region plus a 3-pixel border (for the background samples below).
         const int border = 3;
         int lw = r.Width + 2 * border, lh = r.Height + 2 * border;
         var lum = new int[lw * lh];
-        var sat = new int[lw * lh];
+        var tinted = new bool[lw * lh]; // white mode: too colourful for white text; yellow mode: not yellow
         for (var y = 0; y < lh; y++)
         for (var x = 0; x < lw; x++)
         {
             int fx = Math.Clamp(r.X - border + x, 0, frame.Width - 1), fy = Math.Clamp(r.Y - border + y, 0, frame.Height - 1);
             var (b, g, rd) = frame.Pixel(fx, fy);
-            lum[y * lw + x] = (rd * 77 + g * 150 + b * 29) >> 8;
-            sat[y * lw + x] = Math.Max(rd, Math.Max(g, b)) - Math.Min(rd, Math.Min(g, b));
+            var i = y * lw + x;
+            if (yellow)
+            {
+                var low = Math.Min(rd, g);
+                // Yellow is drawn at about 0.68 of white's brightness (139 where white text is 203): scaled up, the
+                // shadow test keeps the same pixels as for white text, so the letters match the pickup font.
+                lum[i] = Math.Min(255, low * 147 / 100);
+                tinted[i] = Math.Abs(rd - g) > Math.Max(10, Math.Max(rd, g) / 8) || b * 20 > low * 9;
+            }
+            else
+            {
+                lum[i] = (rd * 77 + g * 150 + b * 29) >> 8;
+                // The text is white (fading into the background): grass, hay and leaves are far more colourful.
+                tinted[i] = lum[i] - (Math.Max(rd, Math.Max(g, b)) - Math.Min(rd, Math.Min(g, b))) < minWhiteness;
+            }
         }
         int Lum(int x, int y) => lum[(y + border) * lw + x + border];
 
@@ -83,9 +102,7 @@ public sealed class InkMask(int width, int height, bool[] ink)
         {
             if (r.X + x + 1 >= frame.Width || r.Y + y + 1 >= frame.Height) continue;
             var l = Lum(x, y);
-            if (l < minLuminance) continue;
-            // The text is white (fading into the background): grass, hay and leaves are far more colourful.
-            if (l - sat[(y + border) * lw + x + border] < minWhiteness) continue;
+            if (l < minLuminance || tinted[(y + border) * lw + x + border]) continue;
             mask[y * r.Width + x] = l - Lum(x + 1, y + 1) >= minContrast ||
                                     (l - Lum(x + 1, y) >= minContrast && l - Lum(x, y + 1) >= minContrast);
         }

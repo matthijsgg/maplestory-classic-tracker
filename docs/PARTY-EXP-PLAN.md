@@ -28,10 +28,22 @@ themselves could not be fetched from the build environment, so this is from sear
 - **Other notes.** One guide says EXP capsules and some event bonuses don't apply while sharing. One result
   mentions a recent change to party rules. So **the tracker must learn from what it sees and use the formula
   only as a model**, never as hard-coded truth.
-- **Messages.** Each eligible member gets EXP for every mob the party kills. So a "You received EXP" message
-  also appears for a partner's kill, as the README already says. **Confirmed by the user (2026-12-02):** in a
-  party the bonus is a **separate line in yellow** under the EXP line. The exact wording and colour still need a
-  screenshot (Step 0).
+- **Messages** (seen in the duo session of 2026-12-04, Ant Tunnel I, frames `frame-20261204-*`). Each eligible
+  member gets EXP for every mob the party kills:
+  - **your kill:** a white `You received EXP (+23)`;
+  - **a party member's kill:** the same wording in **yellow**, smaller (`+15`: without your damage only the level
+    part, `round(Pool × 0.8 × r)`);
+  - **the bonus**, for both kinds: a yellow `Bonus EXP for PARTY (+2)`, always directly under its EXP line.
+
+  Duo numbers: a Horny Mushroom gives 41 solo, 23 + 2 for yours and 15 + 2 for your partner's, which fits the
+  formula with r ≈ 0.45 (your level 27, your partner's about 33) and a 10% bonus. Yellow ink is (162, 162, 20) where
+  white is (203, 203, 203): red = green, almost no blue, about 0.68 of white's brightness. The cave behind is as
+  yellow, but orange or dull and without the text's shadow. Not seen yet: whether a mob you hit but a partner
+  finished is white or yellow.
+- **Party bonus per size** (meowdb [Leveling formulas](https://meowdb.com/msclassic/formulas/leveling), read
+  2026-12-04): `Bonus = min(0.30, 0.10 × (EligibleMembers − 1)) + 0.05 × (MembersWhoDamagedIt − 1)`, so with one
+  attacker 2/3/4/5/6 members give 10/20/30/30/30%, up to 55% when all 6 hit. meowdb's glossary gives
+  12/30/40/50/60% for 2–6 instead. Learn b from what is seen; don't hard-code either.
 
 ### First party session (2026-12-02, 13:59–14:08)
 
@@ -296,13 +308,48 @@ session. Everything below still needs checking against Step 0.
 
 ## 5. Open questions for the user
 
-1. ~~Is the bonus shown separately?~~ Yes, a yellow line. Still needed: a screenshot with its exact text.
-   The 2026-12-02 session didn't capture one (no partner on the map).
-2. Do kills by a partner on the same map show up in your log? (Expected: yes.)
-   Not answered by 2026-12-02 either.
-5. In the 2026-12-02 session, was Senithz on your map and fighting at around 14:02:50? If so, the +20 and +5
-   at 14:02:53 were probably shares. And is ZapTax a second account or a friend who was offline?
+Answered 2026-12-04 unless marked otherwise:
+
+1. **Yellow line:** settled by the 2026-12-04 frames, see section 1.
+2. **Partner kills on your map show up in your log:** yes, as a yellow line.
+3. **"Kills" stays "mobs that gave you EXP".** No "mobs you hit" view (drop the optional item in 3.5).
+4. **Test every party size, 2 to 6.** The simulator runs each size, with the bonus table from section 1.
+5. **Senithz was on your map at 14:02:50** on 2026-12-02, so the +20 and +5 at 14:02:53 were most likely
+   party EXP (probably one of them a yellow partner-kill line). **ZapTax was a friend who was offline**, which
+   matches the grey row in the panel.
 6. ~~Can the party panel be closed or minimised?~~ No (2026-12-02): no panel means no party. Only other windows
    can cover it (the inventory, seen 2026-12-01).
-3. Should "Kills" stay "mobs that gave you EXP" (today), or should the tracker also try to show "mobs you hit"?
-4. Is 3-member and larger parties worth testing, or is duo the main case?
+
+### Progress (2026-12-04)
+
+Built from the duo session of 2026-12-04 (7 minutes, Ant Tunnel I). Before it, the tracker counted only your 70
+kills; your partner's ~100 became 98 estimated "missed" kills, and the bonus came only from the bar (169 EXP).
+
+- **Reading yellow:** `InkMask.ShadowedText(yellow: true)` takes min(red, green) × 1.47 as brightness and needs
+  red ≈ green and little blue; the shadow test is the same, so the letters come out pixel for pixel as in white and
+  the pickup font reads them. `PickupLogReader` reads both colours and keeps the colour per line
+  (`PickupLogLine.Yellow`); where both find a line on one row, the one that parses wins. Test: the 12 log frames of
+  2026-12-04 (`SampleReadingTests.Reads_yellow_party_lines`): every clear line in the right colour, none in the
+  wrong one. Faded lines and lines with the cave or a mob in front are missed in a single read, as white ones are.
+  "PARTY" reads as "PAR?" ("TY" touch); the bonus pattern doesn't need it.
+- **Counting:** a yellow EXP line counts as `PickupKind.ExpPartner`: one kill (`KillTracker.Kill(partner: true)`),
+  always shared, and proof of a party. Its bonus line pairs with it as with yours.
+- **Shown:** the EXP panel's "Party bonus" (`KillStats.PartyBonusExp`: bonus lines read, bar bonus for unread ones,
+  and bonus lines whose EXP line was missed), the Kills panel's "By your party" (`PartnerKills`). Both are saved in
+  `sessions.jsonl`.
+- **Kill list never split by map** (the user, 2026-12-04: "by monster"): one line per monster, solo and party kills
+  together; unnamed, one per amount ("40× 23 EXP · party"), party amounts seen fewer than 3 times in one
+  "party kills" line. Saved lines no longer have a map.
+- **Larger parties:** an unread bonus may be as big as the party's size allows (`KillTracker.MaxBonusFor`, from the
+  panel's member count), not just 10% over recent ones. The simulator runs 2–6 members with partner kills
+  (`PartySimulator.PartnerKills`) and the bonus table; every kill is counted once and the bonus adds up exactly,
+  with bonus lines read, sometimes missed or never read.
+- **Naming:** once a partner's kill is read in an episode, only partners' amounts can be floors (yours took your
+  damage). Without that, a run of your own 23s could pass for another mob's floor and name its kills wrongly.
+  Tried and dropped: "a partner's repeated amount must be a floor" (wrong names with small shares, where kills you
+  helped with repeat too). Shares under 4 EXP are named against bands 1 EXP wider at each end (rounding; a wrong
+  name in a party of 4 before). Over 100 seeds × 2, 3, 4 and 6 members no kill was named wrong. Bigger parties give
+  small shares and few names.
+- **Still open:** amounts alone often leave your own kills "X or Y": in the Ant Tunnel example a partner of about
+  level 88 with a Zombie Mushroom's floor at 15 fits the numbers too. The partner's level (not on screen) or a
+  level-range rule for party EXP would rule that out.

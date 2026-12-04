@@ -62,10 +62,10 @@ public sealed partial class PickupLogReader(TextFinder ocr, PickupLogParser pars
         // The search area always reaches the window's right edge, where the log's lines end. The lines lie on
         // a grid: where earlier lines were, or where Classic puts them in a window of this height.
         var phase = _gridPhase ?? ShadowTextLines.DefaultGridPhase(frameHeight);
-        var glyphLines = ShadowTextLines.Find(crop, crop.Bounds, ShadowTextLines.Mod(phase - area.Y, ShadowTextLines.LinePitch))
-            .Select(l => (Text: l.Read(_font), l.Box)).Where(l => LooksLikeText(l.Text)).ToList();
-        LastSeen = glyphLines.Select(l => l.Text).ToList();
-        LastUnread = LastSeen.Count(l => parser.Parse(l) is null && !InventoryFull().IsMatch(l));
+        var gridPhase = ShadowTextLines.Mod(phase - area.Y, ShadowTextLines.LinePitch);
+        var glyphLines = Merge(Read(crop, gridPhase, yellow: false), Read(crop, gridPhase, yellow: true));
+        LastSeen = glyphLines.Select(l => l.Yellow ? "[yellow] " + l.Text : l.Text).ToList();
+        LastUnread = glyphLines.Count(l => parser.Parse(l.Text) is null && !InventoryFull().IsMatch(l.Text));
         var hits = glyphLines.Where(l => parser.Parse(l.Text) is not null).ToList();
         var lines = glyphLines;
         if (hits.Count > 0)
@@ -81,7 +81,7 @@ public sealed partial class PickupLogReader(TextFinder ocr, PickupLogParser pars
         {
             var ocrLines = await ocr.ReadAsync(crop, scale: 2,
                 preprocess: f => ImageOps.LightTextToBlackOnWhite(f, minLuminance: 170, maxSaturation: 90));
-            lines = hits = ocrLines.Where(l => parser.Parse(l.Text) is not null).Select(l => (l.Text, l.Box)).ToList();
+            lines = hits = ocrLines.Where(l => parser.Parse(l.Text) is not null).Select(l => (l.Text, l.Box, Yellow: false)).ToList();
             if (hits.Count > 0) LastSeen = LastSeen.Concat(hits.Select(h => h.Text)).ToList();
         }
         if (hits.Count == 0) return [];
@@ -103,8 +103,29 @@ public sealed partial class PickupLogReader(TextFinder ocr, PickupLogParser pars
         var grid = _gridPhase ?? phase;
         return lines.OrderBy(l => l.Box.Y)
             .Select(l => new PickupLogLine(
-                (int)Math.Round((l.Box.Y + area.Y - grid) / (double)ShadowTextLines.LinePitch), l.Text))
+                (int)Math.Round((l.Box.Y + area.Y - grid) / (double)ShadowTextLines.LinePitch), l.Text, l.Yellow))
             .ToList();
+    }
+
+    private List<(string Text, PixelRect Box, bool Yellow)> Read(Frame crop, int gridPhase, bool yellow) =>
+        ShadowTextLines.Find(crop, crop.Bounds, gridPhase, yellow)
+            .Select(l => (Text: l.Read(_font), l.Box, Yellow: yellow)).Where(l => LooksLikeText(l.Text)).ToList();
+
+    /// <summary>
+    /// The white and the yellow lines together. Where both colours found a line on the same row (scenery read as
+    /// text in one of them), the one that parses wins, the white one when both do.
+    /// </summary>
+    private List<(string Text, PixelRect Box, bool Yellow)> Merge(List<(string Text, PixelRect Box, bool Yellow)> white,
+        List<(string Text, PixelRect Box, bool Yellow)> yellow)
+    {
+        var lines = new List<(string Text, PixelRect Box, bool Yellow)>(white);
+        foreach (var y in yellow)
+        {
+            var i = lines.FindIndex(w => Math.Abs(w.Box.Y - y.Box.Y) <= 3);
+            if (i < 0) lines.Add(y);
+            else if (parser.Parse(lines[i].Text) is null && parser.Parse(y.Text) is not null) lines[i] = y;
+        }
+        return lines.OrderBy(l => l.Box.Y).ToList();
     }
 
     /// <summary>Enough recognised letters to be a line of text rather than scenery read as '?', '.' and '\''.</summary>

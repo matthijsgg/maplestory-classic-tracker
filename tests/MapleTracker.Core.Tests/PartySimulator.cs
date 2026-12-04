@@ -27,8 +27,9 @@ public enum BonusLines
     NeverRead,
 }
 
-/// <summary>One simulated kill: what really happened.</summary>
-internal sealed record SimKill(int Stretch, PartyPhase Phase, MobInfo Mob, long Share, long Bonus, bool MessageSeen, bool BonusRead = false)
+/// <summary>One simulated kill: what really happened. <see cref="Partner"/>: made by another member (a yellow EXP line).</summary>
+internal sealed record SimKill(int Stretch, PartyPhase Phase, MobInfo Mob, long Share, long Bonus, bool MessageSeen, bool BonusRead = false,
+    bool Partner = false)
 {
     public KillRegime Expected => Phase == PartyPhase.Shared ? KillRegime.Shared : KillRegime.Solo;
 }
@@ -40,6 +41,11 @@ internal sealed record SimKill(int Stretch, PartyPhase Phase, MobInfo Mob, long 
 /// the party panel, the EXP message (sometimes missed), its bonus line (read, sometimes missed, or never) and
 /// the status bar half a second later, a kill every 2.6–4.6 s (a message read within 2 s of a missed kill can be
 /// taken for that kill's, see KillTracker.Explain).
+/// <para>
+/// With <see cref="PartnerKills"/> (as seen in Classic, 2026-12-04): a party of <see cref="Members"/>, each kill made by
+/// a random member. Another member's kill comes as a yellow EXP line, mostly without any damage of yours (the level
+/// part only); the bonus follows meowdb's table, min(30%, 10% per other eligible member) + 5% per other member who hit it.
+/// </para>
 /// </summary>
 internal sealed class PartySimulator(FakeTimeProvider time, KillTracker tracker, IReadOnlyList<MobInfo> mobs, int seed,
     string map)
@@ -49,6 +55,12 @@ internal sealed class PartySimulator(FakeTimeProvider time, KillTracker tracker,
     public int MyLevel { get; init; } = 25;
     public int PartnerLevel { get; init; } = 25;
     public double BonusRatio { get; init; } = 0.1;
+
+    /// <summary>Party size, you included (2–6).</summary>
+    public int Members { get; init; } = 2;
+
+    /// <summary>Kills by the other members come as yellow EXP lines (see the class remarks).</summary>
+    public bool PartnerKills { get; init; }
 
     /// <summary>Chance an EXP message fades before it is read.</summary>
     public double DropMessages { get; set; }
@@ -68,12 +80,24 @@ internal sealed class PartySimulator(FakeTimeProvider time, KillTracker tracker,
             tracker.PartyPanel(phase switch
             {
                 PartyPhase.NoParty => null,
-                PartyPhase.Away => new PartyPanelState(2, 1),
-                _ => new PartyPanelState(2, 2),
+                PartyPhase.Away => new PartyPanelState(Members, 1),
+                _ => new PartyPanelState(Members, Members),
             });
 
             long share, bonus;
-            if (phase == PartyPhase.Shared)
+            var partner = false;
+            if (phase == PartyPhase.Shared && PartnerKills)
+            {
+                var r = MyLevel / (double)(MyLevel + (Members - 1) * PartnerLevel);
+                partner = _rng.NextDouble() >= 1.0 / Members;
+                // Your damage: most of it when you make the kill; usually none on another member's kill.
+                var d = !partner ? 0.4 + 0.6 * _rng.NextDouble() : _rng.NextDouble() < 0.7 ? 0 : 0.5 * _rng.NextDouble();
+                var hitters = Math.Min(Members, 1 + (partner && d > 0 ? 1 : 0) + _rng.Next(Members - 1));
+                var b = Math.Min(0.3, 0.1 * (Members - 1)) + 0.05 * (hitters - 1);
+                share = Math.Max(1, PartyNaming.RoundHalfUp(mob.Exp * (0.8 * r + 0.2 * d)));
+                bonus = Math.Max(1, PartyNaming.RoundHalfUp(share * b));
+            }
+            else if (phase == PartyPhase.Shared)
             {
                 var r = MyLevel / (double)(MyLevel + PartnerLevel);
                 var d = _rng.NextDouble() < 0.3 ? 0 : _rng.NextDouble();
@@ -95,7 +119,7 @@ internal sealed class PartySimulator(FakeTimeProvider time, KillTracker tracker,
             };
             if (seen)
             {
-                tracker.Kill(share, map);
+                tracker.Kill(share, map, partner: partner);
                 if (bonusRead) tracker.Bonus(bonus, map);
                 else if (bonus == 0 && lines != BonusLines.NeverRead) tracker.NoBonus(share, map);
             }
@@ -106,7 +130,7 @@ internal sealed class PartySimulator(FakeTimeProvider time, KillTracker tracker,
             time.Advance(TimeSpan.FromSeconds(0.5));
             tracker.BarGain(share + bonus, map);
             time.Advance(TimeSpan.FromSeconds(2.1 + _rng.NextDouble() * 2));
-            Kills.Add(new SimKill(Stretch, phase, mob, share, bonus, seen, bonusRead));
+            Kills.Add(new SimKill(Stretch, phase, mob, share, bonus, seen, bonusRead, partner));
         }
     }
 

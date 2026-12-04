@@ -84,11 +84,12 @@ public static class ShadowTextLines
     /// y ≡ gridPhase (mod <see cref="LinePitch"/>). Then each row of the grid is read on its own, which keeps
     /// lines apart over busy scenery (grass, hay) that otherwise joins them into one tall band.
     /// </param>
-    public static IReadOnlyList<GlyphLine> Find(Frame frame, PixelRect area, int? gridPhase = null)
+    /// <param name="yellow">Read the yellow lines (party bonus, a party member's kill) instead of the white ones.</param>
+    public static IReadOnlyList<GlyphLine> Find(Frame frame, PixelRect area, int? gridPhase = null, bool yellow = false)
     {
         area = area.ClampTo(frame.Width, frame.Height);
         if (area.IsEmpty) return [];
-        var mask = InkMask.ShadowedText(frame, area);
+        var mask = InkMask.ShadowedText(frame, area, yellow: yellow);
         var parts = GlyphSegmenter.Components(mask)
             .Where(g => g.Height <= MaxGlyphHeight && g.Width <= MaxGlyphWidth).ToList();
 

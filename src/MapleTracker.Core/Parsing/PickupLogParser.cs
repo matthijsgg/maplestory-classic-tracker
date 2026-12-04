@@ -9,10 +9,16 @@ public enum PickupKind
     Exp,
 
     /// <summary>
-    /// The party bonus: a yellow line right under the EXP line of a kill shared with the party. Its wording is not
-    /// confirmed yet (docs/PARTY-EXP-PLAN.md, Step 0), so the default pattern only guesses it.
+    /// The party bonus: "Bonus EXP for PARTY (+2)", a yellow line right under the EXP line of a kill shared with the
+    /// party (yours or a party member's).
     /// </summary>
     ExpBonus,
+
+    /// <summary>
+    /// A kill by a party member: "You received EXP (+15)" like <see cref="Exp"/>, but in yellow. Never parsed from text
+    /// alone; <see cref="Tracking.PickupLogTracker"/> gives it to an EXP line read in yellow.
+    /// </summary>
+    ExpPartner,
 }
 
 public sealed record PickupEvent(PickupKind Kind, long Amount, string? ItemName = null, string? Tab = null);
@@ -47,8 +53,8 @@ public sealed class PickupPatterns
     ];
 
     /// <summary>
-    /// The yellow party bonus line. Not yet seen on screen: these defaults accept "Bonus EXP (+4)", "Party Bonus (+4)",
-    /// "You received bonus EXP (+4)" and "(+4) Party Bonus" (not an item "Bonus Box (+1) earned"). Checked before <see cref="Exp"/>.
+    /// The yellow party bonus line, "Bonus EXP for PARTY (+2)" in Classic (seen 2026-12-04). These defaults also accept
+    /// "Party Bonus (+4)" and "(+4) Party Bonus" (not an item "Bonus Box (+1) earned"). Checked before <see cref="Exp"/>.
     /// </summary>
     public List<string> BonusExp { get; set; } =
     [

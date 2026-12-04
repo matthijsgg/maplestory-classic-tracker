@@ -78,23 +78,28 @@ This makes `publish\MapleTracker\MapleTracker.exe` (one file, about 80 MB, needs
   that includes your party's kills on the same map, so "Kills" means mobs that gave you EXP, not mobs you hit.
   Messages that faded before they were read are filled in from the status bar, which is exact (shown as "~N
   missed"), using the EXP of your last kills on that map; big jumps no message explains (quests, events) are not
-  counted. Kills are listed over all maps, one line per EXP amount ("5× 10 EXP", "4× 4 EXP"); once the tracker
-  knows the monsters (your list under *Monsters*, or meowdb data) each line becomes a mob ("5× Mob X"). Mobs are
-  named solo by the exact EXP per kill (an EXP event multiplier is detected).
-- **Kills in a party**: a kill shared with the party gives a share that differs from kill to kill, plus a party
-  bonus (a yellow line under the EXP line; the bar gains both). The tracker tells shared kills from solo ones by
-  the party panel under the minimap (no other member with a lit HP bar: solo), by the bonus (on the bar, or its
-  line when read) and by whether the amounts repeat the map's solo amounts. A partner who is AFK or on another
-  map makes your kills solo again. Shared kills are one line per map ("23× party kills · Forest East, avg 7.4
-  (5–11)"), or with meowdb data one per mob; party names are always "≈", and "≈ Slime or Orange Mushroom" when
-  the share fits two. The Kills panel shows "Party: sharing EXP", "partner away" and so on while in a party.
+  counted. Kills are listed over all maps, never split by map: one line per EXP amount ("5× 10 EXP", "4× 4 EXP");
+  once the tracker knows the monsters (your list under *Monsters*, or meowdb data) one line per monster ("45× Horny
+  Mushroom"), solo and party kills together. Mobs are named solo by the exact EXP per kill (an EXP event multiplier
+  is detected).
+- **Kills in a party**: your kill gives a white "You received EXP (+23)" and a party member's kill a yellow one,
+  usually smaller ("+15": your share without any damage of yours). Each comes with a yellow "Bonus EXP for PARTY
+  (+2)" line under it, and the bar gains both. Both kinds count as kills; the Kills panel shows how many were your
+  party's ("By your party"), and the EXP panel the party bonus so far ("Party bonus +169 · 4.5% of gained"). The
+  tracker tells shared kills from solo ones by the yellow lines, the party panel under the minimap (no other member
+  with a lit HP bar: solo), the bonus on the bar, and whether the amounts repeat the map's solo amounts. A partner
+  who is AFK or on another map makes your kills solo again. Without a monster list, party kills are one line per
+  amount too ("40× 23 EXP · party"; amounts seen only once or twice, from a damage split, share one "party kills"
+  line). With one, they are named from the share bands of the party formula: always "≈", and "≈ Horny Mushroom or
+  Zombie Mushroom" when the share fits two (never a guess). The Kills panel shows "Party: sharing EXP", "partner
+  away" and so on while in a party.
   **In a party, keep the minimap and the party panel under it uncovered** (no inventory or other window over
   them): the panel is the surest sign of who can share your EXP, and it is only read while it can be seen. Without
   it the tracker falls back on the bar and the amounts, which take a few kills to notice a partner going AFK or
   coming back.
   `sessions.jsonl` keeps the EXP per kill for each map (solo and party kills apart, with each stretch of party
-  play), so earlier sessions can be named later too. The bonus line's wording is not known yet: it is a setting
-  (`PickupPatterns.BonusExp`), and until it is read the bar's extra EXP is used instead.
+  play), the party bonus and your party's kills, so earlier sessions can be named later too. The bonus line's
+  wording is a setting (`PickupPatterns.BonusExp`); when a bonus line isn't read, the bar's extra EXP is used.
 - **Ctrl+Shift+F10** (or *Arrange panels* on the Overview or *Display* page) toggles arrange mode. In arrange mode, drag the
   panels; they then stay put relative to the game window. They snap to the edges of nearby panels and of the
   game window, otherwise to a grid (hold Alt to place freely). A panel dropped just under another one hangs
