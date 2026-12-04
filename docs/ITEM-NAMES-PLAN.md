@@ -76,6 +76,30 @@ The price book already holds item names, so it becomes the vocabulary. Every ite
 readings snap to, as in B. B's per-map list is shorter, so here the "clearly beats the second best" margin is
 stricter.
 
+**C0. Fuzzy snapping first.** *in progress (2026-12-04)*. Every drop reading is matched against the list of real
+names before anything else guesses, so aliases (`ReadAs`) only have to cover what this can't settle. The list is
+the price book, the imported potions and food, and the drops named in the monster list. In order:
+
+1. **Exact name** (ignoring case): take it. Later also an exact `ReadAs` alias, which is a confirmed answer.
+2. **Closest name:** a weighted edit distance from the reading to each name, where
+   - a known letter costs nothing, and '?' stands for one or two letters for free (or for none, at a small cost);
+   - a look-alike costs a quarter: `l I 1 | !`, `0 o u`, `g q 9`, `s 5`, `b 8`, and `rn ↔ m`, `aa ↔ oo`,
+     `cl ↔ d`, `vv ↔ w`;
+   - a missing or extra space or punctuation mark costs a half, any other letter one;
+   - a cut start (A2) skips the start of the name for a quarter: from any letter when the reading starts with '?'
+     or lower case and has at least 5 known letters, else from a word with at least 4;
+   - a name the game cut short ("Green Mushroo", or anything from a "..." on) may stop early for a half, when the
+     reading is at least 10 characters long, '?' included (the game cuts by width, not by what was read).
+
+   The reading takes the closest name when that costs at most ¾ plus one per 8 known letters, and the second
+   closest costs at least one more. Readings with fewer than 3 known letters never snap.
+3. **Neither:** the reading is counted as today, merging with earlier readings (`FuzzyText.SameName`).
+
+A snapped line keeps the real name, also when a later reading with more letters joins it. Two names that differ
+in a real letter ("Blue Snail Shell", "Red Snail Shell") stay apart, because only look-alikes are cheap. Items
+not in any list yet are unchanged, so this only helps once the price book has names: importing a CSV, or typing a
+price in.
+
 - **Import:** *done (2026-12-02)* for `Name,NpcSell,NpcBuy` (see README); `Tab`, `Maps` and `ReadAs` are still to
   come. A *Prices → Import* button reads a CSV with one item per line (the prices below are made-up examples):
 
@@ -101,6 +125,8 @@ stricter.
 
 ## 5. Steps
 
+0. **C0: fuzzy snapping to the known names, with tests.** *In progress.* Works with the price book that exists
+   today, and needs nothing from A.
 1. **A1–A3, A5 with tests.** Can start now. Fixes most of the table: Squishy Liquid, Blue Snail Shell,
    Mushroom/Pumpkin, Arrows, Spore.
 2. **A4: learned names.**
@@ -108,8 +134,10 @@ stricter.
    still leaves items off the map lists, and manual prices.
 4. **B: meowdb vocabulary and prices**, once approved (see the NiaDB request of 2026-12-01).
 
-## 6. Questions for the user
+## 6. Decisions (user, 2026-12-04)
 
-1. Is a CSV that you edit (in Excel or Notepad) fine for Part C, or would you rather edit the list inside the app?
-2. When a reading fits no known name, should the Drops list show it as read (with "?") or group these under
-   "unrecognised"?
+1. **Both:** import a CSV for the full list, and add single items inside the app (*Prices → Add item*: name,
+   tab, NPC sell, NPC buy; also reachable from a Drops line via "merge into…" when the name isn't known yet).
+   Items added by hand go into the same price book as imported ones and are exported with them.
+2. **Unmatched readings are shown as read** (marked "?"), not grouped away. They stay visible so the matching
+   can be improved later, and *Export names read* includes them.

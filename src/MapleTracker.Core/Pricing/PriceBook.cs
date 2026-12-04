@@ -30,6 +30,10 @@ public sealed class PriceBook
 
     public IReadOnlyCollection<ItemPrice> All => _prices.Values;
 
+    /// <summary>Every item name this book knows: its own, and the imported potions and food.</summary>
+    public IEnumerable<string> Names =>
+        _prices.Values.Select(p => p.Item).ToList().Concat(Consumables?.Items.Select(i => i.Name) ?? []);
+
     /// <summary>The imported potions and food. They fill in prices the book doesn't have.</summary>
     public ConsumableCatalog? Consumables { get; set; }
 

@@ -2,38 +2,43 @@ using MapleTracker.Core.Parsing;
 
 namespace MapleTracker.Core.Tracking;
 
-public sealed record DropEntry(string Item, long Count, string? Tab, DateTimeOffset LastSeen);
+/// <param name="Known">The name is a real item name (snapped to the known names, <see cref="ItemNameMatcher"/>), not just as read.</param>
+public sealed record DropEntry(string Item, long Count, string? Tab, DateTimeOffset LastSeen, bool Known = false);
 
 /// <summary>
 /// Counts items from pickup messages (best effort: a line can be missed while looting heavily).
 /// Names are read imperfectly, so a reading counts towards an item it can be a reading of
 /// (<see cref="FuzzyText.SameName"/>): '?' for characters that weren't recognised ("Tree Bran?", "??en Mushroo"),
-/// or the start of the line hidden behind scenery ("Bran??"). The most complete spelling is shown.
+/// or the start of the line hidden behind scenery ("Bran??"). The most complete spelling is shown, unless the line
+/// has a known name: that one stays.
 /// </summary>
 public sealed class DropTracker(TimeProvider? time = null)
 {
     private readonly TimeProvider _time = time ?? TimeProvider.System;
     private readonly List<DropEntry> _drops = [];
 
-    public void Add(string item, long count, string? tab)
+    /// <param name="known">Whether <paramref name="item"/> is a real item name rather than a reading.</param>
+    public void Add(string item, long count, string? tab, bool known = false)
     {
         var name = item.Trim();
         if (name.Length == 0 || count <= 0) return;
         // An exact match first; else the item with the most pickups that this can be a reading of.
         var i = _drops.FindIndex(e => string.Equals(e.Item, name, StringComparison.OrdinalIgnoreCase));
+        // A known name doesn't join another known item that it merely looks like ("Snail Shell" isn't "Red Snail Shell").
         if (i < 0)
             i = _drops.Select((e, index) => (e, index))
-                .Where(x => FuzzyText.SameName(x.e.Item, name, allowCutStart: true))
+                .Where(x => !(known && x.e.Known) && FuzzyText.SameName(x.e.Item, name, allowCutStart: true))
                 .OrderByDescending(x => x.e.Count).Select(x => x.index).DefaultIfEmpty(-1).First();
         if (i < 0)
         {
-            _drops.Add(new DropEntry(name, count, tab, _time.GetUtcNow()));
+            _drops.Add(new DropEntry(name, count, tab, _time.GetUtcNow(), known));
             return;
         }
         var e = _drops[i];
         _drops[i] = e with
         {
-            Item = FuzzyText.Quality(name) > FuzzyText.Quality(e.Item) ? name : e.Item,
+            Item = e.Known ? e.Item : known || FuzzyText.Quality(name) > FuzzyText.Quality(e.Item) ? name : e.Item,
+            Known = e.Known || known,
             Count = e.Count + count,
             LastSeen = _time.GetUtcNow(),
             Tab = tab is not null && FuzzyText.Unknown(tab) <= FuzzyText.Unknown(e.Tab) ? tab : e.Tab ?? tab,
