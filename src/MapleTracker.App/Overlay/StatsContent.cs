@@ -13,7 +13,8 @@ internal sealed record StatsExtras(
     LevelEta? Eta = null,
     IReadOnlyList<TrendPoint>? ExpTrend = null,
     IReadOnlyList<TrendPoint>? MesoTrend = null,
-    IReadOnlyList<GoalProgress>? Goals = null)
+    IReadOnlyList<GoalProgress>? Goals = null,
+    Func<string, System.Windows.Media.ImageSource?>? Icons = null)
 {
     public static readonly StatsExtras None = new();
 }
@@ -38,8 +39,9 @@ internal static class StatsContent
     /// <param name="maxLines">The most drop and kill lines to list.</param>
     /// <param name="trends">Draw the trend lines (full panels and the stats window; off in Settings → Display).</param>
     /// <param name="mapMobs">What the Map section says about the map's monsters (<see cref="MapMobs"/>).</param>
+    /// <param name="window">For the stats window (every drop, scrolling) rather than the overlay (a grid that stops growing).</param>
     public static IReadOnlyList<StatsSection> Build(SessionSnapshot s, string mapMobs, EngineStatus? status,
-        IReadOnlyList<StatTimerSnapshot> timers, int maxLines, StatsExtras? extras = null, bool trends = false)
+        IReadOnlyList<StatTimerSnapshot> timers, int maxLines, StatsExtras? extras = null, bool trends = false, bool window = false)
     {
         extras ??= StatsExtras.None;
         var exp = s.Exp;
@@ -89,7 +91,7 @@ internal static class StatsContent
         [
             new("exp", "EXP", expRows),
             new("mesos", "Mesos", mesoRows),
-            new("drops", "Drops", DropRows(s.Drops, maxLines)),
+            new("drops", "Drops", DropRows(s.Drops, window, extras.Icons)),
             new("profit", "Profit", profitRows),
             new("timers", "Timers", TimerRows(timers)),
             new("kills", "Kills", KillRows(s.Kills, maxLines)),
@@ -142,16 +144,19 @@ internal static class StatsContent
 
     public const string NotCountedTip = "Not counted: Remove consumables from profit is on.";
 
-    private static List<StatRow> DropRows(IReadOnlyList<DropLine> drops, int maxLines)
+    /// <summary>The total, then a grid of item icons, the most picked up first (<see cref="DropGrid"/>).</summary>
+    private static List<StatRow> DropRows(IReadOnlyList<DropLine> drops, bool window, Func<string, System.Windows.Media.ImageSource?>? icons)
     {
         if (drops.Count == 0) return [StatRow.Note("No drops yet")];
-        var rows = new List<StatRow> { StatRow.Hero(Format.Number(drops.Sum(d => d.Count)), "items picked up") };
-        rows.AddRange(drops.Take(maxLines).Select(d => StatRow.Item($"{Format.Number(d.Count)}×", d.Item,
-            string.Join(" · ", new[] { d.NpcValue is { } v ? Format.Compact(v) : null, d.BetterChannel }.Where(x => x is not null)),
-            muted: !d.Counted, tip: d.Counted ? null : NotCountedTip)));
-        if (drops.Count > maxLines) rows.Add(StatRow.Note($"+{drops.Count - maxLines} more"));
-        return rows;
+        var cells = drops.OrderByDescending(d => d.Count).ThenBy(d => d.Item, StringComparer.OrdinalIgnoreCase)
+            .Select(d => new DropCell(d.Item, d.Count, icons?.Invoke(d.Item), d.Counted, DropTip(d))).ToList();
+        return [StatRow.Hero(Format.Number(drops.Sum(d => d.Count)), "items picked up"), StatRow.Grid(cells, window)];
     }
+
+    /// <summary>"Snail Shell · 5x · NPC 5 · FM –", and why it doesn't count when it doesn't.</summary>
+    internal static string DropTip(DropLine d) =>
+        $"{d.Item} · {Format.Number(d.Count)}x · NPC {(d.NpcValue is { } n ? Format.Compact(n) : "–")} · FM {(d.FreeMarketValue is { } f ? Format.Compact(f) : "–")}" +
+        (d.Counted ? "" : "\n" + NotCountedTip);
 
     /// <summary>
     /// Kills this session, over all maps: one line per EXP amount ("5× 10 EXP"), or per mob once mob data names

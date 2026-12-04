@@ -165,20 +165,23 @@ internal enum RowKind
 
     /// <summary>A trend line (sparkline) of the last hour, the full width of the section.</summary>
     Trend,
+
+    /// <summary>The Drops grid of item icons (<see cref="Overlay.DropGrid"/>), the full width of the section.</summary>
+    DropGrid,
 }
 
 /// <summary>One line of a stats section. Shown the same way in the panels and the stats window.</summary>
-/// <param name="Muted">Shown greyed out with its detail struck through (a drop that doesn't count towards profit).</param>
-/// <param name="Tip">Hover text (only where the mouse reaches it: the stats window).</param>
+/// <param name="Cells">The drops of a <see cref="RowKind.DropGrid"/> row; <paramref name="Window"/>: drawn for a window, not the overlay.</param>
 internal sealed record StatRow(RowKind Kind, string Label, string Value, string? Detail = null,
-    IReadOnlyList<Core.Tracking.TrendPoint>? Trend = null, bool Muted = false, string? Tip = null)
+    IReadOnlyList<Core.Tracking.TrendPoint>? Trend = null,
+    IReadOnlyList<Overlay.DropCell>? Cells = null, bool Window = false)
 {
+    public static StatRow Grid(IReadOnlyList<Overlay.DropCell> cells, bool window) => new(RowKind.DropGrid, "", "", Cells: cells, Window: window);
     public static StatRow TrendLine(IReadOnlyList<Core.Tracking.TrendPoint> points) => new(RowKind.Trend, "", "", Trend: points);
     public static StatRow Stat(string label, string value) => new(RowKind.Stat, label, value);
     public static StatRow Hero(string value, string caption) => new(RowKind.Hero, caption, value);
     public static StatRow Sub(string label, string value) => new(RowKind.Sub, label, value);
-    public static StatRow Item(string count, string name, string? detail = null, bool muted = false, string? tip = null) =>
-        new(RowKind.Item, count, name, detail, Muted: muted, Tip: tip);
+    public static StatRow Item(string count, string name, string? detail = null) => new(RowKind.Item, count, name, detail);
     public static StatRow Heading(string label, string value) => new(RowKind.Heading, label, value);
     public static StatRow Note(string text) => new(RowKind.Note, "", text);
 }
@@ -226,7 +229,7 @@ internal static class StatRowsView
                     Text = row.Label,
                     FontSize = size,
                     FontWeight = FontWeights.SemiBold,
-                    Foreground = row.Muted ? Palette.TextMuted : accent,
+                    Foreground = accent,
                     MinWidth = size * 2.6,
                     TextAlignment = TextAlignment.Right,
                     Margin = new Thickness(0, 0, size * 0.6, 0),
@@ -236,12 +239,10 @@ internal static class StatRowsView
                 if (row.Detail is { Length: > 0 } detail)
                 {
                     var d = new TextBlock { Text = detail, FontSize = size * 0.92, Foreground = Palette.TextMuted, Margin = new Thickness(size * 0.8, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
-                    if (row.Muted) d.TextDecorations = TextDecorations.Strikethrough;
                     DockPanel.SetDock(d, Dock.Right);
                     line.Children.Add(d);
                 }
-                line.Children.Add(new TextBlock { Text = row.Value, FontSize = size, Foreground = row.Muted ? Palette.TextMuted : Palette.Text, TextTrimming = TextTrimming.CharacterEllipsis });
-                if (row.Tip is { } tip) line.ToolTip = tip;
+                line.Children.Add(new TextBlock { Text = row.Value, FontSize = size, Foreground = Palette.Text, TextTrimming = TextTrimming.CharacterEllipsis });
                 yield return Span(line);
                 break;
             }
@@ -264,6 +265,9 @@ internal static class StatRowsView
                 yield return Span(trend);
                 break;
             }
+            case RowKind.DropGrid:
+                yield return Span(Overlay.DropGrid.Build(row.Cells ?? [], overlay: !row.Window, size));
+                break;
             case RowKind.Note:
                 yield return Span(new TextBlock
                 {

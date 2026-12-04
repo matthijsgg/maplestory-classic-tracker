@@ -32,6 +32,7 @@ internal sealed class TrackerApp : Application
     private GameDataClient _gameDataClient = null!;
     private GameDataStore? _gameData; // once loaded, in the background after start
     private bool _gameDataLoading;
+    private ItemIcons _icons = null!;
     private MeowDbClient _meowDb = null!;
     private GatedHttpClient _http = null!;
     private TrackerSession _session = null!;
@@ -91,6 +92,7 @@ internal sealed class TrackerApp : Application
         _http = new GatedHttpClient();
         _gameDataClient = new GameDataClient(_settings.GameData, _http, GameDataClient.DefaultCacheRoot,
             saveSettings: () => Dispatcher.BeginInvoke(Save));
+        _icons = new ItemIcons(() => _gameData);
         _gameDataClient.StatusChanged += () => Dispatcher.BeginInvoke(() => _mainWindow.GameDataChanged());
         _meowDb = new MeowDbClient(_settings.MeowDb, _http,
             new PageCache(Path.Combine(AppInfo.CacheDirectory, "meowdb"), CacheMaxAge.Default, TimeProvider.System),
@@ -575,14 +577,14 @@ internal sealed class TrackerApp : Application
             SaveGoals();
         }
 
-        var extras = new StatsExtras(eta, _trends.Exp, _trends.Mesos, _goalProgress);
+        var extras = new StatsExtras(eta, _trends.Exp, _trends.Mesos, _goalProgress, _icons.For);
         var mobs = snapshot.MapName is { } map ? _gameData?.MobsOnMap(map) : null;
         var mapMobs = StatsContent.MapMobs(mobs, _gameData is not null, snapshot.MapName is not null);
         var trends = _settings.Overlay.ShowTrends;
         _overlay.Refresh(StatsContent.Build(snapshot, mapMobs, _lastStatus, timers, maxLines: 8, extras, trends && !_settings.Overlay.Compact),
             StatsContent.CompactLines(snapshot, timers, extras));
         if (_statsWindow is { IsVisible: true } w)
-            w.Refresh(StatsContent.Build(snapshot, mapMobs, _lastStatus, timers, maxLines: 30, extras, trends), timers, _overlay.IsVisible, _lastStatus);
+            w.Refresh(StatsContent.Build(snapshot, mapMobs, _lastStatus, timers, maxLines: 30, extras, trends, window: true), timers, _overlay.IsVisible, _lastStatus);
         _mainWindow.ShowLive(new LiveView(snapshot, _session.StartedAt, timers, _lastStatus, eta, _trends, _goalProgress));
         WriteDiagnostics(snapshot);
     }
