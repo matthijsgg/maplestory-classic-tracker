@@ -8,7 +8,8 @@ public sealed record SlotIcon(string Item, Frame Image);
 /// <param name="Item">The item the slot holds; null when no icon fits clearly.</param>
 /// <param name="Score">The best icon's mean colour difference (0–255); lower is closer.</param>
 /// <param name="Second">The next best item's score.</param>
-public sealed record SlotIconMatch(string? Item, string? Closest, double Score, double Second);
+/// <param name="Icon">The closest icon, and where it sits in the slot's icon area (its top left), to draw it again.</param>
+public sealed record SlotIconMatch(string? Item, string? Closest, double Score, double Second, Frame? Icon = null, (int X, int Y) At = default);
 
 /// <summary>
 /// Names a quick slot's item by comparing the slot's picture (<see cref="QuickSlotReading.Icon"/>, in game pixels,
@@ -37,26 +38,38 @@ public static class QuickSlotIconMatcher
     /// </summary>
     public const double MaxScore = 14, MinLead = 8;
 
-    public static SlotIconMatch Match(QuickSlotReading slot, IReadOnlyList<SlotIcon> icons)
+    /// <summary>
+    /// The same in the stretched 1920×1080 mode, where the slot is blurred and the icons aren't: on the player's frames
+    /// meat scored about 10 (next item 43) and Lemon 15–16 (next 57).
+    /// </summary>
+    public const double StretchedMaxScore = 26, StretchedMinLead = 14;
+
+    /// <param name="stretched">The slot is from the stretched picture: looser thresholds.</param>
+    public static SlotIconMatch Match(QuickSlotReading slot, IReadOnlyList<SlotIcon> icons, bool stretched = false)
     {
         // An item can have two icons (two "Lemon"s): the second best is the best other item.
         var scores = icons
-            .Select(i => (i.Item, Score: Score(slot.Icon, slot.IconMask, i.Image)))
+            .Select(i => (i.Item, i.Image, Fit: Place(slot.Icon, slot.IconMask, i.Image)))
             .GroupBy(x => x.Item, StringComparer.OrdinalIgnoreCase)
-            .Select(g => (Item: g.Key, Score: g.Min(x => x.Score)))
-            .OrderBy(x => x.Score)
+            .Select(g => g.MinBy(x => x.Fit.Score))
+            .OrderBy(x => x.Fit.Score)
             .ToList();
         if (scores.Count == 0) return new SlotIconMatch(null, null, double.MaxValue, double.MaxValue);
         var best = scores[0];
-        var second = scores.Count > 1 ? scores[1].Score : double.MaxValue;
-        var clear = best.Score <= MaxScore && second - best.Score >= MinLead;
-        return new SlotIconMatch(clear ? best.Item : null, best.Item, best.Score, second);
+        var second = scores.Count > 1 ? scores[1].Fit.Score : double.MaxValue;
+        var clear = best.Fit.Score <= (stretched ? StretchedMaxScore : MaxScore) &&
+                    second - best.Fit.Score >= (stretched ? StretchedMinLead : MinLead);
+        return new SlotIconMatch(clear ? best.Item : null, best.Item, best.Fit.Score, second, best.Image, best.Fit.At);
     }
 
     /// <summary>The lowest mean colour difference over every placement of <paramref name="icon"/> in the slot.</summary>
-    public static double Score(Frame slot, bool[] mask, Frame icon)
+    public static double Score(Frame slot, bool[] mask, Frame icon) => Place(slot, mask, icon).Score;
+
+    /// <summary>The placement of <paramref name="icon"/> in the slot that fits best, and its mean colour difference.</summary>
+    public static (double Score, (int X, int Y) At) Place(Frame slot, bool[] mask, Frame icon)
     {
         var best = double.MaxValue;
+        var at = (0, 0);
         var cx = (slot.Width - icon.Width) / 2;
         var cy = (slot.Height - icon.Height) / 2;
         for (var oy = cy - MaxShift; oy <= cy + MaxShift; oy++)
@@ -80,8 +93,8 @@ public static class QuickSlotIconMatcher
                     n++;
                 }
             }
-            if (n >= MinPixels) best = Math.Min(best, sum / (3.0 * n));
+            if (n >= MinPixels && sum / (3.0 * n) < best) (best, at) = (sum / (3.0 * n), (ox, oy));
         }
-        return best;
+        return (best, at);
     }
 }
