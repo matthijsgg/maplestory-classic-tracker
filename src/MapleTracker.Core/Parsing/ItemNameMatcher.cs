@@ -153,8 +153,12 @@ public static class ItemNameMatcher
         _ => null,
     };
 
-    /// <summary>Letter groups read as other letter groups: "rn" for "m", "aa" for "oo".</summary>
-    private static readonly (string, string)[] Pairs = [("rn", "m"), ("cl", "d"), ("vv", "w"), ("aa", "oo")];
+    /// <summary>
+    /// Letter groups read as other letter groups: "rn" for "m", "aa" for "oo", and a U broken at the bottom into
+    /// its stem and its hook ("Charm of the IJ..." for "Charm of the U...").
+    /// </summary>
+    private static readonly (string, string)[] Pairs =
+        [("rn", "m"), ("cl", "d"), ("vv", "w"), ("aa", "oo"), ("ij", "u"), ("lj", "u")];
 
     /// <summary>Whether <paramref name="x"/> at <paramref name="xi"/> and <paramref name="y"/> at <paramref name="yi"/> are a look-alike pair, either way round.</summary>
     private static bool Pair(string x, int xi, int xLen, string y, int yi, int yLen)
