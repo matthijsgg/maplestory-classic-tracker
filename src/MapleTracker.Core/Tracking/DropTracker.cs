@@ -9,8 +9,8 @@ public sealed record DropEntry(string Item, long Count, string? Tab, DateTimeOff
 /// Counts items from pickup messages (best effort: a line can be missed while looting heavily).
 /// Names are read imperfectly, so a reading counts towards an item it can be a reading of
 /// (<see cref="FuzzyText.SameName"/>): '?' for characters that weren't recognised ("Tree Bran?", "??en Mushroo"),
-/// or the start of the line hidden behind scenery ("Bran??"). The most complete spelling is shown, unless the line
-/// has a known name: that one stays.
+/// or the start of the line hidden behind scenery ("Bran??", or inside a word: "iece" when only one item of the session
+/// ends like that). The most complete spelling is shown, unless the line has a known name: that one stays.
 /// </summary>
 public sealed class DropTracker(TimeProvider? time = null)
 {
@@ -29,6 +29,9 @@ public sealed class DropTracker(TimeProvider? time = null)
             i = _drops.Select((e, index) => (e, index))
                 .Where(x => !(known && x.e.Known) && FuzzyText.SameName(x.e.Item, name, allowCutStart: true))
                 .OrderByDescending(x => x.e.Count).Select(x => x.index).DefaultIfEmpty(-1).First();
+        // A reading cut inside a word ("iece", "s Leg") joins the one item of this session it can be the end of.
+        if (i < 0 && !known && _drops.Select((e, index) => (e, index)).Where(x => FuzzyText.EndOf(name, x.e.Item)).ToList() is [var only])
+            i = only.index;
         if (i < 0)
         {
             _drops.Add(new DropEntry(name, count, tab, _time.GetUtcNow(), known));

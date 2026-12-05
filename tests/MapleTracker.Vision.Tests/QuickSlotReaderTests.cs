@@ -72,6 +72,23 @@ public class QuickSlotReaderTests
         Assert.Equal(reads[0].Slot.Column + 1, reads[1].Slot.Column);
     }
 
+    [Fact]
+    public void A_slot_like_box_on_a_light_window_is_no_quick_slot()
+    {
+        // The Character Stat window's cells have the slot border's colour on a light blue window (seen with a
+        // controller, whose layout has no quick slot panel): no dark gaps around them, so no slot.
+        var f = new Frame(300, 300, new byte[300 * 300 * 4]);
+        Fill(f, 0, 0, 300, 300, 0x5A, 0x88, 0xB6);
+        DrawSlot(f, 100, 200, ["1", "5", "0"]);
+        Assert.Null(QuickSlotReader.Find(f));
+        Assert.Null(QuickSlotReader.Find(f, stretched: true));
+
+        // The same box with the panel's background on its left and above it is one.
+        Fill(f, 90, 190, 10, 40, 0x17, 0x17, 0x17);
+        Fill(f, 90, 190, 50, 10, 0x17, 0x17, 0x17);
+        Assert.NotNull(QuickSlotReader.Find(f));
+    }
+
     private static readonly Dictionary<string, string[]> Glyphs = new()
     {
         ["1"] = ["..#", "###", "..#", "..#", "..#", "..#", "..#", "..#", "..#"],

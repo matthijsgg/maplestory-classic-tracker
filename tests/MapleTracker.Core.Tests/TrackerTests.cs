@@ -156,6 +156,26 @@ public class DropTrackerTests
     }
 
     [Fact]
+    public void A_line_cut_inside_a_word_joins_the_one_item_it_can_be_the_end_of()
+    {
+        // From the session of 2026-12-04 (Damp Forest): the start of these lines was hidden, and with every item the
+        // game data knows, no single name fit them. Among this session's items, one does.
+        var drops = new DropTracker();
+        foreach (var name in new[] { "Octopus Leg", "Jr. Necki Skin", "Pumpkin Piece", "Omok Piece: Slime", "Red Potion", "Orange Potion" })
+            drops.Add(name, 10, "Etc", known: true);
+        foreach (var name in new[] { "s Leg", "Leg", "c?opus Leg", "kin", "l Skin", "iece", "ed Potion" })
+            drops.Add(name, 1, "Etc");
+        drops.Add("ws", 1, "Use"); // too little to go on
+
+        Assert.Equal(13, drops.Entries.Single(e => e.Item == "Octopus Leg").Count);
+        Assert.Equal(12, drops.Entries.Single(e => e.Item == "Jr. Necki Skin").Count);
+        Assert.Equal(11, drops.Entries.Single(e => e.Item == "Pumpkin Piece").Count);
+        Assert.Equal(11, drops.Entries.Single(e => e.Item == "Red Potion").Count);
+        Assert.Equal(10, drops.Entries.Single(e => e.Item == "Omok Piece: Slime").Count);
+        Assert.Contains(drops.Entries, e => e.Item == "ws");
+    }
+
+    [Fact]
     public void Known_characters_must_match()
     {
         var drops = new DropTracker();

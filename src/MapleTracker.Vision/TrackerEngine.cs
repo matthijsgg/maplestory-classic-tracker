@@ -114,7 +114,10 @@ public sealed class TrackerEngine
     private readonly ScreenshotPolicy _screenshots = new();
     private TrackerSession? _shotSession;
     private int? _prevHp, _prevMp;
-    private string? _prevMap, _mapCandidate;
+    private string? _prevMap;
+
+    /// <summary>The last minimap readings, newest last (<see cref="MapConfirmed"/>).</summary>
+    private readonly List<string> _mapReadings = [];
     private int _prevLevelUps, _prevDeaths;
     private long _prevBonusUnread;
     private DateTimeOffset _lastPartyRead = DateTimeOffset.MinValue;
@@ -283,9 +286,7 @@ public sealed class TrackerEngine
                 if (await _minimap.ReadAreaAsync(copy, area, _minimapTitle) is { } map)
                 {
                     mapRead = map.Region == map.Map ? map.Map : $"{map.Region}: {map.Map}";
-                    // A new name counts once it is read twice in a row (OCR now and then drops an "I").
-                    if (mapRead == _mapCandidate) session.FeedMapName(mapRead);
-                    _mapCandidate = mapRead;
+                    if (MapConfirmed(_mapReadings, mapRead)) session.FeedMapName(mapRead);
                 }
                 _minimapGate.ReadDone(sw.Elapsed);
             }
@@ -497,6 +498,18 @@ public sealed class TrackerEngine
     }
 
     /// <summary>A rise larger than natural regeneration: a potion (or a heal).</summary>
+    /// <summary>
+    /// Whether a minimap reading counts: a new name counts once it is read twice out of the last three reads (OCR now
+    /// and then drops an "I", or reads one name two ways by turns: "Sleepywoorl", "Sleepywoot", "Sleepywoorl").
+    /// </summary>
+    internal static bool MapConfirmed(List<string> readings, string read)
+    {
+        var confirmed = readings.Contains(read);
+        readings.Add(read);
+        if (readings.Count > 2) readings.RemoveAt(0);
+        return confirmed;
+    }
+
     private static bool Jumped(int? before, int? now, int? max) =>
         before is { } b && now is { } n && max is { } m && m > 0 && n - b >= Math.Max(30, m * 0.04);
 
@@ -511,7 +524,8 @@ public sealed class TrackerEngine
             layout = _layout;
         var title = await MinimapReader.FindTitleAsync(_ocr, frame, lines);
         var label = await InventoryMesoReader.FindLabelAsync(_ocr, frame, lines);
-        var quickSlots = QuickSlotReader.Find(frame, stretched: _stretch is not null);
+        // The keyboard layout's quick slots, or the controller layout's button pad in their place.
+        var quickSlots = QuickSlotReader.Find(frame, stretched: _stretch is not null) ?? ControllerPad.Find(frame);
         var shop = ShopWindowReader.IsOpen(lines);
         if (shop && !_shopOpen) _shopOpened = true;
         _shopOpen = shop;

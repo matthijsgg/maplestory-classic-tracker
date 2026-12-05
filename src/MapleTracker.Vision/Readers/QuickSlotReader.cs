@@ -13,7 +13,9 @@ public sealed record QuickSlot(int Column, int Row, PixelRect Box)
 
 /// <summary>The quick slot panel, and which of its slots hold items now.</summary>
 /// <param name="Bounds">The item slots found, together (what is copied to read them), in the game window.</param>
-public sealed record QuickSlotPanel(PixelRect Bounds, IReadOnlyList<QuickSlot> Slots);
+/// <param name="Pad">The controller layout's button pad (<see cref="ControllerPad"/>): all eight buttons are slots, and
+/// one showing a pink button holds nothing to read.</param>
+public sealed record QuickSlotPanel(PixelRect Bounds, IReadOnlyList<QuickSlot> Slots, bool Pad = false);
 
 /// <param name="Count">The stack count; null when there is none or a digit is unknown.</param>
 /// <param name="CountText">The digits as read, '?' for an unknown one; empty when no count is shown.</param>
@@ -165,6 +167,7 @@ public static class QuickSlotReader
             var x = slot.Box.X - panel.Bounds.X;
             var y = slot.Box.Y - panel.Bounds.Y;
             if (x < 0 || y < 0 || x + SlotWidth > crop.Width || y + SlotHeight > crop.Height) continue;
+            if (panel.Pad && ControllerPad.ShowsButton(crop, x, y)) continue;
             if (stretch is not null)
             {
                 result.Add(ReadStretched(crop, panel, slot, x, y, stretch, name, cache));
@@ -221,7 +224,24 @@ public static class QuickSlotReader
         var run = 0;
         for (var i = 3; i < 29; i++)
             if (Border(x + i, y, stretched ? StretchedTopTolerance : 0)) run++;
-        return run >= 8;
+        return run >= 8 && InPanel(f, x, y);
+    }
+
+    /// <summary>
+    /// The panel's dark background shows beside the slot and above or below it: the quick slots are a grid with gaps
+    /// between them, so every slot has a neighbour across a gap both ways. Lone slot-like boxes elsewhere (the cells
+    /// of the Character Stat window, say) sit on a light window and don't count.
+    /// </summary>
+    private static bool InPanel(Frame f, int x, int y)
+    {
+        var midX = x + SlotWidth / 2;
+        var midY = y + SlotHeight / 2;
+        // Two pixels into each gap, past the border's blur in the stretched picture.
+        var beside = Dark(f, x - 2, midY) && Dark(f, x - 3, midY) ||
+                     Dark(f, x + SlotWidth + 1, midY) && Dark(f, x + SlotWidth + 2, midY);
+        var aboveOrBelow = Dark(f, midX, y - 2) && Dark(f, midX, y - 3) ||
+                           Dark(f, midX, y + SlotHeight + 1) && Dark(f, midX, y + SlotHeight + 2);
+        return beside && aboveOrBelow;
     }
 
     /// <summary>|ΔR|+|ΔG|+|ΔB| from a colour; past the frame's edge, as far as can be.</summary>
