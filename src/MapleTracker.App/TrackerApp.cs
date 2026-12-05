@@ -62,6 +62,10 @@ internal sealed class TrackerApp : Application
     private bool _mainWindowClosed;
 
     private static readonly string DiagPath = Path.Combine(AppInfo.SettingsDirectory, "diag.log");
+    private static readonly string DiagPreviousPath = Path.Combine(AppInfo.SettingsDirectory, "diag.previous.log");
+    /// <summary>diag.log rolls over to diag.previous.log past this size, so the two never pass twice this.</summary>
+    private const long MaxDiagBytes = 5 * 1024 * 1024;
+    private static bool _diagRotatedThisRun;
     private static readonly string DiagFramesDirectory = Path.Combine(AppInfo.SettingsDirectory, "diag-frames");
 
     public TrackerApp(bool diagnostics)
@@ -432,6 +436,12 @@ internal sealed class TrackerApp : Application
         if (_engine is null) return; // applied when the engine starts
         _engine.DiagnosticsDirectory = on ? DiagFramesDirectory : null;
         if (!on) return;
+        // Each run starts its own diag.log; the run before is kept as diag.previous.log.
+        if (!_diagRotatedThisRun)
+        {
+            _diagRotatedThisRun = true;
+            RotateDiag();
+        }
         AppendDiag(new
         {
             started = DateTimeOffset.Now,
@@ -508,9 +518,22 @@ internal sealed class TrackerApp : Application
         try
         {
             Directory.CreateDirectory(AppInfo.SettingsDirectory);
+            if (new FileInfo(DiagPath) is { Exists: true, Length: > MaxDiagBytes }) RotateDiag();
             File.AppendAllText(DiagPath, System.Text.Json.JsonSerializer.Serialize(entry) + Environment.NewLine);
         }
         catch (IOException)
+        {
+        }
+    }
+
+    /// <summary>Moves diag.log to diag.previous.log (replacing it), so the next entry starts a new file.</summary>
+    private static void RotateDiag()
+    {
+        try
+        {
+            if (File.Exists(DiagPath)) File.Move(DiagPath, DiagPreviousPath, overwrite: true);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
         }
     }

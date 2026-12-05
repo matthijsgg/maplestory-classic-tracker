@@ -205,7 +205,9 @@ dotnet test
   - `build <manifest> <out.json>` rebuilds the digit templates (`tools/MapleTracker.Calibrate/status-font.manifest.json`).
 - `tools/FakeGame` shows screenshots in a window titled "MapleStory", for end-to-end runs without the game.
 - **Diagnostics** (tray menu → *Diagnostics: save log and screenshots*, remembered between restarts; or start
-  with `--diag`): every 5 s the app writes what it reads, including the raw text, to `diag.log`. It also saves
+  with `--diag`): every 5 s the app writes what it reads, including the raw text, to `diag.log`. Each start of
+  the app begins a new `diag.log` and keeps the one before as `diag.previous.log`; a log that passes 5 MB rolls
+  over the same way, so the two together stay under 10 MB. It also saves
   screenshots of the game window to `diag-frames` at useful moments: unrecognized pickup messages, a potion
   being used (HP/MP jumps), the open inventory, a new map, a level-up or death, an unreadable status bar, and
   after 10 quiet minutes. Each kind backs off (1, 2, 4… minutes, up to 30), the file name says why it was

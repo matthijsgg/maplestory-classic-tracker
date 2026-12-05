@@ -1038,7 +1038,8 @@ internal sealed partial class SettingsWindow : Window
                                               "the data folder; nothing is sent anywhere. Also in the tray menu.",
             _diag,
             Hint("Writes what MapleTracker reads to diag.log every 5 seconds, and saves screenshots of the game window at " +
-                 "useful moments (pickups, inventory, potions, new map, level-up) to diag-frames. Stays on until you untick it."),
+                 "useful moments (pickups, inventory, potions, new map, level-up) to diag-frames. Each start begins a new " +
+                 "diag.log; the one before is kept as diag.previous.log (also when it passes 5 MB). Stays on until you untick it."),
             _record,
             Hint("Saves every read of the pickup log (the picture and what was read) in the 'recordings' folder, to " +
                  "measure and improve reading. Stops by itself after 3 minutes."));
