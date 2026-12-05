@@ -38,13 +38,24 @@ Kit …)` lines in diag.log. Fixed: a quick slot needs the panel's dark gaps bes
 
 Potion use was not tracked at all in this session, so profit counted no potion cost.
 
-## Needed next
+## Reading it
 
-Screenshots of the pad with each trigger layer held that has potions or food on it (hold the trigger and press
-Print Screen), ideally once with a count above 99 and once after drinking one. With those, a pad reader can:
+An item on the pad is drawn as a quick slot is (the player's observation: "the pad stack looks identical to the
+keyboard stack"), so `ControllerPad.Find` finds the pad and hands it on as a quick slot panel of eight slots
+(`QuickSlotPanel.Pad`), keys by place in the pad (Ability r1c0, Equipment r0c1, Skill r2c1, Item r1c2, OK r1c3,
+Attack r0c4, Jump r2c4, Cancel r1c5). The engine looks for it when it finds no quick slot panel; reading then goes
+the quick slots' way: buttons showing pink are skipped, the others are named from their icon and their count read
+and fed to `TrackerSession.FeedPotionCount`. A count is only seen while its trigger layer is up; the potion tracker
+copes with counts seen now and then, and a slot whose icon changes (another layer) starts afresh.
 
-1. find the pad by its eight pink buttons and their pitch, and read the layer box under OK;
-2. per layer, name each white-backed icon with the quick slot icon matcher (`QuickSlotIconMatcher`);
-3. read counts the way `QuickSlotReader`/`StretchedCountReader` do, if the pad draws them the same way;
-4. feed counts to `TrackerSession.FeedPotionCount`, as the quick slots do: a count is only seen while its layer
-   is up, which the potion tracker already copes with ("counts seen now and then").
+Slot boxes come from the pink buttons (a button's pink square starts 3 px right of and 2 px below its slot box). A
+button holding an item takes its place from the pink buttons in its row and column, so when the pad is found while a
+trigger is held, such a slot can be a pixel off until the next search.
+
+Items without a count (a chair, skills) read as an unsure count ('?') and count for nothing.
+
+## Still to check
+
+No frame so far shows a potion on the pad. A diag session with potions on a trigger layer (hold it now and then
+while diagnostics are on) shows whether counts are read right: the log's `QuickSlots` and `QuickSlotItems` lines, and
+the "quickslot-unknown-digit" frames.

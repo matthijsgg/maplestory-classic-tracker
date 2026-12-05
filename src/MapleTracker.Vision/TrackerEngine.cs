@@ -524,7 +524,8 @@ public sealed class TrackerEngine
             layout = _layout;
         var title = await MinimapReader.FindTitleAsync(_ocr, frame, lines);
         var label = await InventoryMesoReader.FindLabelAsync(_ocr, frame, lines);
-        var quickSlots = QuickSlotReader.Find(frame, stretched: _stretch is not null);
+        // The keyboard layout's quick slots, or the controller layout's button pad in their place.
+        var quickSlots = QuickSlotReader.Find(frame, stretched: _stretch is not null) ?? ControllerPad.Find(frame);
         var shop = ShopWindowReader.IsOpen(lines);
         if (shop && !_shopOpen) _shopOpened = true;
         _shopOpen = shop;

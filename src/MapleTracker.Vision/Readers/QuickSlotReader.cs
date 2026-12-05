@@ -13,7 +13,9 @@ public sealed record QuickSlot(int Column, int Row, PixelRect Box)
 
 /// <summary>The quick slot panel, and which of its slots hold items now.</summary>
 /// <param name="Bounds">The item slots found, together (what is copied to read them), in the game window.</param>
-public sealed record QuickSlotPanel(PixelRect Bounds, IReadOnlyList<QuickSlot> Slots);
+/// <param name="Pad">The controller layout's button pad (<see cref="ControllerPad"/>): all eight buttons are slots, and
+/// one showing a pink button holds nothing to read.</param>
+public sealed record QuickSlotPanel(PixelRect Bounds, IReadOnlyList<QuickSlot> Slots, bool Pad = false);
 
 /// <param name="Count">The stack count; null when there is none or a digit is unknown.</param>
 /// <param name="CountText">The digits as read, '?' for an unknown one; empty when no count is shown.</param>
@@ -165,6 +167,7 @@ public static class QuickSlotReader
             var x = slot.Box.X - panel.Bounds.X;
             var y = slot.Box.Y - panel.Bounds.Y;
             if (x < 0 || y < 0 || x + SlotWidth > crop.Width || y + SlotHeight > crop.Height) continue;
+            if (panel.Pad && ControllerPad.ShowsButton(crop, x, y)) continue;
             if (stretch is not null)
             {
                 result.Add(ReadStretched(crop, panel, slot, x, y, stretch, name, cache));
