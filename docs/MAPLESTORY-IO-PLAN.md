@@ -24,7 +24,8 @@ plan replaces both.
 | 6 Potion cost | Done at 1366×768: meat and Lemon score 0, the next item 49+, empty slots 57+. **Not at 1920×1080**: `QuickSlotReader.Find` needs the slot border's exact colour, which the stretched picture blurs. "Status Cure" isn't a subcategory in 1.2; the consumables are `Potion`, `Food and Drink` and `Consumable` (Pure Water, Red Bean Porridge, …) |
 | 8 Shop window | Only the `shop-window` diagnostics frame. Waits for those frames |
 | 7 meowdb narrowed | Done |
-| 10a, 10b | Done. No online FM source (10c: none has said yes) |
+| 10a, 10b | Done |
+| 10c | Cozy Markets done (2026-12-05): the player's own key, Zenith or Windia, `CozyMarkets/CozyMarketsClient.cs` |
 
 ## 1. What maplestory.io has (checked 2026-12-04)
 
@@ -382,8 +383,12 @@ or Best (FM when it pays more than NPC):
 
 ### 10c. Sources to explore
 
-1. **cozy.markets:** the player applied for an API (2026-12-04). Behind a Cloudflare challenge, so only through
-   an API they hand out.
+1. **cozy.markets: built (2026-12-05).** Approved; Data API at `https://cozy.markets/trade-api/dev/v1`
+   (docs: cozy.markets/developers). `GET /usual-prices?world=zenith|windia` with `Authorization: Bearer cozy_…` gives
+   every item's usual price in one file (with `game_id`, the game's item id), made every 6 hours (00, 06, 12,
+   18 UTC), with an ETag. 60 requests a minute per key. Rules: keep the key private (not in an app people
+   download or a public repo: each player enters their own), don't resell the data, credit "Prices from Cozy
+   Markets" if you can. Also `/trends` and `/items/{id}` (30 days of history), not used yet.
 2. **maplefm.gg** ("Club FM", a live FM price board for Classic): robots.txt allows the price pages, the
    account and API calls live on `api.maplefm.gg`, and the site has a Terms page. Same item ids as game data.
    Read its terms and ask for API access, as with cozy.markets.

@@ -4,14 +4,16 @@ namespace MapleTracker.Core.Pricing;
 /// A Free Market price for one item, from a source (docs/MAPLESTORY-IO-PLAN.md, step 10a). Keyed by the game's item
 /// id, which the game data and FM sites share.
 /// </summary>
-/// <param name="Source">Where it came from ("maplefm.gg"); shown on hover.</param>
+/// <param name="Source">Where it came from ("Cozy Markets (Zenith)"); shown on hover.</param>
 /// <param name="AsOf">When the source saw this price.</param>
 /// <param name="Samples">How many listings or sales it is based on, when the source says.</param>
 public sealed record FmPrice(int ItemId, long Price, string Source, DateTimeOffset AsOf, int? Samples = null);
 
 /// <summary>
 /// A source of Free Market prices. Each online source is added only once its owner allows it, with its host in
-/// <see cref="Network.AllowedHosts"/>, its own pacing and a cache. None is built yet: see the plan's step 10c.
+/// <see cref="Network.AllowedHosts"/>, its own pacing and a cache. The one built so far, Cozy Markets
+/// (<see cref="CozyMarkets.CozyMarketsClient"/>), hands out all its prices in one file, so it fills
+/// <see cref="FreeMarketPrices"/> directly instead.
 /// </summary>
 public interface IFreeMarketSource
 {
@@ -35,6 +37,22 @@ public sealed class FreeMarketPrices(Func<TimeSpan>? maxAge = null, TimeProvider
     private readonly TimeProvider _time = time ?? TimeProvider.System;
 
     public TimeSpan MaxAge => maxAge?.Invoke() ?? DefaultMaxAge;
+
+    /// <summary>How many items have a price (recent or not).</summary>
+    public int Count
+    {
+        get { lock (_lock) return _prices.Count; }
+    }
+
+    /// <summary>Drops every price known and keeps only these: another world's prices, or none.</summary>
+    public void ReplaceAll(IEnumerable<FmPrice> prices)
+    {
+        lock (_lock)
+        {
+            _prices.Clear();
+            Add(prices);
+        }
+    }
 
     public void Add(IEnumerable<FmPrice> prices)
     {

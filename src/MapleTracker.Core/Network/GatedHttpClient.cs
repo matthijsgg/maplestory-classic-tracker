@@ -5,14 +5,16 @@ namespace MapleTracker.Core.Network;
 
 public sealed class NetworkPolicyException(string message) : Exception(message);
 
-public sealed record GatedResponse(HttpStatusCode StatusCode, Uri FinalUri, string Body);
+/// <param name="ETag">The response's ETag, to send back as <c>If-None-Match</c> next time.</param>
+public sealed record GatedResponse(HttpStatusCode StatusCode, Uri FinalUri, string Body, string? ETag = null);
 
 /// <summary>
 /// The only component in this program that opens network connections.
 /// <list type="bullet">
 /// <item>GET requests only: there is no method here that can upload or post anything.</item>
 /// <item>Only hosts in <see cref="AllowedHosts"/>, over HTTPS. Redirects are followed by hand and re-checked.</item>
-/// <item>No cookies, no Referer, no identifiers beyond the User-Agent the caller passes in.</item>
+/// <item>No cookies, no Referer, no identifiers beyond the User-Agent the caller passes in, and an API key only where
+/// the caller passes one (cozy.markets). A key goes only to the host it was meant for, never on to a redirect elsewhere.</item>
 /// </list>
 /// A test (NetworkIsolationTests) fails the build if any other source file uses networking APIs.
 /// </summary>
@@ -41,7 +43,10 @@ public sealed class GatedHttpClient : IDisposable
     }
 
     /// <param name="accept">The media type asked for: "text/html" (meowdb pages) or "application/json" (maplestory.io).</param>
-    public async Task<GatedResponse> GetAsync(Uri uri, string userAgent, CancellationToken ct = default, string accept = "text/html")
+    /// <param name="bearerToken">An API key, sent as <c>Authorization: Bearer</c> to <paramref name="uri"/>'s host only.</param>
+    /// <param name="ifNoneMatch">The ETag of the copy already here: the server answers 304 while it hasn't changed.</param>
+    public async Task<GatedResponse> GetAsync(Uri uri, string userAgent, CancellationToken ct = default, string accept = "text/html",
+        string? bearerToken = null, string? ifNoneMatch = null)
     {
         var current = uri;
         for (var hop = 0; ; hop++)
@@ -52,11 +57,17 @@ public sealed class GatedHttpClient : IDisposable
             using var request = new HttpRequestMessage(HttpMethod.Get, current);
             request.Headers.TryAddWithoutValidation("User-Agent", userAgent);
             request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue(accept));
+            var sameHost = string.Equals(current.IdnHost, uri.IdnHost, StringComparison.OrdinalIgnoreCase);
+            if (bearerToken is not null && sameHost)
+                request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", bearerToken);
+            if (ifNoneMatch is not null && sameHost && EntityTagHeaderValue.TryParse(ifNoneMatch, out var tag))
+                request.Headers.IfNoneMatch.Add(tag);
 
             using var response = await _http.SendAsync(request, HttpCompletionOption.ResponseContentRead, ct)
                 .ConfigureAwait(false);
 
-            if (IsRedirect(response.StatusCode) && response.Headers.Location is { } location)
+            if (response.StatusCode != HttpStatusCode.NotModified && IsRedirect(response.StatusCode) &&
+                response.Headers.Location is { } location)
             {
                 if (hop >= MaxRedirects)
                     throw new NetworkPolicyException($"Too many redirects starting from {uri}");
@@ -65,7 +76,7 @@ public sealed class GatedHttpClient : IDisposable
             }
 
             var body = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
-            return new GatedResponse(response.StatusCode, current, body);
+            return new GatedResponse(response.StatusCode, current, body, response.Headers.ETag?.ToString());
         }
     }
 

@@ -9,6 +9,7 @@ using System.Windows;
 using System.Windows.Threading;
 using MapleTracker.App.Overlay;
 using MapleTracker.Core;
+using MapleTracker.Core.CozyMarkets;
 using MapleTracker.Core.Hotkeys;
 using MapleTracker.Core.MeowDb;
 using MapleTracker.Core.GameData;
@@ -34,6 +35,10 @@ internal sealed class TrackerApp : Application
     private bool _gameDataLoading;
     private ItemIcons _icons = null!;
     private MeowDbClient _meowDb = null!;
+    private CozyMarketsClient _cozy = null!;
+    private string? _cozyKey; // decrypted once; only ever sent to cozy.markets, never logged
+    private CozyPriceFile? _fmApplied; // the price file now in _prices.FreeMarket
+    private DispatcherTimer? _fmTimer;
     private GatedHttpClient _http = null!;
     private TrackerSession _session = null!;
     private CharacterLevel _level = null!;
@@ -94,6 +99,11 @@ internal sealed class TrackerApp : Application
         _gameDataClient = new GameDataClient(_settings.GameData, _http, GameDataClient.DefaultCacheRoot,
             saveSettings: () => Dispatcher.BeginInvoke(Save));
         _icons = new ItemIcons(() => _gameData);
+        _cozyKey = ApiKeyProtection.Unprotect(_settings.CozyMarkets.ProtectedKey);
+        _cozy = new CozyMarketsClient(_settings.CozyMarkets, () => _cozyKey, _http, CozyMarketsClient.DefaultCacheDirectory,
+            saveSettings: () => Dispatcher.BeginInvoke(Save));
+        _cozy.Changed += () => Dispatcher.BeginInvoke(FreeMarketChanged); // downloads finish on another thread
+        ApplyFreeMarketPrices();
         _gameDataClient.StatusChanged += () => Dispatcher.BeginInvoke(() => _mainWindow.GameDataChanged());
         _meowDb = new MeowDbClient(_settings.MeowDb, _http,
             new PageCache(Path.Combine(AppInfo.CacheDirectory, "meowdb"), CacheMaxAge.Default, TimeProvider.System),
@@ -153,6 +163,9 @@ internal sealed class TrackerApp : Application
             GameData: () => _gameData,
             GameDataClient: _gameDataClient,
             LoadGameData: () => _ = LoadGameDataAsync(),
+            CozyMarkets: _cozy,
+            SetCozyKey: SetCozyKey,
+            RefreshFreeMarket: force => _ = RefreshFreeMarketAsync(force),
             Session: () => _session,
             Save: Save,
             Refresh: RefreshStats,
@@ -268,6 +281,68 @@ internal sealed class TrackerApp : Application
         _autosave.Start();
         _ = Task.Run(() => engine.RunAsync(_cts.Token));
         _ = LoadGameDataAsync();
+        // Free Market prices: asks only when a new file is due (every 6 hours), so checking often costs nothing.
+        _ = RefreshFreeMarketAsync(force: false);
+        _fmTimer = new DispatcherTimer(TimeSpan.FromMinutes(5), DispatcherPriority.Background,
+            (_, _) => _ = RefreshFreeMarketAsync(force: false), Dispatcher);
+        _fmTimer.Start();
+    }
+
+    /// <summary>
+    /// Downloads Cozy Markets' prices for the chosen world when a new file is due, or now (<paramref name="force"/>: the
+    /// "Check now" button, a new key). <see cref="FreeMarketChanged"/> follows through the client's Changed event.
+    /// </summary>
+    private async Task RefreshFreeMarketAsync(bool force)
+    {
+        try
+        {
+            var result = await Task.Run(() => _cozy.RefreshAsync(force, _cts.Token));
+            if (_diagnostics && result != CozyRefresh.NotNeeded)
+                AppendDiag(new
+                {
+                    at = DateTimeOffset.Now,
+                    fmPrices = "cozy.markets",
+                    world = _cozy.World,
+                    result = result.ToString(),
+                    status = _cozy.Status.ToString(),
+                    problem = _cozy.Problem,
+                    items = _cozy.Prices?.Items.Count,
+                    updated = _cozy.Prices?.UpdatedAt,
+                });
+        }
+        catch (OperationCanceledException)
+        {
+        }
+    }
+
+    /// <summary>A new key from the FM prices tab (null: removed). Stored encrypted; a new key is tried at once.</summary>
+    private void SetCozyKey(string? key)
+    {
+        key = string.IsNullOrWhiteSpace(key) ? null : key.Trim();
+        _settings.CozyMarkets.ProtectedKey = key is null ? null : ApiKeyProtection.Protect(key);
+        _cozyKey = key;
+        Save();
+        _cozy.KeyChanged();
+        if (key is not null) _ = RefreshFreeMarketAsync(force: true);
+    }
+
+    /// <summary>The prices, world or status changed: use the new prices and show it.</summary>
+    private void FreeMarketChanged()
+    {
+        ApplyFreeMarketPrices();
+        _mainWindow?.FreeMarketChanged();
+    }
+
+    /// <summary>
+    /// Fills the online Free Market prices from the chosen world's file (none when switched off). Prices typed in on the
+    /// Prices tab still win over these.
+    /// </summary>
+    private void ApplyFreeMarketPrices()
+    {
+        var file = _cozy.Status == CozyMarketsStatus.Off ? null : _cozy.Prices;
+        if (ReferenceEquals(file, _fmApplied)) return; // a 304 or a status change keeps the same file
+        _fmApplied = file;
+        _prices.FreeMarket!.ReplaceAll(file?.ToFmPrices() ?? []);
     }
 
     /// <summary>
@@ -335,6 +410,7 @@ internal sealed class TrackerApp : Application
         _cts.Cancel();
         _refresh?.Stop();
         _autosave?.Stop();
+        _fmTimer?.Stop();
         if (_session is not null) SaveSession(end: true);
         if (_goals is not null) SaveGoals();
         _statsWindow?.CloseForGood(); // remembers its position before settings are saved
