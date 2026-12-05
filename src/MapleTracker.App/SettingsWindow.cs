@@ -12,6 +12,7 @@ using System.Windows.Shapes;
 using System.Windows.Threading;
 using MapleTracker.App.Overlay;
 using MapleTracker.Core;
+using MapleTracker.Core.CozyMarkets;
 using MapleTracker.Core.Hotkeys;
 using MapleTracker.Core.MeowDb;
 using MapleTracker.Core.GameData;
@@ -43,6 +44,9 @@ public sealed class PriceRow
 /// <param name="GameData">The game data, once loaded.</param>
 /// <param name="LoadGameData">Load the game data (in the background), e.g. once downloading is switched on.</param>
 /// <param name="History">The saved sessions (read once, again after a session ends).</param>
+/// <param name="CozyMarkets">Free Market prices from Cozy Markets: its world, switch and status.</param>
+/// <param name="SetCozyKey">Store a new Cozy Markets key (encrypted) and try it; null removes it.</param>
+/// <param name="RefreshFreeMarket">Download Cozy Markets' prices if due (true: now).</param>
 internal sealed record SettingsHost(
     AppActions Actions,
     MeowDbClient MeowDb,
@@ -50,6 +54,9 @@ internal sealed record SettingsHost(
     Func<GameDataStore?> GameData,
     GameDataClient GameDataClient,
     Action LoadGameData,
+    CozyMarketsClient CozyMarkets,
+    Action<string?> SetCozyKey,
+    Action<bool> RefreshFreeMarket,
     Func<TrackerSession> Session,
     Action Save,
     Action Refresh,
@@ -190,6 +197,7 @@ internal sealed partial class SettingsWindow : Window
         _tabs.Items.Add(new TabItem { Header = "Hotkeys", Content = HotkeysPage() });
         _tabs.Items.Add(new TabItem { Header = "Game window", Content = GamePage() });
         _tabs.Items.Add(new TabItem { Header = "Prices", Content = PricesPage() });
+        _tabs.Items.Add(new TabItem { Header = "FM prices", Content = FreeMarketPage() });
         _tabs.Items.Add(new TabItem { Header = "Monsters", Content = MonstersPage() });
         _tabs.Items.Add(new TabItem { Header = "Game data", Content = GameDataPage() });
         _tabs.Items.Add(new TabItem { Header = "meowdb", Content = MeowPage() });
@@ -587,7 +595,7 @@ internal sealed partial class SettingsWindow : Window
 
         var top = new StackPanel { Margin = new Thickness(0, 0, 0, 12) };
         top.Children.Add(Hint("NPC sell prices come from the game data; one typed here wins. NPC buy prices of potions give what they cost. " +
-                              "A Free Market price typed here wins over any found online. Select a row and press Delete to remove it. " +
+                              "A Free Market price typed here wins over Cozy Markets' (FM prices tab). Select a row and press Delete to remove it. " +
                               "Import CSV adds items from a file (columns Name, NpcSell, NpcBuy, FmPrice; all but Name optional) or updates the ones already here; " +
                               "Export CSV saves the list in the same format. " +
                               "The potion & food CSV (columns Name, Type, HP, MP, Buffs, Minutes, NpcSell, Shops) fills in what this list " +
@@ -1012,8 +1020,9 @@ internal sealed partial class SettingsWindow : Window
         var never = Card("What MapleTracker never does", null, Bullets(
             "read or change game memory or files, or inject anything into the game",
             "send keystrokes, clicks or any other input to the game",
-            "upload anything: it only downloads game data from maplestory.io (Game data tab; can be switched off) and, " +
-            "once NiaDB approves and you switch it on, looks up meowdb"));
+            "upload anything: it only downloads game data from maplestory.io (Game data tab; can be switched off), " +
+            "Free Market prices from cozy.markets with your own key (FM prices tab) and, once NiaDB approves and you " +
+            "switch it on, looks up meowdb"));
         var does = Card("What it does", null, Hint(
             "It copies the game window's pixels from the screen about once a second while the game is in front, and " +
             "reads text from them with Windows' built-in OCR, on this PC."));

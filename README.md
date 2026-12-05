@@ -9,7 +9,8 @@ Unofficial and not affiliated with Nexon. **Work in progress:** see [Status](#st
 - It never sends keystrokes, clicks or window messages to the game. The game window is only *looked at*.
 - It never uploads anything. The only network code is `src/MapleTracker.Core/Network/GatedHttpClient.cs`.
   It can only send GET requests over HTTPS to hosts in `AllowedHosts.cs`: `maplestory.io` (game data, see
-  [Data sources](#data-sources); can be switched off) and `meowdb.com` (off until NiaDB approves).
+  [Data sources](#data-sources); can be switched off), `cozy.markets` (Free Market prices, only with your own API
+  key) and `meowdb.com` (off until NiaDB approves).
 
 Two tests enforce this on every build:
 - `NetworkIsolationTests` fails if any other file uses networking APIs.
@@ -180,6 +181,7 @@ This makes `publish\MapleTracker\MapleTracker.exe` (one file, about 80 MB, needs
 | Game data (maplestory.io) | Works against the live API (Classic World 1.2, checked 2026-12-04): monsters per map, EXP, NPC sell prices, item names and icons |
 | Potion use (quick slot counts) | Slots named by icon on the 1366×768 sample frames (meat, Lemon). **Not in the 1920×1080 mode yet**: the quick slot reader doesn't find the slots there |
 | Shop window (buy prices) | **Not built**: waits for frames of a grocer's window (diagnostics now save one, `shop-window`) |
+| Free Market prices (Cozy Markets) | Works against the live API (checked 2026-12-05): Zenith 949 items, Windia 1,664, matched to game data by item id |
 | meowdb (Free Market prices only) | Client done and **locked off until NiaDB approves** |
 
 ## Data sources
@@ -187,6 +189,7 @@ This makes `publish\MapleTracker\MapleTracker.exe` (one file, about 80 MB, needs
 | Source | Status |
 |---|---|
 | [maplestory.io](https://maplestory.io) | **On by default** (Main window → *Game data* switches it off). The MapleStory Classic World game files: monsters per map with their EXP, NPC sell prices, item names and categories, potion effects and icons. At every start the newest release build is picked (never a beta). One request at a time, at least 1 s apart, with a User-Agent naming this program and its project page (no email). Every answer is cached on this PC for good, per build (`%LOCALAPPDATA%\maplestory-classic-tracker\cache\maplestory-io`), so a first start sends a handful of requests and a new map, monster or item one each, once. On HTTP 429/403 it stops until the next start. Credited as "Game data: maplestory.io" where it's shown. Icons are only shown in MapleTracker's own windows. See [docs/MAPLESTORY-IO-PLAN.md](docs/MAPLESTORY-IO-PLAN.md). |
+| [Cozy Markets](https://cozy.markets) | Free Market prices ("Prices from Cozy Markets"), worked out from real player shops. **Needs your own API key** (apply at [cozy.markets/developers](https://cozy.markets/developers)), entered in the main window → *FM prices*. The key is stored only in your settings, encrypted for your Windows account (DPAPI), and sent only to cozy.markets; it is never in this repository or in a release. Pick the server there: **Zenith** (default) or Windia, each with its own prices. It downloads one world's whole price file, made every 6 hours, keeps it on this PC (`%LOCALAPPDATA%\maplestory-classic-tracker\cache\cozy-markets`) and asks again only after the next one is due, with its ETag: about four requests a day (their limit is 60 a minute). It stops on HTTP 401/403 until you enter another key, and waits 5 minutes on 429. Prices are used where the Prices tab values a category at FM or Best; a price you type in wins. |
 | [NiaDB / meowdb.com](https://meowdb.com/msclassic) | Kept for Free Market prices only. **Off by default.** It cannot be switched on until you record NiaDB's approval in Settings ([reuse policy](https://meowdb.com/reuse)). When on, it makes one request at a time, at least 10 s apart, identifies itself in the User-Agent, caches item pages locally for 90 days (*Re-check cached prices* in Settings refreshes them as they are next needed), and stops entirely on HTTP 429/403. Data from NiaDB (meowdb.com) is credited wherever it is shown. |
 
 ## Development

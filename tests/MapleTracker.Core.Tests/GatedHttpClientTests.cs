@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.Http.Headers;
 using MapleTracker.Core.Network;
 
 namespace MapleTracker.Core.Tests;
@@ -13,6 +14,7 @@ public class GatedHttpClientTests
     [InlineData("https://meowdb.com.evil.example/")]     // look-alike host
     [InlineData("https://cdn.meowdb.com/icons/1.png")]   // subdomain not allowlisted
     [InlineData("https://user@meowdb.com/")]             // credentials in URL
+    [InlineData("https://api.cozy.markets/v1")]          // only cozy.markets itself
     public async Task Refuses_anything_not_on_the_allowlist(string url)
     {
         var handler = new FakeHandler();
@@ -74,5 +76,60 @@ public class GatedHttpClientTests
 
         Assert.Equal("new", response.Body);
         Assert.Equal(new Uri("https://meowdb.com/msclassic/new"), response.FinalUri);
+    }
+
+    [Fact]
+    public async Task Sends_an_api_key_and_etag_and_returns_the_new_etag()
+    {
+        var handler = new FakeHandler(_ =>
+        {
+            var r = new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("{}") };
+            r.Headers.ETag = new EntityTagHeaderValue("\"v2\"");
+            return r;
+        });
+        using var client = new GatedHttpClient(handler);
+
+        var response = await client.GetAsync(new Uri("https://cozy.markets/trade-api/dev/v1/usual-prices?world=zenith"), "ua",
+            accept: "application/json", bearerToken: "cozy_abc", ifNoneMatch: "\"v1\"");
+
+        var request = Assert.Single(handler.Requests);
+        Assert.Equal("Bearer cozy_abc", request.Headers.Authorization?.ToString());
+        Assert.Equal("\"v1\"", request.Headers.IfNoneMatch.Single().ToString());
+        Assert.Equal("\"v2\"", response.ETag);
+    }
+
+    [Fact]
+    public async Task Never_passes_an_api_key_on_to_another_host()
+    {
+        var handler = new FakeHandler(req =>
+        {
+            if (req.RequestUri!.Host == "cozy.markets")
+            {
+                var r = new HttpResponseMessage(HttpStatusCode.Found);
+                r.Headers.Location = new Uri("https://maplestory.io/api/wz");
+                return r;
+            }
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("[]") };
+        });
+        using var client = new GatedHttpClient(handler);
+
+        await client.GetAsync(new Uri("https://cozy.markets/trade-api/dev/v1/usual-prices"), "ua", bearerToken: "cozy_abc", ifNoneMatch: "\"v1\"");
+
+        Assert.Equal(2, handler.Count);
+        Assert.NotNull(handler.Requests[0].Headers.Authorization);
+        Assert.Null(handler.Requests[1].Headers.Authorization);
+        Assert.Empty(handler.Requests[1].Headers.IfNoneMatch);
+    }
+
+    [Fact]
+    public async Task Not_modified_is_an_answer_not_a_redirect()
+    {
+        var handler = new FakeHandler(_ => new HttpResponseMessage(HttpStatusCode.NotModified));
+        using var client = new GatedHttpClient(handler);
+
+        var response = await client.GetAsync(new Uri("https://cozy.markets/trade-api/dev/v1/usual-prices"), "ua", ifNoneMatch: "\"v1\"");
+
+        Assert.Equal(HttpStatusCode.NotModified, response.StatusCode);
+        Assert.Equal(1, handler.Count);
     }
 }

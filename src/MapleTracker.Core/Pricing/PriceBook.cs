@@ -45,14 +45,14 @@ public sealed class PriceBook
     /// <summary>The game data, once loaded: NPC sell prices for items nothing else prices, and which items are consumables.</summary>
     public GameDataStore? GameData { get; set; }
 
-    /// <summary>Free Market prices from online sources, by item id (none yet; step 10c of the plan).</summary>
+    /// <summary>Free Market prices from online sources (Cozy Markets), by item id.</summary>
     public FreeMarketPrices? FreeMarket { get; set; }
 
     /// <summary>How the item is valued (NPC, FM or Best per category); null when the game data doesn't know it.</summary>
     public ValueCategory? CategoryOf(string item) =>
         ItemValuation.CategoryOf(GameData?.Item(item)) ?? (Consumables?.Get(item) is not null ? ValueCategory.PotionsAndFood : null);
 
-    /// <summary>Where the item's FM price comes from, for hover text: "typed in", or "maplefm.gg · 2 days ago".</summary>
+    /// <summary>Where the item's FM price comes from, for hover text: "typed in", or "Cozy Markets (Zenith) · 2 days ago".</summary>
     public string? FreeMarketNote(string item, DateTimeOffset now)
     {
         if (Own(item.Trim())?.FreeMarketPrice is not null) return "typed in";

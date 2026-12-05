@@ -14,6 +14,8 @@ public static class AllowedHosts
         "meowdb.com",
         // Game data (monsters, maps, items, NPC prices, icons): docs/MAPLESTORY-IO-PLAN.md.
         "maplestory.io",
+        // Free Market prices, with the player's own API key: CozyMarkets/CozyMarketsClient.cs.
+        "cozy.markets",
     };
 
     public static IReadOnlyCollection<string> All => Hosts;
