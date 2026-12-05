@@ -221,7 +221,24 @@ public static class QuickSlotReader
         var run = 0;
         for (var i = 3; i < 29; i++)
             if (Border(x + i, y, stretched ? StretchedTopTolerance : 0)) run++;
-        return run >= 8;
+        return run >= 8 && InPanel(f, x, y);
+    }
+
+    /// <summary>
+    /// The panel's dark background shows beside the slot and above or below it: the quick slots are a grid with gaps
+    /// between them, so every slot has a neighbour across a gap both ways. Lone slot-like boxes elsewhere (the cells
+    /// of the Character Stat window, say) sit on a light window and don't count.
+    /// </summary>
+    private static bool InPanel(Frame f, int x, int y)
+    {
+        var midX = x + SlotWidth / 2;
+        var midY = y + SlotHeight / 2;
+        // Two pixels into each gap, past the border's blur in the stretched picture.
+        var beside = Dark(f, x - 2, midY) && Dark(f, x - 3, midY) ||
+                     Dark(f, x + SlotWidth + 1, midY) && Dark(f, x + SlotWidth + 2, midY);
+        var aboveOrBelow = Dark(f, midX, y - 2) && Dark(f, midX, y - 3) ||
+                           Dark(f, midX, y + SlotHeight + 1) && Dark(f, midX, y + SlotHeight + 2);
+        return beside && aboveOrBelow;
     }
 
     /// <summary>|ΔR|+|ΔG|+|ΔB| from a colour; past the frame's edge, as far as can be.</summary>

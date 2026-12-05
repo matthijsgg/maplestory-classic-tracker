@@ -29,7 +29,8 @@ public static class ItemNameMatcher
         if (known < 3) return null;
 
         var budget = 3 + Edit * (known / 8);
-        var cutAnywhere = known >= 5 && (read[0] == '?' || char.IsLower(read[0]));
+        // A reading starting mid-word: '?', a small letter, or an I that is the "i" or "l" of a cut word ("Ie Flour").
+        var cutAnywhere = known >= 5 && (read[0] is '?' or 'I' || char.IsLower(read[0]));
         var cutAtWord = known >= 4;
         // The game cuts a name by its width, so a long reading may be one, however many of its letters were read.
         var cutEnd = cutShort || read.Count(c => c != ' ') >= 10;
@@ -60,14 +61,22 @@ public static class ItemNameMatcher
 
     /// <summary>
     /// The reading trimmed, and cut at a "..." (the game's mark for a name too long to show). The cut-off
-    /// "Green Mushraa... HI" is compared as "Green Mushraa", allowed to stop short of the name's end.
+    /// "Green Mushraa... HI" is compared as "Green Mushraa", allowed to stop short of the name's end. Dots between
+    /// letters are no such mark: "Jr..Necki Skin" is "Jr. Necki Skin" with its space read as a dot.
     /// </summary>
     private static string Clean(string reading, out bool cutShort)
     {
         var s = reading.Trim();
-        var dots = s.IndexOf("..", StringComparison.Ordinal);
-        cutShort = dots > 0;
-        if (cutShort) s = s[..dots];
+        cutShort = false;
+        for (var dots = s.IndexOf("..", StringComparison.Ordinal); dots > 0; dots = s.IndexOf("..", dots + 1, StringComparison.Ordinal))
+        {
+            var end = dots;
+            while (end < s.Length && s[end] == '.') end++;
+            if (end < s.Length && char.IsLetterOrDigit(s[end])) continue;
+            cutShort = true;
+            s = s[..dots];
+            break;
+        }
         return s.Trim(' ', '.');
     }
 

@@ -12,7 +12,7 @@ public static class FuzzyText
     public static int Quality(string s) => s.Count(char.IsLetter) - Unknown(s);
 
     /// <summary>
-    /// Whether two readings can be the same name: letters match ignoring case, and '?' (on either side)
+    /// Whether two readings can be the same name: letters match ignoring case and look-alikes (l, I, 1), and '?' (on either side)
     /// stands for one or two characters. With <paramref name="allowCutStart"/>, one may also be the other
     /// from a word on: the start of a line hidden behind scenery ("Bran??" for "Tree Branch"). That needs at
     /// least 4 known letters, so a short fragment doesn't join any item that happens to end like it.
@@ -37,6 +37,26 @@ public static class FuzzyText
         return false;
     }
 
+    /// <summary>
+    /// Whether <paramref name="part"/> can be the end of <paramref name="whole"/> cut anywhere, even inside a word: the
+    /// start of a line hidden behind scenery ("iece" for "Pumpkin Piece", "l Skin" for "Jr. Necki Skin", with its "i"
+    /// read as "l"). Needs 3 known letters; a fragment fits many names, so this is only for telling apart the few
+    /// items of one session.
+    /// </summary>
+    public static bool EndOf(string part, string whole)
+    {
+        part = part.Trim();
+        whole = whole.Trim();
+        if (part.Count(char.IsLetter) < 3 || part.Length >= whole.Length) return false;
+        for (var k = 1; k < whole.Length; k++)
+            if (Match(part, whole, k))
+                return true;
+        return false;
+    }
+
+    /// <summary>Letters the pickup log's font draws alike: l, I, i, 1 and |.</summary>
+    private static char Fold(char c) => c is 'l' or 'L' or 'I' or 'i' or '1' or '|' ? 'i' : char.ToUpperInvariant(c);
+
     private static bool Match(string a, string b, int bStart)
     {
         int n = a.Length, m = b.Length;
@@ -56,7 +76,7 @@ public static class FuzzyText
                 reach[i + 1, j + 1] = true;
                 if (i + 2 <= n) reach[i + 2, j + 1] = true;
             }
-            if (char.ToUpperInvariant(a[i]) == char.ToUpperInvariant(b[j])) reach[i + 1, j + 1] = true;
+            if (Fold(a[i]) == Fold(b[j])) reach[i + 1, j + 1] = true;
         }
         return reach[n, m];
     }

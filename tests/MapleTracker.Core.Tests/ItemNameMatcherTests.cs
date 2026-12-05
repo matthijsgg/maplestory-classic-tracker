@@ -35,6 +35,20 @@ public class ItemNameMatcherTests
     public void Snaps_a_misreading_to_its_item(string reading, string item) =>
         Assert.Equal(item, ItemNameMatcher.Snap(reading, Known));
 
+    private static readonly string[] DampForest =
+    [
+        "Jr. Necki Skin", "Jr. Necki Leather", "Octopus Leg", "Pie Flour", "Milk Jug", "Pumpkin Piece", "Red Potion",
+        "Orange Potion", "Squishy Liquid", "Slime Bubble", "Fragment of Magic Rock", "Red Thief Hood",
+    ];
+
+    /// <summary>Misreadings of the session of 2026-12-04 (Damp Forest, with a controller) that stayed unnamed.</summary>
+    [Theory]
+    [InlineData("Jr..Necki Skin", "Jr. Necki Skin")]          // its space read as a dot: no "..." cut mark
+    [InlineData("Ie Flour", "Pie Flour")]                     // cut inside a word, its "i" read as I
+    [InlineData("Fragment of Ma...", "Fragment of Magic Rock")] // the real cut mark still is one
+    public void Snaps_a_misreading_from_the_damp_forest(string reading, string item) =>
+        Assert.Equal(item, ItemNameMatcher.Snap(reading, DampForest));
+
     [Theory]
     [InlineData("?l Shell")]      // a shell, but which one
     [InlineData("KI")]            // too little to go on
