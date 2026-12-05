@@ -11,7 +11,8 @@ public enum GoalKind
     /// <summary>Reach <see cref="Goal.Target"/>% of the level you were at when the goal was set (100: finish it).</summary>
     ReachPercent,
 
-    /// <summary>Reach level <see cref="Goal.Target"/>. Needs your level to be set.</summary>
+    /// <summary>Reach level <see cref="Goal.Target"/>. Needs your level to be set. Progress and ETA follow the EXP
+    /// each level takes (<see cref="ExpTable"/>).</summary>
     ReachLevel,
 
     /// <summary>A "worth" of <see cref="Goal.Target"/> mesos: mesos + items looted − potions used.</summary>
@@ -209,28 +210,53 @@ public sealed class GoalBook
                 }
                 var pct = (double)(s.Exp.CurrentPercent ?? 0);
                 current = level + pct / 100;
-                var from = (g.StartLevel ?? level) + g.StartPercent / 100;
+                var startLevel = g.StartLevel ?? level;
                 var togo = (int)target - level;
                 if (level >= target)
                 {
                     current = target;
                 }
-                else if (togo == 1 && s.Exp.ExpToLevel is { } need && c.ExpRate > 0)
+                else if (NeedForLevel(level, pct, (int)target, s.Exp.ExpToLevel) is { } need)
                 {
-                    eta = LevelEtas.Hours(need / c.ExpRate);
+                    if (c.ExpRate > 0) eta = LevelEtas.Hours(need / c.ExpRate);
                 }
                 else if (togo > 1)
                 {
                     notes.Add($"{togo} levels to go");
                 }
-                // The bar runs from where you were when it was set.
-                var span = target - from;
-                var fraction = span > 0 ? Math.Clamp((current - from) / span, 0, 1) : 1;
+                // The bar runs from where you were when it was set, weighed by the EXP each level takes (the EXP
+                // table); past the table, every level counts the same.
+                double fraction;
+                if (ExpTable.At(startLevel, g.StartPercent) is { } fromExp && ExpTable.ToReach((int)target) is { } targetExp &&
+                    targetExp > fromExp && ExpTable.At(level, pct) is { } nowExp)
+                {
+                    fraction = Math.Clamp((nowExp - fromExp) / (targetExp - fromExp), 0, 1);
+                }
+                else
+                {
+                    var from = startLevel + g.StartPercent / 100;
+                    var span = target - from;
+                    fraction = span > 0 ? Math.Clamp((current - from) / span, 0, 1) : 1;
+                }
                 return Finish(g, s, current, target, fraction, idle ? null : eta, notes);
             }
         }
         var f = target > 0 ? Math.Clamp(current / target, 0, 1) : 1;
         return Finish(g, s, current, target, f, idle ? null : eta, notes);
+    }
+
+    /// <summary>
+    /// EXP still needed from <paramref name="percent"/>% into <paramref name="level"/> to reach <paramref name="target"/>:
+    /// what is left of this level (as the status bar says, else from the EXP table) plus the levels between, from the
+    /// table. Null when that can't be told.
+    /// </summary>
+    internal static double? NeedForLevel(int level, double percent, int target, long? expToLevel)
+    {
+        if (target <= level) return 0;
+        double? need = expToLevel is { } left ? left : ExpTable.ToNext(level) is { } next ? next * (1 - Math.Clamp(percent, 0, 100) / 100) : null;
+        for (var l = level + 1; l < target && need is not null; l++)
+            need = ExpTable.ToNext(l) is { } n ? need + n : null;
+        return need;
     }
 
     private static GoalProgress Finish(Goal g, SessionSnapshot s, double current, double target, double fraction,

@@ -127,7 +127,8 @@ This makes `publish\MapleTracker\MapleTracker.exe` (one file, about 80 MB, needs
 - **Goals** (kept in `goals.json`): gain *X* EXP, finish this level, reach *X*% of it, reach level *N*, or a meso
   "worth" (mesos + items looted at NPC, FM or the better price − potions; items can be left out). They add up over
   sessions and restarts unless *Count only this session*, show progress and an ETA (paused while idle) on the
-  Overview, the panels and compact lines, and the panels flash once when one is reached.
+  Overview, the panels and compact lines, and the panels flash once when one is reached. *Reach level N* weighs
+  each level by the EXP it takes (NiaDB's EXP table, levels 1–100), so its bar and ETA follow raw EXP.
 - The panels are click-through, never take focus, hide when the game is not in front, and stay out of
   screenshots and recordings. *HideFromCapture* in settings.json turns that last part off for streaming.
 - Main window → *Game window*: if the game isn't found, pick its window from the list. The Steam and Nexon

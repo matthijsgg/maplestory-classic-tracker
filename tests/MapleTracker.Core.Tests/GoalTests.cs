@@ -123,9 +123,11 @@ public class GoalTests
         Assert.Equal(45, p[0].Current);
         Assert.Equal(TimeSpan.FromHours(5.5), p[0].Eta);
         Assert.Equal(TimeSpan.FromHours(0.5), p[1].Eta); // 500 EXP to 50%
-        Assert.Contains("2 levels to go", p[2].Notes);
-        Assert.Null(p[2].Eta); // no EXP table: no ETA two levels out
-        Assert.Equal(0.05 / 1.6, p[2].Fraction, 6);
+        // Two levels out: the rest of level 30 (status bar) plus all of level 31 (EXP table, 108,480).
+        Assert.Empty(p[2].Notes);
+        Assert.Equal(TimeSpan.FromHours((5_500 + 108_480) / 1_000.0), p[2].Eta);
+        // Weighed by EXP: from 40% of level 30 (95,700 EXP) to level 32, 5% of level 30 is a small step.
+        Assert.Equal(0.05 * 95_700 / (0.6 * 95_700 + 108_480), p[2].Fraction, 6);
 
         p = book.Update(Make(percent: 55m), Context(SessionA, level: 30));
         Assert.True(p[1].JustDone);
@@ -141,6 +143,47 @@ public class GoalTests
         var noLevel = new GoalBook();
         noLevel.Add(new Goal { Kind = GoalKind.ReachLevel, Target = 40 }, Make(), Context(SessionA));
         Assert.Contains("set your level (Display tab) to follow this goal", noLevel.Update(Make(), Context(SessionA)).Single().Notes);
+    }
+
+    [Fact]
+    public void Level_goals_weigh_levels_by_their_EXP()
+    {
+        var book = new GoalBook();
+        book.Add(new Goal { Kind = GoalKind.ReachLevel, Target = 92 }, Make(percent: 0m), Context(SessionA, level: 90));
+        // Level 90 takes 11,938,059 EXP and level 91 25,069,923: finishing 90 is about a third of the way, not half.
+        var p = book.Update(Make(percent: 100m), Context(SessionA, level: 90)).Single();
+        Assert.Equal(11_938_059.0 / (11_938_059 + 25_069_923), p.Fraction, 6);
+        p = book.Update(Make(percent: 50m), Context(SessionA, level: 91, expRate: 1_000_000)).Single();
+        Assert.Equal((11_938_059 + 25_069_923 / 2.0) / (11_938_059 + 25_069_923), p.Fraction, 6);
+        Assert.Equal(TimeSpan.FromHours(25_069_923 / 2.0 / 1_000_000), p.Eta); // no status bar EXP: from the table
+
+        // Past the table every level counts the same, and there is no ETA several levels out.
+        var high = new GoalBook();
+        high.Add(new Goal { Kind = GoalKind.ReachLevel, Target = 120 }, Make(percent: 0m), Context(SessionA, level: 110));
+        var h = high.Update(Make(percent: 0m), Context(SessionA, level: 115, expRate: 1_000_000)).Single();
+        Assert.Equal(0.5, h.Fraction, 6);
+        Assert.Null(h.Eta);
+        Assert.Contains("5 levels to go", h.Notes);
+    }
+
+    [Fact]
+    public void Exp_table()
+    {
+        Assert.Equal(15, ExpTable.ToNext(1));
+        Assert.Equal(372, ExpTable.ToNext(6));
+        Assert.Equal(9_482_161_548, ExpTable.ToNext(99));
+        Assert.Null(ExpTable.ToNext(100));
+        Assert.Equal(0, ExpTable.ToReach(1));
+        Assert.Equal(644_337, ExpTable.ToReach(31)); // cumulative through level 30
+        Assert.Equal(18_194_778_397, ExpTable.ToReach(100));
+        Assert.Null(ExpTable.ToReach(101));
+        Assert.Equal(548_637 + 95_700 / 2.0, ExpTable.At(30, 50));
+        // Every level needs more than the one before, and the level check's growth limit holds.
+        for (var l = 2; l < ExpTable.MaxLevel; l++)
+        {
+            Assert.True(ExpTable.ToNext(l) > ExpTable.ToNext(l - 1));
+            Assert.True(ExpTable.ToNext(l) <= ExpTable.ToNext(l - 1) * CharacterLevel.MaxGrowthPerLevel);
+        }
     }
 
     [Theory]
