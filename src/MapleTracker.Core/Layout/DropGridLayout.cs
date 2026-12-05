@@ -7,7 +7,7 @@ namespace MapleTracker.Core.Layout;
 /// <param name="Columns">Cells per row.</param>
 /// <param name="Rows">Rows of cells, never an empty one.</param>
 /// <param name="CellSize">Room per cell (gap included) in px at the default font size (12); it follows the font size setting.</param>
-/// <param name="Shown">How many items get a cell, most picked up first.</param>
+/// <param name="Shown">How many items get a cell, most valuable first.</param>
 /// <param name="More">Items without a cell, counted in a last "+N" cell; 0 for none.</param>
 public sealed record DropGridLayout(int Columns, int Rows, double CellSize, int Shown, int More)
 {
@@ -29,7 +29,7 @@ public sealed record DropGridLayout(int Columns, int Rows, double CellSize, int 
     /// <summary>
     /// The overlay (panels are click-through, so no scrollbar or pages). The cells fill the panel's width: as many
     /// full-size cells to a row as fit, for up to <see cref="FullRows"/> rows; with more items, as many small cells as
-    /// fit, for up to <see cref="SmallRows"/> rows; beyond that, the most picked up and a last "+N" cell.
+    /// fit, for up to <see cref="SmallRows"/> rows; beyond that, the most valuable and a last "+N" cell.
     /// </summary>
     /// <param name="items">Distinct items picked up.</param>
     /// <param name="width">The room across, at the default font size.</param>

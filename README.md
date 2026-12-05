@@ -132,7 +132,7 @@ This makes `publish\MapleTracker\MapleTracker.exe` (one file, about 80 MB, needs
   screenshots and recordings. *HideFromCapture* in settings.json turns that last part off for streaming.
 - Main window → *Game window*: if the game isn't found, pick its window from the list. The Steam and Nexon
   Launcher builds may use different program names.
-- **Drops** is a grid of item icons, the most picked up first, with the count in the corner. Over the game it
+- **Drops** is a grid of item icons, the most valuable first (count × price; unpriced items last), with the count in the corner. Over the game it
   never grows past 4 × 5 cells: from 13 items on the cells get smaller, and past 20 the last cell says "+N". The
   stats window shows them all; hover a cell for its name, count and value.
 - **Potions**: with the game data loaded, each quick slot's item is named by its icon, and when its count drops,

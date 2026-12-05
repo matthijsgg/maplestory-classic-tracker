@@ -156,11 +156,14 @@ internal static class StatsContent
 
     public const string NotCountedTip = "Not counted: Remove consumables from profit is on.";
 
-    /// <summary>The total, then a grid of item icons, the most picked up first (<see cref="DropGrid"/>).</summary>
+    /// <summary>
+    /// The total, then a grid of item icons, the most valuable stack first (count × price, <see cref="DropLine.Value"/>);
+    /// unpriced items go last, the most picked up first (<see cref="DropGrid"/>).
+    /// </summary>
     private static List<StatRow> DropRows(IReadOnlyList<DropLine> drops, bool window, Func<string, System.Windows.Media.ImageSource?>? icons)
     {
         if (drops.Count == 0) return [StatRow.Note("No drops yet")];
-        var cells = drops.OrderByDescending(d => d.Count).ThenBy(d => d.Item, StringComparer.OrdinalIgnoreCase)
+        var cells = drops.OrderByDescending(d => d.Value ?? -1).ThenByDescending(d => d.Count).ThenBy(d => d.Item, StringComparer.OrdinalIgnoreCase)
             .Select(d => new DropCell(d.Item, d.Count, icons?.Invoke(d.Item), d.Counted, DropTip(d))).ToList();
         return [StatRow.Hero(Format.Number(drops.Sum(d => d.Count)), "items picked up"), StatRow.Grid(cells, window)];
     }

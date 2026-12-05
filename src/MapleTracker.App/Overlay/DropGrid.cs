@@ -14,7 +14,7 @@ namespace MapleTracker.App.Overlay;
 internal sealed record DropCell(string Item, long Count, ImageSource? Icon, bool Counted, string Tip);
 
 /// <summary>
-/// The Drops section as a grid of item icons (docs/MAPLESTORY-IO-PLAN.md, step 9), the most picked up first. A count
+/// The Drops section as a grid of item icons (docs/MAPLESTORY-IO-PLAN.md, step 9), the most valuable first. A count
 /// above 1 shows bottom right ("5x") in small bold outlined text; an item without an icon shows the first letters of
 /// its name; a drop that doesn't count towards profit is dimmed.
 /// <para>In the overlay (click-through: no scrollbar, no pages) it never grows past 4 × 5 cells: it shrinks its cells
