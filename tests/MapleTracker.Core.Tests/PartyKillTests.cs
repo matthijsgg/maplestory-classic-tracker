@@ -488,6 +488,8 @@ public class PartyKillTests
     [InlineData("You received bonus EXP (+1,204)", 1204)]
     [InlineData("(+7) Party Bonus", 7)]
     [InlineData("Bo?us EXP (+4)", 4)]
+    [InlineData("Bonus EXP for PAR? ('1)", 1)]          // 2026-12-05: the plus read as a quote
+    [InlineData("Bonu? E'?P for ?AR?' ?+1)", 1)]        // the bracket read as '?'
     public void Bonus_lines_parse(string line, long amount)
     {
         Assert.Equal(new PickupEvent(PickupKind.ExpBonus, amount), new PickupLogParser().Parse(line));

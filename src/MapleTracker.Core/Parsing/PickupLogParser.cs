@@ -158,10 +158,56 @@ public sealed class PickupLogParser
 
     /// <summary>Undo the most common OCR slips in this font before matching.</summary>
     public static string Normalize(string line) =>
-        RepairWords(Regex.Replace(line, @"\s+", " ").Trim()
+        RepairExpLine(RepairWords(RepairAmount(Regex.Replace(line, @"\s+", " ").Trim()
             .Replace("YOLI", "You", StringComparison.Ordinal)
             .Replace("Y0u", "You", StringComparison.Ordinal)
-            .Replace("rnesos", "mesos", StringComparison.Ordinal)); // an m read as "rn"
+            .Replace("rnesos", "mesos", StringComparison.Ordinal)))); // an m read as "rn"
+
+    /// <summary>
+    /// The amount at a line's end, "(+22)", as the glyph reader can get it wrong when lines crowd (2026-12-05): the
+    /// bracket read as '?' ("?+22)"), the plus as a quote ("('9)", "( '9)"), a 1 as l or I ("(+ l 3)"). Rewritten
+    /// as "(+N)". A '?' where a digit or the plus could be ("(+?6)", "(?56)", "?22)") stays: it can't be told apart.
+    /// </summary>
+    private static string RepairAmount(string line)
+    {
+        var m = AmountAtEnd.Match(line);
+        if (!m.Success) return line;
+        var open = m.Groups["open"].Value;
+        var plus = m.Groups["plus"].Value.Replace(" ", "");
+        if (open == "?" && plus != "+" || open == "(" && plus is not ("+" or "'")) return line;
+        var digits = new string(m.Groups["num"].Value.Where(c => c != ' ').Select(c => c is 'l' or 'I' or '|' ? '1' : c).ToArray());
+        if (digits.Length == 0 || !digits.All(char.IsAsciiDigit) || !m.Groups["num"].Value.Any(char.IsAsciiDigit)) return line;
+        return line[..m.Index].TrimEnd() + " (+" + digits + ")";
+    }
+
+    private static readonly Regex AmountAtEnd = new(@"(?<open>[(?])\s*(?<plus>[+'](?:\s*')?)?\s*(?<num>[\dlI|](?:\s?[\dlI|])*)\s*\)\s*['.]?$",
+        RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(50));
+
+    /// <summary>
+    /// "You received EXP (+56)" read in pieces as lines crowd: "?'ou re? eived EXP (+56)", "?e? e??e? E??P (+22)",
+    /// "You received E? (+9)". A line ending in an amount, whose last word before it can be EXP (E, X or P with
+    /// '?' for the rest) and whose one or two words before that can be "received" ('?' for any letter), is that
+    /// message. Party bonus, meso and item lines have other words there, so they are left alone.
+    /// </summary>
+    private static string RepairExpLine(string line)
+    {
+        if (Regex.IsMatch(line, @"bonus|mesos|earned|\bfor\b", RegexOptions.IgnoreCase)) return line;
+        var m = ExpAtEnd.Match(line);
+        if (!m.Success) return line;
+        var exp = m.Groups["exp"].Value;
+        if (!exp.Any(c => c is 'E' or 'X' or 'P') || exp[0] is not ('E' or '?')) return line;
+        var words = m.Groups["before"].Value.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        for (var take = 1; take <= Math.Min(2, words.Length); take++)
+        {
+            var word = string.Concat(words[^take..]).Trim('\'', '.').ToLowerInvariant();
+            if (word.Length is >= 7 and <= 9 && word.Count(char.IsLetter) >= 3 && FuzzyText.Distance(word, "received") <= 1)
+                return "You received EXP (+" + m.Groups["amount"].Value + ")";
+        }
+        return line;
+    }
+
+    private static readonly Regex ExpAtEnd = new(@"^(?<before>.*?)\s(?<exp>[EXP?'.]{1,4})\s*\(\+(?<amount>\d+)\)$",
+        RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(50));
 
     /// <summary>The fixed words the message patterns need ("You have" is optional in all of them).</summary>
     private static readonly string[] MessageWords = ["gained", "mesos", "received", "EXP", "earned", "bonus"];

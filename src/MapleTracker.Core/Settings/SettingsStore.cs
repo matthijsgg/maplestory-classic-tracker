@@ -277,6 +277,8 @@ public sealed class SettingsStore(string path)
 
     public string FilePath => path;
 
+    private const int OldChangeCheckIntervalMs = 250;
+
     public AppSettings Load()
     {
         if (!File.Exists(path)) return Upgraded(new AppSettings());
@@ -285,6 +287,9 @@ public sealed class SettingsStore(string path)
             var settings = JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(path), Options) ?? new AppSettings();
             settings.PickupPatterns.Upgrade();
             settings.Overlay.Upgrade();
+            // 250 ms was the default before 100 ms: settings saved then kept it, and checked the pickup log too
+            // seldom to keep up with several kills at once (diag log of 2026-12-05). There is no setting for it.
+            if (settings.ChangeCheckIntervalMs == OldChangeCheckIntervalMs) settings.ChangeCheckIntervalMs = new AppSettings().ChangeCheckIntervalMs;
             settings.AutoPause.IdleMinutes = Math.Clamp(settings.AutoPause.IdleMinutes, AutoPauseSettings.MinMinutes, AutoPauseSettings.MaxMinutes);
             return Upgraded(settings);
         }
