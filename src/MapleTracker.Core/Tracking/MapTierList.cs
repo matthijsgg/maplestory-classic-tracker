@@ -11,7 +11,11 @@ public enum Tier
     D,
 }
 
-/// <summary>One map on the tier list. <see cref="Approximate"/>: some of its data comes from older sessions without per-map data.</summary>
+/// <summary>
+/// One map on the tier list. <see cref="Rate"/> is what it is ranked by (EXP/h or mesos/h, <see cref="MapTierQuery"/>);
+/// <see cref="ExpPerHour"/> and <see cref="MesosPerHour"/> are both there for the table. <see cref="Approximate"/>:
+/// some of its data comes from older sessions without per-map data.
+/// </summary>
 public sealed record MapTierRow(
     string Map,
     Tier Tier,
@@ -19,7 +23,17 @@ public sealed record MapTierRow(
     TimeSpan PlayTime,
     double KillsPerHour,
     bool Approximate,
-    bool IncludesCurrent);
+    bool IncludesCurrent)
+{
+    public double ExpPerHour { get; init; }
+
+    /// <summary>Mesos/h as the query counts mesos (with <see cref="MapTierQuery.MesosWithItems"/>: profit/h).</summary>
+    public double MesosPerHour { get; init; }
+
+    /// <summary>The lowest and highest level the map's data was recorded at; null without levels.</summary>
+    public int? LevelLow { get; init; }
+    public int? LevelHigh { get; init; }
+}
 
 /// <param name="Ranked">Maps with enough data, best first, with their tier.</param>
 /// <param name="NotEnoughData">Maps with under <see cref="MapTierList.MinPlayTime"/> played, most played first.</param>
@@ -101,11 +115,19 @@ public static class MapTierList
             {
                 var play = TimeSpan.FromMinutes(g.Sum(l => l.Line.PlayMinutes));
                 var hours = play.TotalHours;
-                var gained = g.Sum(l => Gain(l.Line, q));
+                var exp = hours > 0 ? g.Sum(l => l.Line.ExpGained) / hours : 0;
+                var mesos = hours > 0 ? g.Sum(l => Gain(l.Line, q with { Mesos = true })) / hours : 0;
                 var name = g.Select(l => l.Line.Map).Aggregate(MapNames.Better);
-                return new MapTierRow(name, Tier.D, hours > 0 ? gained / hours : 0, play,
+                var levels = g.Select(l => l.Line.Level).OfType<int>().ToList();
+                return new MapTierRow(name, Tier.D, q.Mesos ? mesos : exp, play,
                     hours > 0 ? g.Sum(l => l.Line.Kills) / hours : 0,
-                    g.Any(l => l.Line.Approximate), g.Any(l => l.Current));
+                    g.Any(l => l.Line.Approximate), g.Any(l => l.Current))
+                {
+                    ExpPerHour = exp,
+                    MesosPerHour = mesos,
+                    LevelLow = levels.Count > 0 ? levels.Min() : null,
+                    LevelHigh = levels.Count > 0 ? levels.Max() : null,
+                };
             })
             .ToList();
 

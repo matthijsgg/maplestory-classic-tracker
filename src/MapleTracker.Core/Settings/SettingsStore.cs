@@ -220,7 +220,7 @@ public enum LevelEtaBasis
 /// <summary>The Maps tab: which data the tier list uses.</summary>
 public sealed class MapListSettings
 {
-    /// <summary>Show mesos/h instead of EXP/h.</summary>
+    /// <summary>Rank by mesos/h (profit: mesos + items − potions) instead of EXP/h.</summary>
     public bool ShowMesos { get; set; }
 
     /// <summary>Only data recorded at these levels (null: from 5 below your level / up to your level).</summary>
@@ -232,9 +232,6 @@ public sealed class MapListSettings
 
     /// <summary>Days back (7, 30), or 0 for all.</summary>
     public int Days { get; set; } = 30;
-
-    /// <summary>Mesos/h: also item value (NPC or FM per category, as on the Prices tab), minus potions.</summary>
-    public bool MesosWithItems { get; set; }
 }
 
 /// <summary>The History tab's choices.</summary>

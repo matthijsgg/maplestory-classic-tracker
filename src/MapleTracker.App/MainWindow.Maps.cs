@@ -21,8 +21,6 @@ internal sealed partial class SettingsWindow
     private readonly CheckBox _mapAllLevels = new() { Content = "All levels", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(14, 0, 0, 0) };
     private readonly Button _mapMyLevel = new() { Content = "My level", Margin = new Thickness(10, 0, 0, 0) };
     private readonly Segmented<int> _mapDays = new((7, "7 days"), (30, "30 days"), (0, "All"));
-    private readonly Segmented<bool> _mapWithItems = new((false, "Mesos picked up"), (true, "+ items − potions"));
-    private readonly StackPanel _mapMesosOptions = new();
     private readonly Border _mapLevelPrompt = new();
     private readonly TextBox _mapLevelBox = new() { Width = 70, Margin = new Thickness(0, 0, 8, 0) };
     private readonly Grid _mapTable = new();
@@ -37,7 +35,6 @@ internal sealed partial class SettingsWindow
         _mapsLoading = true;
         _mapMetric.Value = m.ShowMesos;
         _mapDays.Value = m.Days is 7 or 30 ? m.Days : 0;
-        _mapWithItems.Value = m.MesosWithItems;
         _mapAllLevels.IsChecked = m.AllLevels;
         _mapsLoading = false;
 
@@ -46,7 +43,6 @@ internal sealed partial class SettingsWindow
             if (_mapsLoading) return;
             m.ShowMesos = _mapMetric.Value;
             m.Days = _mapDays.Value;
-            m.MesosWithItems = _mapWithItems.Value;
             m.AllLevels = _mapAllLevels.IsChecked == true;
             // A box left at the default (your level, 5 below it) keeps following your level.
             var defaults = MapTierList.DefaultLevels(_host.Level.Level);
@@ -57,7 +53,6 @@ internal sealed partial class SettingsWindow
         }
         _mapMetric.Changed += _ => Changed();
         _mapDays.Changed += _ => Changed();
-        _mapWithItems.Changed += _ => Changed();
         _mapAllLevels.Checked += (_, _) => Changed();
         _mapAllLevels.Unchecked += (_, _) => Changed();
         _mapFrom.LostKeyboardFocus += (_, _) => Changed();
@@ -109,24 +104,22 @@ internal sealed partial class SettingsWindow
         levels.Children.Add(_mapMyLevel);
         levels.Children.Add(_mapAllLevels);
 
-        _mapMesosOptions.Children.Add(Row("Mesos", _mapWithItems));
-        _mapMesosOptions.Children.Add(Hint("Items count at NPC or FM per kind, as chosen on the Prices tab when each session was saved."));
         var choices = Card(null, null,
-            Row("Show", _mapMetric),
+            Row("Rank by", _mapMetric),
             levels,
             _mapFilterNote,
             Row("Played in", _mapDays),
-            _mapMesosOptions);
+            Hint("Mesos/h is profit: mesos picked up, plus items at NPC or FM per kind (as chosen on the Prices tab " +
+                 "when each session was saved), minus potions used."));
 
         _mapTable.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(44) });
-        _mapTable.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        _mapTable.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(110) });
-        _mapTable.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(80) });
-        _mapTable.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(80) });
+        _mapTable.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star), MinWidth = 140 });
+        foreach (var w in new[] { 60, 90, 90, 70, 60 })
+            _mapTable.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(w) });
         var list = Card(null, null, _mapTable, new Border { Height = 8 }, _mapNotes);
 
-        return Page("Maps", "Your maps from best to worst, by what you gained there per hour played. Tiers are relative to " +
-                            "your own best map: S at 90% of it or more, then A 70%, B 50%, C 30%, D below.",
+        return Page("Maps", "Your maps from best to worst, by EXP or mesos gained there per hour played. Tiers are relative " +
+                            "to your own best map: S at 90% of it or more, then A 70%, B 50%, C 30%, D below.",
             _mapLevelPrompt, choices, list);
     }
 
@@ -150,7 +143,6 @@ internal sealed partial class SettingsWindow
         var m = _settings.Maps;
         var level = _host.Level.Level;
         _mapLevelPrompt.Visibility = level is null ? Visibility.Visible : Visibility.Collapsed;
-        _mapMesosOptions.Visibility = m.ShowMesos ? Visibility.Visible : Visibility.Collapsed;
 
         // The level filter: your level and the 5 below it, unless typed or switched off.
         var defaults = MapTierList.DefaultLevels(level);
@@ -170,17 +162,23 @@ internal sealed partial class SettingsWindow
 
         var history = _host.History();
         var current = SessionRecord.From(v.SessionStarted, v.Snapshot);
-        var query = new MapTierQuery(m.ShowMesos, from, to, m.Days, m.MesosWithItems, _settings.Profit.LeaveOutConsumables);
+        var query = new MapTierQuery(m.ShowMesos, from, to, m.Days, MesosWithItems: true, _settings.Profit.LeaveOutConsumables);
         var result = MapTierList.Build(history.Sessions, current, query, v.Snapshot.At);
 
         _mapTable.Children.Clear();
         _mapTable.RowDefinitions.Clear();
-        var unit = m.ShowMesos ? "mesos/h" : "EXP/h";
-        AddMapRow(Header(""), Header("Map"), Header(unit, right: true), Header("Hours", right: true), Header("Kills/h", right: true));
+        AddMapRow(Header(""), Header("Map"), Header("Lv", right: true), Header("EXP/h", right: true),
+            Header("Mesos/h", right: true), Header("Kills/h", right: true), Header("Hours", right: true));
         foreach (var r in result.Ranked)
         {
-            var name = new TextBlock { Text = r.Map + (r.Approximate ? "  ≈" : "") + (r.IncludesCurrent ? "  ●" : ""), TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
-            AddMapRow(TierBadge(r.Tier), name, Cell(Format.Compact(r.Rate), bold: true), Cell(Hours(r.PlayTime)), Cell(r.KillsPerHour > 0 ? Format.Compact(r.KillsPerHour) : "–"));
+            var name = new TextBlock { Text = r.Map + (r.Approximate ? "  ≈" : "") + (r.IncludesCurrent ? "  ●" : ""), TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center, ToolTip = r.Map };
+            var levels = r.LevelLow is { } lo && r.LevelHigh is { } hi ? lo == hi ? $"{lo}" : $"{lo}–{hi}" : "–";
+            AddMapRow(TierBadge(r.Tier), name,
+                Cell(levels),
+                Cell(r.ExpPerHour > 0 ? Format.Compact(r.ExpPerHour) : "–", bold: !m.ShowMesos),
+                Cell(Format.Compact(r.MesosPerHour), bold: m.ShowMesos),
+                Cell(r.KillsPerHour > 0 ? Format.Compact(r.KillsPerHour) : "–"),
+                Cell(Hours(r.PlayTime)));
         }
         if (result.Ranked.Count == 0)
             AddMapRow(new TextBlock(), new TextBlock
@@ -188,7 +186,7 @@ internal sealed partial class SettingsWindow
                 Text = result.NotEnoughData.Count == 0 ? "No maps yet for this choice." : $"No map has {MapTierList.MinPlayTime.TotalMinutes:0} minutes played yet.",
                 Foreground = Palette.TextMuted,
                 Margin = new Thickness(0, 6, 0, 6),
-            }, new TextBlock(), new TextBlock(), new TextBlock());
+            }, new TextBlock(), new TextBlock(), new TextBlock(), new TextBlock(), new TextBlock());
 
         var notes = new System.Collections.Generic.List<string>();
         if (result.NotEnoughData.Count > 0)

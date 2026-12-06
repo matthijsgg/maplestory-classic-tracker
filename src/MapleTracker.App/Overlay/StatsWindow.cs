@@ -40,6 +40,7 @@ internal sealed class StatsWindow : Window
         Title = "MapleTracker stats";
         Background = Palette.Window;
         FontFamily = new FontFamily("Segoe UI");
+        Theme.UseTabularNumbers(this);
         FontSize = TextSize;
         Foreground = Palette.Text;
         ShowActivated = false; // never pull focus away from the game when it appears

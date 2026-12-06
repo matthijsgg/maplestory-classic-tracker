@@ -20,6 +20,14 @@ internal static class Format
         };
     }
 
+    /// <summary>A cost per EXP point: "−0.12", "−3.1", "−45"; "0" when nothing was spent.</summary>
+    public static string Cost(double value)
+    {
+        var abs = Math.Abs(value);
+        if (abs < 0.005) return "0";
+        return "−" + abs.ToString(abs < 1 ? "0.00" : abs < 10 ? "0.0#" : "#,0", Inv);
+    }
+
     public static string Number(long value) => value.ToString("#,0", Inv);
 
     /// <summary>When something happened, by local calendar day: "today", "yesterday", "3 days ago".</summary>

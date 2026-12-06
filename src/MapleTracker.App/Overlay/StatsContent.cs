@@ -45,24 +45,23 @@ internal static class StatsContent
     {
         extras ??= StatsExtras.None;
         var exp = s.Exp;
+        var idle = s.Idle is { IsIdle: true };
+        // Kept short over the game: the 5-minute rate with its arrow and the session's rate in one line, time and kills
+        // to level in one row, and what was gained in one row. No level %: the game's own EXP bar shows it. The party
+        // bonus is in Kills.
         var expRows = new List<StatRow>
         {
-            StatRow.Hero(exp.PerHourRecent > 0 ? Format.Compact(exp.PerHourRecent) : "–", "EXP/h · last 5 min"),
-            StatRow.Stat("Session", exp.PerHourSession > 0 ? $"{Format.Compact(exp.PerHourSession)}/h" : "–"),
-            StatRow.Stat("Level", exp.CurrentPercent is { } pct ? Format.Percent(pct) + (exp.ExpToLevel is { } t ? $" · {Format.Compact(t)} to go" : "") : "–"),
-            StatRow.Stat("Next level", Format.Eta(extras.Eta)),
-            StatRow.Stat("Gained", Format.Compact(exp.GainedSession) + (exp.LevelUps > 0 ? $" · {exp.LevelUps} lvl" : "") +
-                                   (exp.Deaths > 0 ? $" · {exp.Deaths}✝" : "")),
-            StatRow.Stat("Played", Format.Clock(s.PlayTime)),
+            StatRow.Hero(exp.PerHourRecent > 0 ? Format.Compact(exp.PerHourRecent) : "–",
+                idle ? "EXP/h · idle, paused"
+                : exp.PerHourSession > 0 ? $"EXP/h · session {Format.Compact(exp.PerHourSession)}"
+                : "EXP/h · last 5 min",
+                ExpInsight.Trend(exp, s.PlayTime, idle)),
         };
-        // Under "Gained": how much of it the party bonus gave ("Bonus EXP for PARTY" lines, and bonuses the bar showed).
-        if (s.Kills is { PartyBonusExp: > 0 } party)
-            expRows.Insert(5, StatRow.Stat("Party bonus", "+" + Format.Compact(party.PartyBonusExp) +
-                (exp.GainedSession > 0 ? $" · {party.PartyBonusExp * 100.0 / exp.GainedSession:0.#}% of gained" : "")));
-        if (extras.Eta?.KillsToLevel is { } kills) expRows.Insert(4, StatRow.Stat("Kills to level", "≈ " + Format.Number(kills)));
-        if (trends && extras.ExpTrend is { Count: > 1 } expTrend) expRows.Insert(1, StatRow.TrendLine(expTrend));
-        // Auto-pause: play time, rates and running timers wait for the next kill, pickup or map change.
-        if (s.Idle is { IsIdle: true }) expRows.Insert(1, StatRow.Note("Idle, paused"));
+        if (trends && extras.ExpTrend is { Count: > 1 } expTrend) expRows.Add(StatRow.TrendLine(expTrend));
+        expRows.Add(StatRow.Stat("Next level", NextLevel(extras.Eta)));
+        expRows.Add(StatRow.Stat("Gained", Format.Compact(exp.GainedSession) + " in " + Format.Clock(s.PlayTime) +
+                                           (exp.LevelUps > 0 ? $" · {exp.LevelUps} lvl" : "") +
+                                           (exp.Deaths > 0 ? $" · {exp.Deaths}✝" : "")));
         foreach (var g in Goals(extras, expGoals: true)) expRows.Add(StatRow.Stat("Goal", GoalText.Short(g)));
         if (status is { State: not EngineState.Reading } st) expRows.Add(StatRow.Note(st.Detail));
 
@@ -87,6 +86,8 @@ internal static class StatsContent
             StatRow.Stat("Drops", Format.Compact(p.DropsValue) +
                                   (p.DropsFreeMarketValue is { } fmTotal ? $" (NPC {Format.Compact(p.DropsNpcValue)} · FM {Format.Compact(fmTotal)})" : "")),
             StatRow.Stat("Potions", p.PotionCost > 0 ? "−" + Format.Compact(p.PotionCost) : "–"),
+            // What each EXP point cost in potions: always 0 or less.
+            StatRow.Stat("Cost/EXP", ExpInsight.CostPerExp(p.PotionCost, exp.GainedSession) is { } costPerExp ? Format.Cost(costPerExp) : "–"),
         };
         if (window)
             foreach (var potion in s.Potions ?? [])
@@ -106,9 +107,16 @@ internal static class StatsContent
             new("drops", "Drops", DropRows(s.Drops, window, extras.Icons)),
             new("profit", "Profit", profitRows),
             new("timers", "Timers", TimerRows(timers)),
-            new("kills", "Kills", KillRows(s.Kills, maxLines)),
+            new("kills", "Kills", KillRows(s.Kills, exp.GainedSession, maxLines)),
             new("map", "Map", MapRows(s.MapName, mapMobs)),
         ];
+    }
+
+    /// <summary>"42m (~21:40) · ≈ 310 kills": time to level, the clock time then, and the kills it takes.</summary>
+    private static string NextLevel(LevelEta? eta)
+    {
+        var time = eta is { Time: { } t, At: { } at } ? $"{Format.ShortDuration(t)} (~{at.ToLocalTime():HH:mm})" : "–";
+        return eta?.KillsToLevel is { } kills ? $"{time} · ≈ {Format.Number(kills)} kills" : time;
     }
 
     /// <summary>Open goals for the EXP panel (EXP and level goals) or the profit panel (meso goals).</summary>
@@ -123,8 +131,10 @@ internal static class StatsContent
         StatsExtras? extras = null)
     {
         extras ??= StatsExtras.None;
-        var exp = (s.Exp.PerHourRecent > 0 ? Format.Compact(s.Exp.PerHourRecent) + "/h" : "–/h") +
-                  (s.Idle is { IsIdle: true } ? " · idle, paused" : " · Lv " + Format.ShortDuration(extras.Eta?.Time));
+        var idle = s.Idle is { IsIdle: true };
+        var arrow = StatRowsView.Arrow(ExpInsight.Trend(s.Exp, s.PlayTime, idle)) is { } a ? " " + a.Glyph : "";
+        var exp = (s.Exp.PerHourRecent > 0 ? Format.Compact(s.Exp.PerHourRecent) + "/h" + arrow : "–/h") +
+                  (idle ? " · idle, paused" : " · Lv " + Format.ShortDuration(extras.Eta?.Time));
         var expGoal = Goals(extras, expGoals: true).FirstOrDefault();
         if (expGoal is not null) exp += " · goal " + Format.Fraction(expGoal.Fraction);
         var profit = (s.Profit.ProfitPerHour >= 0 ? "+" : "") + Format.Compact(s.Profit.ProfitPerHour) + "/h";
@@ -181,7 +191,7 @@ internal static class StatsContent
     /// from the status bar. Party amounts seen only once or twice share one line, with the average and range of what
     /// they gave (share + party bonus).
     /// </summary>
-    private static List<StatRow> KillRows(KillStats? k, int maxLines)
+    private static List<StatRow> KillRows(KillStats? k, long gained, int maxLines)
     {
         if (k is null || k.Total == 0) return [StatRow.Note("No kills yet")];
         var rows = new List<StatRow>
@@ -191,6 +201,10 @@ internal static class StatsContent
         };
         if (PartyText(k.Party) is { } party) rows.Add(StatRow.Stat("Party", party));
         if (k.PartnerKills > 0) rows.Add(StatRow.Stat("By your party", Format.Number(k.PartnerKills)));
+        // What the party bonus gave ("Bonus EXP for PARTY" lines, and bonuses the bar showed).
+        if (k.PartyBonusExp > 0)
+            rows.Add(StatRow.Stat("Party bonus", "+" + Format.Compact(k.PartyBonusExp) +
+                (gained > 0 ? $" · {k.PartyBonusExp * 100.0 / gained:0.#}% of EXP" : "")));
         if (k.Multiplier is { } x) rows.Add(StatRow.Stat("EXP event", $"×{x:0.##}"));
         foreach (var l in k.Lines.Take(maxLines))
         {

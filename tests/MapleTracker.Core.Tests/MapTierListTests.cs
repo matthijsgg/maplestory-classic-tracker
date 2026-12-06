@@ -92,7 +92,12 @@ public class MapTierListTests
         double Rate(MapTierQuery q) => MapTierList.Build(history, null, q, Now).Ranked.Single().Rate;
         Assert.Equal(100_000, Rate(new MapTierQuery(Mesos: true)));
         Assert.Equal(130_000, Rate(new MapTierQuery(Mesos: true, MesosWithItems: true)));
-        Assert.Equal(300, MapTierList.Build(history, null, new MapTierQuery(), Now).Ranked.Single().KillsPerHour);
+        var byExp = MapTierList.Build(history, null, new MapTierQuery(MesosWithItems: true), Now).Ranked.Single();
+        Assert.Equal(300, byExp.KillsPerHour);
+        // Ranked by EXP, the table still shows the mesos column as the query counts it (here profit/h).
+        Assert.Equal(0, byExp.Rate);
+        Assert.Equal(130_000, byExp.MesosPerHour);
+        Assert.Equal((50, 50), (byExp.LevelLow, byExp.LevelHigh));
     }
 
     [Fact]
@@ -102,5 +107,14 @@ public class MapTierListTests
         var row = MapTierList.Build(history, null, new MapTierQuery(), Now).Ranked.Single();
         Assert.Equal("Hunting Ground I", row.Map);
         Assert.Equal(TimeSpan.FromHours(1), row.PlayTime);
+    }
+
+    [Fact]
+    public void A_map_lines_profit_counts_items_and_potions()
+    {
+        var line = new MapLine("Map", 30, null, TimeSpan.FromHours(1), 0, Mesos: 100_000, ItemsNpcValue: 0, ItemsFreeMarketValue: null,
+            PotionCost: 10_000, Kills: 0, UnpricedItems: 0, ItemsValue: 40_000, ConsumablesValue: 5_000);
+        Assert.Equal(130_000, line.Profit(leaveOutConsumables: false));
+        Assert.Equal(125_000, line.Profit(leaveOutConsumables: true));
     }
 }

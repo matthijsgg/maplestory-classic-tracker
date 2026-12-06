@@ -82,6 +82,13 @@ internal static class Theme
         _ = Win32.DwmSetWindowAttribute(hwnd, Win32.DWMWA_USE_IMMERSIVE_DARK_MODE, ref on, sizeof(int));
     }
 
+    /// <summary>
+    /// Every digit the same width (OpenType "tnum"), inherited by all text in <paramref name="element"/>, so live
+    /// numbers don't shift sideways each time they change.
+    /// </summary>
+    public static void UseTabularNumbers(FrameworkElement element) =>
+        Typography.SetNumeralAlignment(element, FontNumeralAlignment.Tabular);
+
     /// <summary>The orange "M" disc of the tray icon, for title bars, the taskbar and headers.</summary>
     public static ImageSource AppIcon { get; } = MakeIcon();
 
@@ -172,14 +179,17 @@ internal enum RowKind
 
 /// <summary>One line of a stats section. Shown the same way in the panels and the stats window.</summary>
 /// <param name="Cells">The drops of a <see cref="RowKind.DropGrid"/> row; <paramref name="Window"/>: drawn for a window, not the overlay.</param>
+/// <param name="Arrow">A <see cref="RowKind.Hero"/> number's trend arrow.</param>
 internal sealed record StatRow(RowKind Kind, string Label, string Value, string? Detail = null,
     IReadOnlyList<Core.Tracking.TrendPoint>? Trend = null,
-    IReadOnlyList<Overlay.DropCell>? Cells = null, bool Window = false)
+    IReadOnlyList<Overlay.DropCell>? Cells = null, bool Window = false,
+    Core.Tracking.RateTrend Arrow = Core.Tracking.RateTrend.Unknown)
 {
     public static StatRow Grid(IReadOnlyList<Overlay.DropCell> cells, bool window) => new(RowKind.DropGrid, "", "", Cells: cells, Window: window);
     public static StatRow TrendLine(IReadOnlyList<Core.Tracking.TrendPoint> points) => new(RowKind.Trend, "", "", Trend: points);
     public static StatRow Stat(string label, string value) => new(RowKind.Stat, label, value);
-    public static StatRow Hero(string value, string caption) => new(RowKind.Hero, caption, value);
+    public static StatRow Hero(string value, string caption, Core.Tracking.RateTrend arrow = Core.Tracking.RateTrend.Unknown) =>
+        new(RowKind.Hero, caption, value, Arrow: arrow);
     public static StatRow Sub(string label, string value) => new(RowKind.Sub, label, value);
     public static StatRow Item(string count, string name, string? detail = null) => new(RowKind.Item, count, name, detail);
     public static StatRow Heading(string label, string value) => new(RowKind.Heading, label, value);
@@ -217,6 +227,8 @@ internal static class StatRowsView
             {
                 var text = new TextBlock { Margin = new Thickness(0, 0, 0, size * 0.3), TextWrapping = TextWrapping.Wrap };
                 text.Inlines.Add(new Run(row.Value) { FontSize = size * 1.7, FontWeight = FontWeights.SemiBold, Foreground = Palette.Text });
+                if (Arrow(row.Arrow) is { } arrow)
+                    text.Inlines.Add(new Run(" " + arrow.Glyph) { FontSize = size * 1.05, Foreground = arrow.Brush, BaselineAlignment = BaselineAlignment.Center });
                 text.Inlines.Add(new Run("  " + row.Label) { FontSize = size * 0.88, Foreground = Palette.TextDim });
                 yield return Span(text);
                 break;
@@ -306,6 +318,15 @@ internal static class StatRowsView
             }
         }
     }
+
+    /// <summary>The trend arrow's glyph and colour; null for no arrow.</summary>
+    public static (string Glyph, Brush Brush)? Arrow(Core.Tracking.RateTrend trend) => trend switch
+    {
+        Core.Tracking.RateTrend.Up => ("▲", Palette.Good),
+        Core.Tracking.RateTrend.Down => ("▼", Palette.Bad),
+        Core.Tracking.RateTrend.Steady => ("▶", Palette.TextMuted),
+        _ => null,
+    };
 
     private static FrameworkElement Span(FrameworkElement e)
     {
