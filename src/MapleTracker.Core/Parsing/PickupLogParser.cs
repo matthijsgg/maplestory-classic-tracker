@@ -135,20 +135,25 @@ public sealed class PickupLogParser
     }
 
     /// <summary>
-    /// The item name, or null if too little of it was read. Leading words without letters are scenery in
+    /// The item name, or null if too little of it was read (fewer than three letters). Leading words without letters are scenery in
     /// front of the line ("?'' '?? Maple Leaf"). Characters the glyph reader doesn't know yet come out as
     /// '?': a name with a few ("?ree ?ranch") still counts, as long as most of it are letters.
     /// </summary>
     private static string? ItemName(string raw)
     {
-        var words = raw.Split(' ', StringSplitOptions.RemoveEmptyEntries).SkipWhile(w => !w.Any(char.IsLetter));
+        var all = raw.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        // A garbled name can be repaired into the message's own word ("??r?le" → "earned", see RepairWords): no name
+        // holds it, so what comes before it is scenery or a lost line, not the item.
+        var lastWord = Array.FindLastIndex(all, w => string.Equals(w.Trim('.', '\'', '?'), "earned", StringComparison.OrdinalIgnoreCase));
+        var words = all.Skip(lastWord + 1).SkipWhile(w => !w.Any(char.IsLetter));
         var name = string.Join(' ', words).Trim(' ', '.', ':', '-');
         // A quote straight after the last letter is a faint letter caught by its top only ("Gold ?r'" for
         // "Gold Ore" as the line fades): keep its place as an unknown letter, so the name can still be matched.
         if (name.Length >= 2 && name[^1] == '\'' && char.IsLetter(name[^2])) name = name[..^1] + '?';
         name = name.Trim(' ', '.', ':', '-', '\'');
         var letters = name.Count(char.IsLetter);
-        return name.Length >= 2 && letters >= 2 && letters >= 2 * name.Count(c => c == '?') ? name : null;
+        // Two letters ("re", "?le") can be the end of too many names to count as one.
+        return letters >= 3 && letters >= 2 * name.Count(c => c == '?') ? name : null;
     }
 
     /// <summary>Undo the most common OCR slips in this font before matching.</summary>

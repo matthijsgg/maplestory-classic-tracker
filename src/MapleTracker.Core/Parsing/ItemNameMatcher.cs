@@ -37,13 +37,15 @@ public static class ItemNameMatcher
 
         string? best = null;
         int bestCost = int.MaxValue, second = int.MaxValue;
+        var close = new List<(string Name, int Cost)>(); // the names within reach of the best, for a tie
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase); // a name in two lists is one name
         foreach (var raw in names)
         {
             var name = raw.Trim();
             if (name.Length == 0 || !seen.Add(name)) continue;
             if (string.Equals(name, reading.Trim(), StringComparison.OrdinalIgnoreCase)) return name;
-            var cost = Cost(read, name, cutAnywhere, cutAtWord, cutEnd, Math.Min(second, budget + Margin));
+            var cost = Cost(read, name, cutAnywhere, cutAtWord, cutEnd, budget + Margin);
+            if (cost <= budget + Margin) close.Add((name, cost));
             if (cost < bestCost)
             {
                 (second, bestCost, best) = (bestCost, cost, name);
@@ -53,7 +55,25 @@ public static class ItemNameMatcher
                 second = cost;
             }
         }
-        return best is not null && bestCost <= budget && second - bestCost >= Margin ? best : null;
+        if (best is null || bestCost > budget) return null;
+        if (second - bestCost >= Margin) return best;
+        // A reading that starts with a capital (not an I, the i or l of a cut word) is read from the name's start.
+        return char.IsUpper(read[0]) && read[0] != 'I' ? WholeFromStart(read, close, cutEnd, budget) : null;
+    }
+
+    /// <summary>
+    /// Of names that fit about equally, the one the reading is from its first letter on, when the others only fit with
+    /// their start cut off: "Arrows for Cros..." is "Arrows for Crossbows", not "Bronze Arrows for Crossbows" with its
+    /// first word unread. Null when that doesn't settle it.
+    /// </summary>
+    private static string? WholeFromStart(string read, List<(string Name, int Cost)> close, bool cutEnd, int budget)
+    {
+        var whole = close.Select(c => (c.Name, c.Cost, Whole: Cost(read, c.Name, false, false, cutEnd, budget + Margin)))
+            .OrderBy(c => c.Whole).ToList();
+        if (whole.Count == 0 || whole[0].Whole > budget) return null;
+        var (name, _, cost) = whole[0];
+        // Every other name: further off read whole, and not closer with a cut start.
+        return whole.Skip(1).All(c => c.Whole - cost >= Margin && c.Cost >= cost) ? name : null;
     }
 
     /// <summary>Letters and digits read, '?' not counted.</summary>
@@ -163,11 +183,12 @@ public static class ItemNameMatcher
     };
 
     /// <summary>
-    /// Letter groups read as other letter groups: "rn" for "m", "aa" for "oo", and a U broken at the bottom into
-    /// its stem and its hook ("Charm of the IJ..." for "Charm of the U...").
+    /// Letter groups read as other letter groups: "rn" for "m", "aa" for "oo", a U broken at the bottom into
+    /// its stem and its hook ("Charm of the IJ..." for "Charm of the U..."), and "ri" run together into an n
+    /// ("Aquamanne Ore" for "Aquamarine Ore").
     /// </summary>
     private static readonly (string, string)[] Pairs =
-        [("rn", "m"), ("cl", "d"), ("vv", "w"), ("aa", "oo"), ("ij", "u"), ("lj", "u")];
+        [("rn", "m"), ("cl", "d"), ("vv", "w"), ("aa", "oo"), ("ij", "u"), ("lj", "u"), ("ri", "n")];
 
     /// <summary>Whether <paramref name="x"/> at <paramref name="xi"/> and <paramref name="y"/> at <paramref name="yi"/> are a look-alike pair, either way round.</summary>
     private static bool Pair(string x, int xi, int xLen, string y, int yi, int yLen)

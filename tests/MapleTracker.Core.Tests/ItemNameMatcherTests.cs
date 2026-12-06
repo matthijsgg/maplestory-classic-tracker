@@ -49,6 +49,26 @@ public class ItemNameMatcherTests
     public void Snaps_a_misreading_from_the_damp_forest(string reading, string item) =>
         Assert.Equal(item, ItemNameMatcher.Snap(reading, DampForest));
 
+    private static readonly string[] Arrows =
+    [
+        "Arrows for Bows", "Bronze Arrows for Bows", "Steel Arrows for Bows", "Arrows for Crossbows",
+        "Bronze Arrows for Crossbows", "Steel Arrows for Crossbows", "Aquamarine Ore", "Aquamarine", "Amethyst Ore",
+    ];
+
+    /// <summary>Misreadings of the session of 2026-12-05 that stayed unnamed.</summary>
+    [Theory]
+    [InlineData("Arrows for Cros...", "Arrows for Crossbows")] // not a cut-off "Bronze Arrows for Crossbows"
+    [InlineData("Aquamanne Ore", "Aquamarine Ore")]            // "ri" run together into an n
+    public void Snaps_a_misreading_from_the_rocky_mountains(string reading, string item) =>
+        Assert.Equal(item, ItemNameMatcher.Snap(reading, Arrows));
+
+    [Fact]
+    public void A_reading_cut_at_its_start_stays_unsure_between_names_it_ends()
+    {
+        // "rows for Cros..." could be the end of each of them.
+        Assert.Null(ItemNameMatcher.Snap("rows for Cros...", Arrows));
+    }
+
     [Theory]
     [InlineData("?l Shell")]      // a shell, but which one
     [InlineData("KI")]            // too little to go on

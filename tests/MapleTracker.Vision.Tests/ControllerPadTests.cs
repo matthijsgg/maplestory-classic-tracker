@@ -107,3 +107,100 @@ public class ControllerPadTests
         return path is not null && File.Exists(path) ? path : null;
     }
 }
+
+/// <summary>
+/// Counts on the pad in the game's 1920×1080 mode: its slots look unlike quick slots (a lighter border, a blue band and a
+/// shadow at the bottom), so they were never read (diag log of 2026-12-05: "r0c1 - (read '???')" all session).
+/// </summary>
+public class StretchedControllerPadTests(Xunit.Abstractions.ITestOutputHelper output)
+{
+    private static readonly StretchModel Model = new(1920.0 / 1366, 1080.0 / 768);
+
+    [Theory]
+    [InlineData("204", 0, 0)]
+    [InlineData("192", 1, 0)]  // the slot placed a pixel off, as the pad's item slots can be
+    [InlineData("1503", 0, -1)]
+    public void Reads_a_count_on_a_stretched_pad_slot(string count, int offX, int offY)
+    {
+        // A pad slot whose border starts at (600, 640), drawn at 1366×768 and blurred as stretching does.
+        const int sx = 600, sy = 640;
+        var digits = new Dictionary<(int, int), (float B, float G, float R)>();
+        var x0 = 1;
+        foreach (var d in count)
+        {
+            var rows = QuickSlotReader.Glyphs[d];
+            for (var r = 0; r < rows.Length; r++)
+            for (var c = 0; c < rows[r].Length; c++)
+            {
+                var at = (x0 - 1 + c, QuickSlotReader.DigitTop - 1 + r);
+                if (rows[r][c] == '#')
+                {
+                    var (cr, cg, cb) = QuickSlotReader.DigitFill[Math.Clamp(r - 1, 0, QuickSlotReader.DigitRows - 1)];
+                    digits[at] = (cb, cg, cr);
+                }
+                else if (rows[r][c] == 'o') digits.TryAdd(at, (0, 0, 0));
+            }
+            x0 += rows[0].Length;
+        }
+        (float, float, float) Drawn(int x, int y)
+        {
+            var (rx, ry) = (x - sx, y - sy);
+            if (digits.TryGetValue((rx, ry), out var c)) return c;
+            var row = Math.Max(0, ry - StretchedCountReader.EmptyTop);
+            var col = rx - StretchedCountReader.EmptyLeft;
+            if (ry < -2 || row >= StretchedCountReader.PadEmptyRows.Length || col < 0 || col >= StretchedCountReader.PadEmptyRows[row].Length)
+                return StretchedCountReader.PadEmptyPalette[0];
+            return StretchedCountReader.PadEmptyPalette[StretchedCountReader.PadEmptyRows[row][col] - 'a'];
+        }
+        var area = new PixelRect(560, 600, 120, 100);
+        var blurred = Model.Blur(area, Drawn);
+        var f = new Frame(1366, 768, new byte[1366 * 768 * 4]);
+        for (var j = 0; j < area.Height; j++)
+        for (var i = 0; i < area.Width; i++)
+        {
+            var k = (j * area.Width + i) * 3;
+            var p = ((area.Y + j) * f.Width + area.X + i) * 4;
+            for (var ch = 0; ch < 3; ch++) f.Bgra[p + ch] = (byte)Math.Clamp(Math.Round(blurred[k + ch]), 0, 255);
+            f.Bgra[p + 3] = 255;
+        }
+
+        var slot = new QuickSlot(1, 0, new PixelRect(sx + offX, sy + offY, QuickSlotReader.SlotWidth, QuickSlotReader.SlotHeight));
+        var pad = new QuickSlotPanel(PixelRect.FromEdges(sx - 40, sy - 20, sx + 80, sy + 40), [slot], Pad: true);
+        var read = Assert.Single(QuickSlotReader.Read(f.Crop(pad.Bounds), pad, Model));
+        Assert.Equal(int.Parse(count), read.Count);
+    }
+
+    /// <summary>
+    /// The player's frames of 2026-12-05/06 (Perion's rocks, Orange Potions on the Equipment button with no trigger
+    /// held), counts read by eye. Local samples only (diag frames and the game data's icons).
+    /// </summary>
+    [Theory]
+    [InlineData("20261206-001858-level-unknown-digit", 192)]
+    [InlineData("20261206-002341-level-unknown-digit", 205)]
+    [InlineData("20261206-002640-quickslot-unknown-digit", 204)]
+    public async Task Reads_the_potions_on_the_players_frames(string name, int count)
+    {
+        var path = Sample("samples/user/diag-frames/frame-" + name + ".png");
+        var icons = await StretchedQuickSlotTests.Icons();
+        if (path is null || icons.Count == 0) return;
+        var frame = await Frame.LoadAsync(path);
+        var pad = ControllerPad.Find(frame);
+        Assert.NotNull(pad);
+        SlotIconMatch? match = null;
+        var reads = QuickSlotReader.Read(frame.Crop(pad.Bounds), pad, Model,
+            r => match = QuickSlotIconMatcher.Match(r, icons, stretched: true));
+        var read = Assert.Single(reads);
+        output.WriteLine($"{read.Slot.Key} {match?.Closest} '{read.CountText}'");
+        Assert.Equal("r0c1", read.Slot.Key);
+        Assert.Equal("Orange Potion", match?.Item);
+        Assert.Equal(count, read.Count);
+    }
+
+    private static string? Sample(string relative)
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "MapleTracker.slnx"))) dir = dir.Parent;
+        var path = dir is null ? null : Path.Combine(dir.FullName, relative);
+        return path is not null && File.Exists(path) ? path : null;
+    }
+}

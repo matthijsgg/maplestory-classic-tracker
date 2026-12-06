@@ -144,6 +144,10 @@ public class PickupLogParserTests
     [InlineData("Maple Leaf x? earned. (Etc)")]          // unknown quantity
     [InlineData("You have gained mesos (+2?)")]          // unknown digit: dropped, not read as 2
     [InlineData("You received EXP (+?6)")]
+    // The session of 2026-12-05: a garbled name repaired into "earned", and names too short to tell apart.
+    [InlineData("'? ???. ??r?le ?1 earned. (Etc)")]
+    [InlineData("?le x1 earned. ?Etc)")]
+    [InlineData("re x1 earned. (Etc)")]
     public void Drops_partly_read_lines(string line) => Assert.Null(_parser.Parse(line));
 
     [Fact]
