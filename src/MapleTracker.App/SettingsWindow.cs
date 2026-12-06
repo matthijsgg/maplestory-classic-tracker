@@ -183,6 +183,7 @@ internal sealed partial class SettingsWindow : Window
         MinHeight = 480;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
         Background = Palette.Window;
+        Theme.UseTabularNumbers(this);
         Foreground = Palette.Text;
         FontFamily = new FontFamily("Segoe UI");
         FontSize = 13;

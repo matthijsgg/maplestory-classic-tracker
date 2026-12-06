@@ -51,6 +51,7 @@ internal sealed class PanelWindow : Window
         ResizeMode = ResizeMode.NoResize;
         SizeToContent = SizeToContent.WidthAndHeight;
         FontFamily = new FontFamily("Segoe UI");
+        Theme.UseTabularNumbers(this);
         TextOptions.SetTextFormattingMode(this, TextFormattingMode.Display); // crisper small text over the game
 
         _dragHint = new TextBlock

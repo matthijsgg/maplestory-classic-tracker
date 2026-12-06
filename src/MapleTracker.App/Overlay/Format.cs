@@ -20,6 +20,10 @@ internal static class Format
         };
     }
 
+    /// <summary>A small ratio such as mesos per EXP: "0.42", "3.1", "45".</summary>
+    public static string Ratio(double value) =>
+        value.ToString(Math.Abs(value) < 1 ? "0.00" : Math.Abs(value) < 10 ? "0.0#" : "#,0", Inv);
+
     public static string Number(long value) => value.ToString("#,0", Inv);
 
     /// <summary>When something happened, by local calendar day: "today", "yesterday", "3 days ago".</summary>

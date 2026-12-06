@@ -7,6 +7,7 @@ using System.Windows.Controls.Primitives;
 using System.Windows.Media;
 using MapleTracker.App.Overlay;
 using MapleTracker.Core.Hotkeys;
+using MapleTracker.Core.Parsing;
 using MapleTracker.Core.Settings;
 using MapleTracker.Core.Tracking;
 
@@ -43,10 +44,22 @@ internal sealed partial class SettingsWindow
         Child = new TextBlock { Text = "Idle, paused", Foreground = Palette.Warn, FontWeight = FontWeights.SemiBold },
         ToolTip = "Nothing happened in the game for a while: play time, the rates and running timers wait for the next kill, pickup or map change.",
     };
-    private readonly Tile _expTile = new("EXP", Palette.SectionAccent("exp"));
-    private readonly Tile _mesoTile = new("Mesos", Palette.SectionAccent("mesos"));
-    private readonly Tile _profitTile = new("Profit", Palette.SectionAccent("profit"));
-    private readonly Tile _levelTile = new("Next level", Palette.SectionAccent("exp"), trend: false);
+    // The dashboard: three big tiles (rates and the level), then a row of small ones.
+    private readonly Tile _expTile = new("EXP/h", Palette.SectionAccent("exp"));
+    private readonly Tile _levelTile = new("Level", Palette.SectionAccent("exp"), trend: false, bar: true);
+    private readonly Tile _profitTile = new("Profit/h", Palette.SectionAccent("profit"));
+    private readonly Tile _mesoTile = new("Mesos/h", Palette.SectionAccent("mesos"), trend: false, small: true,
+        tip: "Mesos picked up per hour played, and in total this session. Net: the change in the inventory's meso count.");
+    private readonly Tile _shareTile = new("Level/h", Palette.SectionAccent("exp"), trend: false, small: true,
+        tip: "How much of your level the last 5 minutes' EXP/h is, per hour: comparable between levels, unlike raw EXP/h.");
+    private readonly Tile _perExpTile = new("Mesos/EXP", Palette.SectionAccent("mesos"), trend: false, small: true,
+        tip: "Mesos picked up per EXP point gained this session: how much a map pays while you level.");
+    private readonly Tile _activeTile = new("Active", Palette.SectionAccent("timers"), trend: false, small: true,
+        tip: "Play time as a share of play time plus idle time (auto-pause). Needs auto-pause on for the whole session.");
+    private readonly Tile _deathTile = new("Deaths", Palette.SectionAccent("kills"), trend: false, small: true,
+        tip: "Deaths this session, and the EXP they cost as play time at your session's EXP/h.");
+    private readonly Grid _ovMaps = new();
+    private readonly Border _ovMapsCard = new();
     private readonly StackPanel _ovGoals = new();
     private readonly Border _ovGoalsCard = new();
     private readonly StackPanel _ovTimers = new();
@@ -92,8 +105,15 @@ internal sealed partial class SettingsWindow
             Child = bar,
         };
 
-        var tiles = new UniformGrid { Columns = 2, Margin = new Thickness(-6, 0, -6, 8) };
-        foreach (var t in new[] { _expTile, _mesoTile, _profitTile, _levelTile }) tiles.Children.Add(t.Root);
+        var tiles = new UniformGrid { Columns = 3, Margin = new Thickness(-6, 0, -6, 0) };
+        foreach (var t in new[] { _expTile, _levelTile, _profitTile }) tiles.Children.Add(t.Root);
+        var small = new UniformGrid { Columns = 5, Margin = new Thickness(-6, 0, -6, 2) };
+        foreach (var t in new[] { _mesoTile, _shareTile, _perExpTile, _activeTile, _deathTile }) small.Children.Add(t.Root);
+
+        var mapsLink = new Button { Content = "All maps…", Style = Theme.Style("QuietButton"), HorizontalAlignment = HorizontalAlignment.Left };
+        mapsLink.Click += (_, _) => SelectTab("Maps");
+        _ovMapsCard.Child = CardContent("This session's maps", null, _ovMaps, mapsLink);
+        StyleCard(_ovMapsCard);
 
         var manage = new Button { Content = "Goals…", Style = Theme.Style("QuietButton"), HorizontalAlignment = HorizontalAlignment.Left };
         manage.Click += (_, _) => SelectTab("Goals");
@@ -108,6 +128,8 @@ internal sealed partial class SettingsWindow
         stack.Children.Add(_ovNotReading);
         stack.Children.Add(actions);
         stack.Children.Add(tiles);
+        stack.Children.Add(small);
+        stack.Children.Add(_ovMapsCard);
         stack.Children.Add(_ovGoalsCard);
         stack.Children.Add(timers);
         return new ScrollViewer { Content = stack, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
@@ -124,41 +146,111 @@ internal sealed partial class SettingsWindow
         var trends = _settings.Overlay.ShowTrends;
 
         var e = s.Exp;
-        _expTile.Show(Format.Compact(e.GainedSession), "gained" + (e.LevelUps > 0 ? $" · {e.LevelUps} level{(e.LevelUps == 1 ? "" : "s")}" : ""),
-            (e.PerHourRecent > 0 ? $"{Format.Compact(e.PerHourRecent)}/h last 5 min" : "–/h") +
-            (e.PerHourSession > 0 ? $" · {Format.Compact(e.PerHourSession)}/h session" : "") + $" · played {Format.Clock(s.PlayTime)}",
-            trends ? v.Trends.Exp : null);
-
-        var m = s.Mesos;
-        _mesoTile.Show(Format.Compact(m.PickedUp), "picked up",
-            (m.PickedUpPerHour > 0 ? $"{Format.Compact(m.PickedUpPerHour)}/h" : "–/h") +
-            (m.NetChange is { } net ? $" · net {(net >= 0 ? "+" : "")}{Format.Compact(net)}" + (m.NetPerHour is { } nph ? $" ({Format.Compact(nph)}/h)" : "") : " · net: open the inventory"),
-            trends ? v.Trends.Mesos : null);
-
-        var p = s.Profit;
-        _profitTile.Show((p.ProfitPerHour >= 0 ? "+" : "") + Format.Compact(p.ProfitPerHour) + "/h", "profit",
-            $"{Format.Compact(p.Profit)} this session" + (p.UnpricedItems > 0 ? $" · {p.UnpricedItems} unpriced" : ""),
-            trends ? v.Trends.Profit : null);
+        var arrow = ExpInsight.Trend(e, s.PlayTime, idle);
+        _expTile.Show(e.PerHourRecent > 0 ? Format.Compact(e.PerHourRecent) : "–", "last 5 min",
+            (e.PerHourSession > 0 ? $"session {Format.Compact(e.PerHourSession)}/h · " : "") +
+            $"{Format.Compact(e.GainedSession)} gained in {Format.Clock(s.PlayTime)}" +
+            (e.LevelUps > 0 ? $" · {e.LevelUps} level{(e.LevelUps == 1 ? "" : "s")}" : ""),
+            trends ? v.Trends.Exp : null, arrow);
 
         var eta = v.Eta;
         var levelLine = string.Join(" · ", new[]
         {
-            eta.At is { } at ? $"~{at.ToLocalTime():HH:mm}" : idle ? "idle, paused" : null,
-            e.CurrentPercent is { } pct ? Format.Percent(pct) : null,
+            eta.Time is { } time ? $"next in {Format.Duration(time)}" + (eta.At is { } at ? $" (~{at.ToLocalTime():HH:mm})" : "") : idle ? "idle, paused" : null,
             e.ExpToLevel is { } toGo ? $"{Format.Compact(toGo)} to go" : null,
             eta.KillsToLevel is { } kills ? $"≈ {Format.Number(kills)} kills" : null,
         }.Where(x => x is not null));
-        _levelTile.Show(eta.Time is { } time ? Format.Duration(time) : "–",
+        _levelTile.Show(e.CurrentPercent is { } pct ? Format.Percent(pct) : "–",
+            s.Level is { } lv ? $"of level {lv}" : "",
+            (levelLine.Length > 0 ? levelLine : "the EXP needed is learned from the status bar") + " · " +
             _settings.Overlay.LevelEta switch
             {
                 LevelEtaBasis.Recent => "at the last 5 minutes' rate",
                 LevelEtaBasis.Session => "at the session's rate",
                 var b => $"at timer {b - LevelEtaBasis.Timer1 + 1}'s rate",
             },
-            levelLine.Length > 0 ? levelLine : "the EXP needed is learned from the status bar", null);
+            null, fraction: e.CurrentPercent is { } f ? (double)f / 100 : 0);
 
+        var p = s.Profit;
+        _profitTile.Show((p.ProfitPerHour >= 0 ? "+" : "") + Format.Compact(p.ProfitPerHour), "",
+            $"{Format.Compact(p.Profit)} this session" + (p.PotionCost > 0 ? $" · potions −{Format.Compact(p.PotionCost)}" : "") +
+            (p.UnpricedItems > 0 ? $" · {p.UnpricedItems} unpriced" : ""),
+            trends ? v.Trends.Profit : null);
+
+        var m = s.Mesos;
+        _mesoTile.Show(m.PickedUpPerHour > 0 ? Format.Compact(m.PickedUpPerHour) : "–", "",
+            $"{Format.Compact(m.PickedUp)} picked up" +
+            (m.NetChange is { } net ? $" · net {(net >= 0 ? "+" : "")}{Format.Compact(net)}" : ""), null);
+        _shareTile.Show(ExpInsight.LevelPercentPerHour(e.PerHourRecent, ExpInsight.Requirement(e)) is { } share ? $"{share:0.#}%" : "–", "",
+            ExpInsight.LevelPercentPerHour(e.PerHourSession, ExpInsight.Requirement(e)) is { } sessionShare
+                ? $"session {sessionShare:0.#}%/h" : "of a level per hour", null);
+        _perExpTile.Show(ExpInsight.MesosPerExp(m.PickedUp, e.GainedSession) is { } perExp ? Format.Ratio(perExp) : "–", "",
+            "mesos per EXP point", null);
+        _activeTile.Show(ExpInsight.ActiveShare(s.PlayTime, s.Idle) is { } active ? Format.Fraction(active) : "–", "",
+            s.Idle is { AutoPauseOn: true } idleState
+                ? idleState.Total < TimeSpan.FromMinutes(1) ? "no idle time" : $"{Format.ShortDuration(idleState.Total)} idle"
+                : "auto-pause off", null);
+        _deathTile.Show(Format.Number(e.Deaths), "",
+            ExpInsight.DeathCost(e.LostSession, e.PerHourSession) is { } cost ? $"−{Format.Compact(e.LostSession)} EXP ≈ {Format.ShortDuration(cost)}"
+            : e.LostSession > 0 ? $"−{Format.Compact(e.LostSession)} EXP" : "no EXP lost", null);
+
+        RefreshOverviewMaps(s);
         RefreshOverviewGoals(v);
         RefreshOverviewTimers(v.Timers);
+    }
+
+    /// <summary>
+    /// The maps of this session, most played first: level, time, EXP/h, share of a level per hour and mesos per EXP.
+    /// </summary>
+    private void RefreshOverviewMaps(SessionSnapshot s)
+    {
+        var lines = (s.ByMap ?? [])
+            .Where(l => l.Map != KillTracker.UnknownMap && l.PlayTime >= TimeSpan.FromMinutes(1))
+            .OrderByDescending(l => l.PlayTime)
+            .Take(6)
+            .ToList();
+        _ovMapsCard.Visibility = lines.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        _ovMaps.Children.Clear();
+        _ovMaps.RowDefinitions.Clear();
+        if (_ovMaps.ColumnDefinitions.Count == 0)
+        {
+            _ovMaps.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            foreach (var w in new[] { 50, 70, 90, 80, 90 }) _ovMaps.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(w) });
+        }
+        if (lines.Count == 0) return;
+        void Add(int row, int col, string text, bool head = false, bool bold = false)
+        {
+            var cell = new TextBlock
+            {
+                Text = text,
+                Foreground = head ? Palette.TextMuted : Palette.Text,
+                FontWeight = head || bold ? FontWeights.SemiBold : FontWeights.Normal,
+                TextAlignment = col == 0 ? TextAlignment.Left : TextAlignment.Right,
+                TextTrimming = TextTrimming.CharacterEllipsis,
+                Margin = new Thickness(col == 0 ? 0 : 6, 3, 0, 3),
+            };
+            Grid.SetRow(cell, row);
+            Grid.SetColumn(cell, col);
+            _ovMaps.Children.Add(cell);
+        }
+        _ovMaps.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        string[] heads = ["Map", "Lv", "Played", "EXP/h", "Level/h", "Mesos/EXP"];
+        for (var c = 0; c < heads.Length; c++) Add(0, c, heads[c], head: true);
+        for (var i = 0; i < lines.Count; i++)
+        {
+            var l = lines[i];
+            var hours = l.PlayTime.TotalHours;
+            var rate = hours > 0 ? l.Exp / hours : 0;
+            var need = l.ExpRequirement ?? (l.Level is { } lvl ? ExpTable.ToNext(lvl) : null);
+            _ovMaps.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            var current = s.MapName is { } now && MapNames.Same(now, l.Map);
+            Add(i + 1, 0, Format.ShortMap(l.Map) + (current ? "  ●" : ""));
+            Add(i + 1, 1, l.Level?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "–");
+            Add(i + 1, 2, Format.Clock(l.PlayTime));
+            Add(i + 1, 3, rate > 0 ? Format.Compact(rate) : "–", bold: true);
+            Add(i + 1, 4, ExpInsight.LevelPercentPerHour(rate, need) is { } share ? $"{share:0.#}%" : "–");
+            Add(i + 1, 5, ExpInsight.MesosPerExp(l.Mesos, l.Exp) is { } perExp ? Format.Ratio(perExp) : "–");
+        }
     }
 
     private void RefreshOverviewGoals(LiveView v)
@@ -194,26 +286,40 @@ internal sealed partial class SettingsWindow
         _ovNoTimers.Visibility = timers.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
     }
 
-    /// <summary>One headline number: a label, the number, what it is, a line under it and a trend line.</summary>
+    /// <summary>
+    /// One headline number: a label, the number (with a trend arrow), what it is, a line under it, and a trend line
+    /// or a progress bar. Small tiles have a smaller number and no caption.
+    /// </summary>
     private sealed class Tile
     {
-        private readonly TextBlock _value = new() { FontSize = 26, FontWeight = FontWeights.SemiBold, Foreground = Palette.Text };
+        private readonly TextBlock _value = new() { FontWeight = FontWeights.SemiBold, Foreground = Palette.Text };
+        private readonly TextBlock _arrow = new() { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6, 0, 0, 0) };
         private readonly TextBlock _caption = new() { Foreground = Palette.TextDim, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(8, 0, 0, 5) };
         private readonly TextBlock _sub = new() { Foreground = Palette.TextMuted, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 0, 0) };
         private readonly TrendView? _trend;
+        private readonly ProgressLine? _bar;
         private readonly Brush _accent;
 
-        public Tile(string label, Brush accent, bool trend = true)
+        public Tile(string label, Brush accent, bool trend = true, bool bar = false, bool small = false, string? tip = null)
         {
             _accent = accent;
+            _value.FontSize = small ? 20 : 26;
+            _arrow.FontSize = small ? 13 : 16;
             var stack = new StackPanel();
-            var header = Theme.SectionHeader(label, accent, 13);
-            header.Margin = new Thickness(0, 0, 0, 6);
+            var header = Theme.SectionHeader(label, accent, small ? 12 : 13);
+            header.Margin = new Thickness(0, 0, 0, small ? 4 : 6);
             stack.Children.Add(header);
             var line = new StackPanel { Orientation = Orientation.Horizontal };
             line.Children.Add(_value);
+            line.Children.Add(_arrow);
             line.Children.Add(_caption);
             stack.Children.Add(line);
+            if (bar)
+            {
+                _bar = new ProgressLine(accent, 6) { Margin = new Thickness(0, 6, 0, 4) };
+                stack.Children.Add(_bar);
+            }
+            if (small) _sub.FontSize = 11.5;
             stack.Children.Add(_sub);
             if (trend)
             {
@@ -226,19 +332,33 @@ internal sealed partial class SettingsWindow
                 BorderBrush = Palette.Line,
                 BorderThickness = new Thickness(1),
                 CornerRadius = new CornerRadius(10),
-                Padding = new Thickness(16, 12, 16, 12),
+                Padding = small ? new Thickness(12, 10, 12, 10) : new Thickness(16, 12, 16, 12),
                 Margin = new Thickness(6, 0, 6, 12),
                 Child = stack,
+                ToolTip = tip,
             };
         }
 
         public Border Root { get; }
 
-        public void Show(string value, string caption, string sub, IReadOnlyList<TrendPoint>? trend)
+        public void Show(string value, string caption, string sub, IReadOnlyList<TrendPoint>? trend,
+            RateTrend arrow = RateTrend.Unknown, double? fraction = null)
         {
             _value.Text = value;
             _caption.Text = caption;
+            _caption.Visibility = caption.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
             _sub.Text = sub;
+            if (StatRowsView.Arrow(arrow) is { } a)
+            {
+                _arrow.Text = a.Glyph;
+                _arrow.Foreground = a.Brush;
+                _arrow.Visibility = Visibility.Visible;
+            }
+            else
+            {
+                _arrow.Visibility = Visibility.Collapsed;
+            }
+            if (_bar is not null) _bar.Fraction = fraction ?? 0;
             if (_trend is null) return;
             _trend.Visibility = trend is null ? Visibility.Collapsed : Visibility.Visible;
             if (trend is not null) _trend.Show(trend, _accent);

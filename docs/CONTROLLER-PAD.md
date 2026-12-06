@@ -27,8 +27,8 @@ trigger held, `RT` while the right trigger is held. Each layer puts other things
 - **RT**: Channel, Party and Buddy (pink, labelled), a chair on the Equipment button, a feather (return scroll?) on
   OK, and two skills on Attack and Cancel. Items and skills are drawn on a white rounded square over the button.
 
-None of the 18 frames shows a layer with potions on it (probably LT, or LT + RT), so it is not yet known whether the
-pad shows a stack count for an item, and how.
+None of the 18 frames shows a layer with potions on it (probably LT, or LT + RT). The session of 2026-12-05 answered
+it: potions can sit on a button with no trigger held, with their count shown (see below).
 
 ## What the tracker did with it
 

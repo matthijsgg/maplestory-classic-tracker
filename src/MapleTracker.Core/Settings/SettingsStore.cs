@@ -223,6 +223,9 @@ public sealed class MapListSettings
     /// <summary>Show mesos/h instead of EXP/h.</summary>
     public bool ShowMesos { get; set; }
 
+    /// <summary>EXP: rank by the share of a level per hour (fair between levels) rather than raw EXP/h.</summary>
+    public bool LevelShare { get; set; } = true;
+
     /// <summary>Only data recorded at these levels (null: from 5 below your level / up to your level).</summary>
     public int? LevelFrom { get; set; }
     public int? LevelTo { get; set; }

@@ -49,8 +49,9 @@ This makes `publish\MapleTracker\MapleTracker.exe` (one file, about 80 MB, needs
 `publish\MapleTracker.zip` (about 6 MB, needs the .NET 10 Desktop Runtime).
 
 - The **main window** opens at start. Its header shows whether the game is being read. The first pages on the left
-  show what is tracked and update live: **Overview** (everything the tray menu does, the session's big numbers with
-  trend lines, time to next level, goals and timers), **Maps** (a tier list of your maps), **History** (a bar chart
+  show what is tracked and update live: **Overview** (everything the tray menu does, a dashboard: EXP/h with its
+  trend arrow and line, the level bar and time to next level, profit/h, then mesos/h, level/h, mesos per EXP, the
+  share of time active and what deaths cost, this session's maps, goals and timers), **Maps** (a tier list of your maps), **History** (a bar chart
   per day or session) and **Goals**. The other pages hold the settings (changes apply when you press *Save*).
   **Closing it exits MapleTracker**: minimize it to keep tracking.
 - While MapleTracker runs, a tray icon (orange "M") is there too. Right-click it for everything below;
@@ -86,7 +87,7 @@ This makes `publish\MapleTracker\MapleTracker.exe` (one file, about 80 MB, needs
 - **Kills in a party**: your kill gives a white "You received EXP (+23)" and a party member's kill a yellow one,
   usually smaller ("+15": your share without any damage of yours). Each comes with a yellow "Bonus EXP for PARTY
   (+2)" line under it, and the bar gains both. Both kinds count as kills; the Kills panel shows how many were your
-  party's ("By your party"), and the EXP panel the party bonus so far ("Party bonus +169 · 4.5% of gained"). The
+  party's ("By your party") and the party bonus so far ("Party bonus +169 · 4.5% of EXP"). The
   tracker tells shared kills from solo ones by the yellow lines, the party panel under the minimap (no other member
   with a lit HP bar: solo), the bonus on the bar, and whether the amounts repeat the map's solo amounts. A partner
   who is AFK or on another map makes your kills solo again. Without the map's monsters, party kills are one line per
@@ -115,14 +116,24 @@ This makes `publish\MapleTracker\MapleTracker.exe` (one file, about 80 MB, needs
   each timer. Only the first two have a key at first. A combination needs Ctrl, Alt, Shift or Win (F1–F12 may go
   without), two actions can't share one, and one another program already has is marked "in use by another program".
   They use Windows' RegisterHotKey: no keyboard hook, no keys sent anywhere.
+- **The EXP panel** is kept short: the last 5 minutes' EXP/h with a trend arrow (▲ 10% or more above the session's
+  rate, ▼ 10% or more below, ▶ in between; from 10 minutes of play, not while idle) and the session's rate, the trend
+  line, a bar for how far into the level you are with the EXP to go, the time to next level, and what was gained in
+  how much play time. Compact panels show the arrow too.
+- **Mesos per EXP** (the Mesos panel's *Per EXP*, the Overview, the Maps tab): mesos picked up per EXP point gained,
+  so "0.42" is 42 mesos for every 100 EXP. It says how much a map pays while you level, apart from profit/h.
 - **Time to next level** shows the clock time it will be (`42m (~21:40)`), and the kills it takes once the EXP per kill
   on the map is known. *Display* chooses the rate it uses: the last 5 minutes, the session, or a timer. While idle or
   in the first minute it shows "–".
 - **Trend lines**: the last hour of EXP/h and mesos/h (and profit/h on the Overview), one point a minute, as a small
   line under the number. Idle minutes are gaps; a map change is a tick. Off in *Display*.
-- **Maps**: EXP/h or mesos/h per map, from all saved sessions plus the running one, ranked S–D relative to your own
-  best map. Only data from your level and the 5 below counts (change it, or *All levels*); maps with under 10
-  minutes are listed apart. Mesos/h can include item value minus potions.
+- **Maps**: every map from all saved sessions plus the running one, ranked S–D relative to your own best map by
+  *Level/h* (default), EXP/h or mesos/h. Level/h is the share of a level gained per hour, each session weighed by the
+  EXP its own level needed (as learned from the status bar, else Classic's EXP table), so a map played at level 30
+  and one at level 45 compare fairly; raw EXP/h only compares within a few levels. Each row also shows the levels it
+  was played at, EXP/h, mesos/h, mesos per EXP, kills/h and hours. Only data from your level and the 5 below counts
+  (change it, or *All levels*); maps with under 10 minutes are listed apart. Mesos/h can include item value minus
+  potions.
 - **History**: EXP, EXP/h, mesos, mesos/h, profit, play time or levels per day or per session, over 7/30/90 days or
   all. The running session is the last, lighter bar. Click a session's bar for its maps, drops and deaths.
 - **Goals** (kept in `goals.json`): gain *X* EXP, finish this level, reach *X*% of it, reach level *N*, or a meso
@@ -140,8 +151,9 @@ This makes `publish\MapleTracker\MapleTracker.exe` (one file, about 80 MB, needs
 - **Potions**: with the game data loaded, each quick slot's item is named by its icon, and when its count drops,
   that's use: *Profit* subtracts what they cost (bought units × buy price; the stats window lists each item).
   Potions you looted cost nothing and are used up first. A drop of more than 10 at once (selling, dropping) isn't
-  use. Buy prices come from the potion & food CSV's `Shops` (or `NpcBuy` in the price list). Only in the
-  1366×768 mode for now.
+  use. Buy prices come from the potion & food CSV's `Shops` (or `NpcBuy` in the price list). Works in the
+  1366×768 and 1920×1080 modes, and with the controller layout's button pad (see Status: the last two wait for a
+  live check).
 - Main window → *Prices*: NPC sell prices come from the game data; what you type here wins. NPC buy prices give
   potion cost, and a Free Market price you type in counts as that item's FM price. *Remove consumables from profit*
   leaves potions and food you pick up out of profit, goals and the map list (they still show under Drops, dimmed).
@@ -179,7 +191,7 @@ This makes `publish\MapleTracker\MapleTracker.exe` (one file, about 80 MB, needs
 | Inventory meso count | Works on 3 live Classic frames (1366×768), English and Dutch OCR |
 | Map name (minimap) | Works on live Classic frames, including "Hunting Ground I/II/III". A window over the minimap is ignored (the last map is kept). With the game data, a misread name is spelled as the game data spells it ("D unoeon" → "Dungeon") |
 | Game data (maplestory.io) | Works against the live API (Classic World 1.2, checked 2026-12-04): monsters per map, EXP, NPC sell prices, item names and icons |
-| Potion use (quick slot counts) | Slots named by icon on the 1366×768 sample frames (meat, Lemon). **Not in the 1920×1080 mode yet**: the quick slot reader doesn't find the slots there |
+| Potion use (quick slot counts) | Slots named by icon on the 1366×768 sample frames (meat, Lemon). 1920×1080: every slot found and all 64 counts right on 32 stretched frames. Controller button pad: counts read on crops of the 2026-12-05 frames (`PadCountTests`). **Both wait for a live diag session** (`QuickSlots` lines with counts, `QuickSlotsUsed`) |
 | Shop window (buy prices) | **Not built**: waits for frames of a grocer's window (diagnostics now save one, `shop-window`) |
 | Free Market prices (Cozy Markets) | Works against the live API (checked 2026-12-05): Zenith 949 items, Windia 1,664, matched to game data by item id |
 | meowdb (Free Market prices only) | Client done and **locked off until NiaDB approves** |

@@ -15,7 +15,9 @@ namespace MapleTracker.App;
 /// </summary>
 internal sealed partial class SettingsWindow
 {
-    private readonly Segmented<bool> _mapMetric = new((false, "EXP/h"), (true, "Mesos/h"));
+    private enum MapRank { LevelShare, Exp, Mesos }
+
+    private readonly Segmented<MapRank> _mapMetric = new((MapRank.LevelShare, "Level/h"), (MapRank.Exp, "EXP/h"), (MapRank.Mesos, "Mesos/h"));
     private readonly TextBox _mapFrom = new() { Width = 64 };
     private readonly TextBox _mapTo = new() { Width = 64 };
     private readonly CheckBox _mapAllLevels = new() { Content = "All levels", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(14, 0, 0, 0) };
@@ -35,7 +37,7 @@ internal sealed partial class SettingsWindow
     {
         var m = _settings.Maps;
         _mapsLoading = true;
-        _mapMetric.Value = m.ShowMesos;
+        _mapMetric.Value = m.ShowMesos ? MapRank.Mesos : m.LevelShare ? MapRank.LevelShare : MapRank.Exp;
         _mapDays.Value = m.Days is 7 or 30 ? m.Days : 0;
         _mapWithItems.Value = m.MesosWithItems;
         _mapAllLevels.IsChecked = m.AllLevels;
@@ -44,7 +46,8 @@ internal sealed partial class SettingsWindow
         void Changed()
         {
             if (_mapsLoading) return;
-            m.ShowMesos = _mapMetric.Value;
+            m.ShowMesos = _mapMetric.Value == MapRank.Mesos;
+            if (!m.ShowMesos) m.LevelShare = _mapMetric.Value == MapRank.LevelShare;
             m.Days = _mapDays.Value;
             m.MesosWithItems = _mapWithItems.Value;
             m.AllLevels = _mapAllLevels.IsChecked == true;
@@ -111,22 +114,24 @@ internal sealed partial class SettingsWindow
 
         _mapMesosOptions.Children.Add(Row("Mesos", _mapWithItems));
         _mapMesosOptions.Children.Add(Hint("Items count at NPC or FM per kind, as chosen on the Prices tab when each session was saved."));
+        _mapMetric.ToolTip = "Level/h: the share of a level gained per hour, each session weighed by the EXP its level needed, " +
+                             "so maps played at different levels compare fairly. EXP/h: raw EXP. Mesos/h: mesos (and items).";
         var choices = Card(null, null,
-            Row("Show", _mapMetric),
+            Row("Rank by", _mapMetric),
             levels,
             _mapFilterNote,
             Row("Played in", _mapDays),
             _mapMesosOptions);
 
         _mapTable.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(44) });
-        _mapTable.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        _mapTable.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(110) });
-        _mapTable.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(80) });
-        _mapTable.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(80) });
+        _mapTable.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star), MinWidth = 140 });
+        foreach (var w in new[] { 54, 70, 74, 74, 76, 62, 50 })
+            _mapTable.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(w) });
         var list = Card(null, null, _mapTable, new Border { Height = 8 }, _mapNotes);
 
-        return Page("Maps", "Your maps from best to worst, by what you gained there per hour played. Tiers are relative to " +
-                            "your own best map: S at 90% of it or more, then A 70%, B 50%, C 30%, D below.",
+        return Page("Maps", "Your maps from best to worst, by what you gained there per hour played. Level/h (the share of a " +
+                            "level per hour) compares maps played at different levels; raw EXP/h only compares within a few levels. " +
+                            "Tiers are relative to your own best map: S at 90% of it or more, then A 70%, B 50%, C 30%, D below.",
             _mapLevelPrompt, choices, list);
     }
 
@@ -170,17 +175,27 @@ internal sealed partial class SettingsWindow
 
         var history = _host.History();
         var current = SessionRecord.From(v.SessionStarted, v.Snapshot);
-        var query = new MapTierQuery(m.ShowMesos, from, to, m.Days, m.MesosWithItems, _settings.Profit.LeaveOutConsumables);
+        var query = new MapTierQuery(m.ShowMesos, from, to, m.Days, m.MesosWithItems, _settings.Profit.LeaveOutConsumables, m.LevelShare);
+        var rank = m.ShowMesos ? MapRank.Mesos : m.LevelShare ? MapRank.LevelShare : MapRank.Exp;
         var result = MapTierList.Build(history.Sessions, current, query, v.Snapshot.At);
 
         _mapTable.Children.Clear();
         _mapTable.RowDefinitions.Clear();
-        var unit = m.ShowMesos ? "mesos/h" : "EXP/h";
-        AddMapRow(Header(""), Header("Map"), Header(unit, right: true), Header("Hours", right: true), Header("Kills/h", right: true));
+        var mesosHead = m.ShowMesos && m.MesosWithItems ? "Worth/h" : "Mesos/h";
+        AddMapRow(Header(""), Header("Map"), Header("Lv", right: true), Header("Level/h", right: true), Header("EXP/h", right: true),
+            Header(mesosHead, right: true), Header("Mesos/EXP", right: true), Header("Kills/h", right: true), Header("Hours", right: true));
         foreach (var r in result.Ranked)
         {
-            var name = new TextBlock { Text = r.Map + (r.Approximate ? "  ≈" : "") + (r.IncludesCurrent ? "  ●" : ""), TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
-            AddMapRow(TierBadge(r.Tier), name, Cell(Format.Compact(r.Rate), bold: true), Cell(Hours(r.PlayTime)), Cell(r.KillsPerHour > 0 ? Format.Compact(r.KillsPerHour) : "–"));
+            var name = new TextBlock { Text = r.Map + (r.Approximate ? "  ≈" : "") + (r.IncludesCurrent ? "  ●" : ""), TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center, ToolTip = r.Map };
+            var levels = r.LevelLow is { } lo && r.LevelHigh is { } hi ? lo == hi ? $"{lo}" : $"{lo}–{hi}" : "–";
+            AddMapRow(TierBadge(r.Tier), name,
+                Cell(levels),
+                Cell(r.LevelPercentPerHour is { } share ? $"{share:0.#}%" : "–", bold: rank == MapRank.LevelShare),
+                Cell(r.ExpPerHour > 0 ? Format.Compact(r.ExpPerHour) : "–", bold: rank == MapRank.Exp),
+                Cell(Format.Compact(rank == MapRank.Mesos ? r.Rate : r.MesosPerHour), bold: rank == MapRank.Mesos),
+                Cell(r.MesosPerExp is { } perExp ? Format.Ratio(perExp) : "–"),
+                Cell(r.KillsPerHour > 0 ? Format.Compact(r.KillsPerHour) : "–"),
+                Cell(Hours(r.PlayTime)));
         }
         if (result.Ranked.Count == 0)
             AddMapRow(new TextBlock(), new TextBlock
@@ -188,12 +203,15 @@ internal sealed partial class SettingsWindow
                 Text = result.NotEnoughData.Count == 0 ? "No maps yet for this choice." : $"No map has {MapTierList.MinPlayTime.TotalMinutes:0} minutes played yet.",
                 Foreground = Palette.TextMuted,
                 Margin = new Thickness(0, 6, 0, 6),
-            }, new TextBlock(), new TextBlock(), new TextBlock());
+            }, new TextBlock(), new TextBlock(), new TextBlock(), new TextBlock(), new TextBlock(), new TextBlock(), new TextBlock());
 
         var notes = new System.Collections.Generic.List<string>();
         if (result.NotEnoughData.Count > 0)
             notes.Add($"Not enough data (under {MapTierList.MinPlayTime.TotalMinutes:0} minutes): " +
                       string.Join(", ", result.NotEnoughData.Select(r => $"{r.Map} ({Math.Max(1, (int)r.PlayTime.TotalMinutes)} min)")));
+        if (result.NoLevelShare.Count > 0)
+            notes.Add("No level known, so no Level/h (rank by EXP/h to see them): " +
+                      string.Join(", ", result.NoLevelShare.Select(r => $"{r.Map} ({Hours(r.PlayTime)} h)")));
         if (result.LeftOutNoLevel > TimeSpan.FromMinutes(1))
             notes.Add($"{Hours(result.LeftOutNoLevel)} h played without a known level is left out (from before your level was set). " +
                       "Tick \"All levels\" to include it.");
