@@ -9,22 +9,30 @@ namespace MapleTracker.Core.Network;
 /// </summary>
 public static class AllowedHosts
 {
-    private static readonly HashSet<string> Hosts = new(StringComparer.OrdinalIgnoreCase)
+    /// <summary>Each host, with the only path it may be asked for (null: any path on it).</summary>
+    private static readonly Dictionary<string, string?> Hosts = new(StringComparer.OrdinalIgnoreCase)
     {
-        "meowdb.com",
+        ["meowdb.com"] = null,
         // Game data (monsters, maps, items, NPC prices, icons): docs/MAPLESTORY-IO-PLAN.md.
-        "maplestory.io",
+        ["maplestory.io"] = null,
         // Free Market prices, with the player's own API key: CozyMarkets/CozyMarketsClient.cs.
-        "cozy.markets",
+        ["cozy.markets"] = null,
+        // Updates (Updates/UpdateClient.cs): this project's own releases, and nothing else on GitHub.
+        ["api.github.com"] = $"/repos/{AppInfo.Repository}/releases/",
+        ["github.com"] = $"/{AppInfo.Repository}/releases/download/",
+        // Where github.com sends a release download: signed, short-lived links to the file itself.
+        ["objects.githubusercontent.com"] = "/github-production-release-asset",
+        ["release-assets.githubusercontent.com"] = "/github-production-release-asset",
     };
 
-    public static IReadOnlyCollection<string> All => Hosts;
+    public static IReadOnlyCollection<string> All => Hosts.Keys;
 
-    /// <summary>HTTPS only, default port only, exact host match only (no subdomains).</summary>
+    /// <summary>HTTPS only, default port only, exact host match only (no subdomains), and only the host's own path.</summary>
     public static bool IsAllowed(Uri uri) =>
         uri.IsAbsoluteUri
         && uri.Scheme == Uri.UriSchemeHttps
         && uri.IsDefaultPort
         && string.IsNullOrEmpty(uri.UserInfo)
-        && Hosts.Contains(uri.IdnHost);
+        && Hosts.TryGetValue(uri.IdnHost, out var path)
+        && (path is null || uri.AbsolutePath.StartsWith(path, StringComparison.Ordinal));
 }

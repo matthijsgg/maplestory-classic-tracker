@@ -10,7 +10,8 @@ Unofficial and not affiliated with Nexon. **Work in progress:** see [Status](#st
 - It never uploads anything. The only network code is `src/MapleTracker.Core/Network/GatedHttpClient.cs`.
   It can only send GET requests over HTTPS to hosts in `AllowedHosts.cs`: `maplestory.io` (game data, see
   [Data sources](#data-sources); can be switched off), `cozy.markets` (Free Market prices, only with your own API
-  key) and `meowdb.com` (off until NiaDB approves).
+  key), `meowdb.com` (off until NiaDB approves) and GitHub, for this project's own releases only
+  ([Updates](#updates)).
 
 Two tests enforce this on every build:
 - `NetworkIsolationTests` fails if any other file uses networking APIs.
@@ -46,7 +47,28 @@ powershell -ExecutionPolicy Bypass -File .\build.ps1
 ```
 
 This makes `publish\MapleTracker\MapleTracker.exe` (one file, about 80 MB, needs nothing installed) and
-`publish\MapleTracker.zip` (about 6 MB, needs the .NET 10 Desktop Runtime).
+`publish\MapleTracker.zip` (about 6 MB, needs the .NET 10 Desktop Runtime). Add `-Version 0.1.4` to stamp a
+version; without it the build is a development build (0.0.0), which never looks for updates.
+
+## Updates
+
+A release's `MapleTracker.exe` looks for a new version on GitHub 15 seconds after it starts and every 12 hours
+while it runs. When one is out, it asks first: **Update and restart**, **Not now** (asks again next start) or
+**Skip this version** (asks again when a newer one is out). It doesn't take the focus from the game when it asks.
+
+*Update and restart* downloads the release zip from GitHub (about 75 MB), checks its size and SHA-256 against what
+GitHub's release says, and unpacks the new `MapleTracker.exe` next to the running one. It then renames the running
+exe to `MapleTracker.exe.old` (Windows allows renaming a running program, not overwriting it), moves the new one
+into its place, exits the usual way (the session is saved; unsaved changes in the main window are asked about) and
+starts the new version, which removes the `.old` file. Settings and data are in the data folder and aren't touched.
+If the folder can't be written to (for example under Program Files), it says so and points to the release page.
+
+The main window's **Updates** tab shows the version, switches automatic checks off, and has *Check now*. Only the
+single-file exe from a release replaces itself; `dotnet run` and the small build only get a link to the release.
+Draft and pre-releases are never offered.
+
+**Releasing:** push a tag `v0.1.4`. The release workflow builds with that version (`build.ps1 -Version`) and
+attaches `release-v0.1.4.zip`, which is what the app downloads. Tags must be plain versions (`v1.2.3`).
 
 - The **main window** opens at start. Its header shows whether the game is being read. The first pages on the left
   show what is tracked and update live: **Overview** (everything the tray menu does, a dashboard: EXP/h with its
@@ -199,6 +221,7 @@ This makes `publish\MapleTracker\MapleTracker.exe` (one file, about 80 MB, needs
 |---|---|
 | [maplestory.io](https://maplestory.io) | **On by default** (Main window → *Game data* switches it off). The MapleStory Classic World game files: monsters per map with their EXP, NPC sell prices, item names and categories, potion effects and icons. At every start the newest release build is picked (never a beta). One request at a time, at least 1 s apart, with a User-Agent naming this program and its project page (no email). Every answer is cached on this PC for good, per build (`%LOCALAPPDATA%\maplestory-classic-tracker\cache\maplestory-io`), so a first start sends a handful of requests and a new map, monster or item one each, once. On HTTP 429/403 it stops until the next start. Credited as "Game data: maplestory.io" where it's shown. Icons are only shown in MapleTracker's own windows. See [docs/MAPLESTORY-IO-PLAN.md](docs/MAPLESTORY-IO-PLAN.md). |
 | [Cozy Markets](https://cozy.markets) | Free Market prices ("Prices from Cozy Markets"), worked out from real player shops. **Needs your own API key** (apply at [cozy.markets/developers](https://cozy.markets/developers)), entered in the main window → *FM prices*. The key is stored only in your settings, encrypted for your Windows account (DPAPI), and sent only to cozy.markets; it is never in this repository or in a release. Pick the server there: **Zenith** (default) or Windia, each with its own prices. It downloads one world's whole price file, made every 6 hours, keeps it on this PC (`%LOCALAPPDATA%\maplestory-classic-tracker\cache\cozy-markets`) and asks again only after the next one is due, with its ETag: about four requests a day (their limit is 60 a minute). It stops on HTTP 401/403 until you enter another key, and waits 5 minutes on 429. Prices are used where the Prices tab values a category at FM or Best; a price you type in wins. |
+| [GitHub](https://github.com/matthijsgg/maplestory-classic-tracker/releases) | New versions of MapleTracker ([Updates](#updates)). **On by default** in a release build (main window → *Updates* switches it off). One GET to `api.github.com/repos/matthijsgg/maplestory-classic-tracker/releases/latest` at start and every 12 hours, with a User-Agent naming this program; no key and nothing about you. GitHub allows 60 such requests an hour; on 403/429 it waits an hour. The download only when you choose to update: from `github.com`, which sends it on to `objects.githubusercontent.com` or `release-assets.githubusercontent.com`. The allowlist only lets these through for this project's releases, not the rest of GitHub. |
 | [NiaDB / meowdb.com](https://meowdb.com/msclassic) | Kept for Free Market prices only. **Off by default.** It cannot be switched on until you record NiaDB's approval in Settings ([reuse policy](https://meowdb.com/reuse)). When on, it makes one request at a time, at least 10 s apart, identifies itself in the User-Agent, caches item pages locally for 90 days (*Re-check cached prices* in Settings refreshes them as they are next needed), and stops entirely on HTTP 429/403. Data from NiaDB (meowdb.com) is credited wherever it is shown. |
 
 ## Development
