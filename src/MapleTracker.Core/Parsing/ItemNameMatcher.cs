@@ -31,21 +31,21 @@ public static class ItemNameMatcher
         var budget = 3 + Edit * (known / 8);
         // A reading starting mid-word: '?', a small letter, or an I that is the "i" or "l" of a cut word ("Ie Flour").
         var cutAnywhere = known >= 5 && (read[0] is '?' or 'I' || char.IsLower(read[0]));
-        var cutAtWord = known >= 4;
+        // The game cuts names only at their end: a reading that starts with a capital (not an I) is the name's start.
+        // Only a reading whose first letters were lost starts at a later word.
+        var cutAtWord = known >= 4 && !(char.IsUpper(read[0]) && read[0] != 'I');
         // The game cuts a name by its width, so a long reading may be one, however many of its letters were read.
         var cutEnd = cutShort || read.Count(c => c != ' ') >= 10;
 
         string? best = null;
         int bestCost = int.MaxValue, second = int.MaxValue;
-        var close = new List<(string Name, int Cost)>(); // the names within reach of the best, for a tie
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase); // a name in two lists is one name
         foreach (var raw in names)
         {
             var name = raw.Trim();
             if (name.Length == 0 || !seen.Add(name)) continue;
             if (string.Equals(name, reading.Trim(), StringComparison.OrdinalIgnoreCase)) return name;
-            var cost = Cost(read, name, cutAnywhere, cutAtWord, cutEnd, budget + Margin);
-            if (cost <= budget + Margin) close.Add((name, cost));
+            var cost = Cost(read, name, cutAnywhere, cutAtWord, cutEnd, Math.Min(second, budget + Margin));
             if (cost < bestCost)
             {
                 (second, bestCost, best) = (bestCost, cost, name);
@@ -55,25 +55,7 @@ public static class ItemNameMatcher
                 second = cost;
             }
         }
-        if (best is null || bestCost > budget) return null;
-        if (second - bestCost >= Margin) return best;
-        // A reading that starts with a capital (not an I, the i or l of a cut word) is read from the name's start.
-        return char.IsUpper(read[0]) && read[0] != 'I' ? WholeFromStart(read, close, cutEnd, budget) : null;
-    }
-
-    /// <summary>
-    /// Of names that fit about equally, the one the reading is from its first letter on, when the others only fit with
-    /// their start cut off: "Arrows for Cros..." is "Arrows for Crossbows", not "Bronze Arrows for Crossbows" with its
-    /// first word unread. Null when that doesn't settle it.
-    /// </summary>
-    private static string? WholeFromStart(string read, List<(string Name, int Cost)> close, bool cutEnd, int budget)
-    {
-        var whole = close.Select(c => (c.Name, c.Cost, Whole: Cost(read, c.Name, false, false, cutEnd, budget + Margin)))
-            .OrderBy(c => c.Whole).ToList();
-        if (whole.Count == 0 || whole[0].Whole > budget) return null;
-        var (name, _, cost) = whole[0];
-        // Every other name: further off read whole, and not closer with a cut start.
-        return whole.Skip(1).All(c => c.Whole - cost >= Margin && c.Cost >= cost) ? name : null;
+        return best is not null && bestCost <= budget && second - bestCost >= Margin ? best : null;
     }
 
     /// <summary>Letters and digits read, '?' not counted.</summary>

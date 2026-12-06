@@ -57,7 +57,7 @@ public class ItemNameMatcherTests
 
     /// <summary>Misreadings of the session of 2026-12-05 that stayed unnamed.</summary>
     [Theory]
-    [InlineData("Arrows for Cros...", "Arrows for Crossbows")] // not a cut-off "Bronze Arrows for Crossbows"
+    [InlineData("Arrows for Cros...", "Arrows for Crossbows")] // names are cut at the end only: no "Bronze Arrows..."
     [InlineData("Aquamanne Ore", "Aquamarine Ore")]            // "ri" run together into an n
     public void Snaps_a_misreading_from_the_rocky_mountains(string reading, string item) =>
         Assert.Equal(item, ItemNameMatcher.Snap(reading, Arrows));
