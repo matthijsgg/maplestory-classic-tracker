@@ -56,13 +56,27 @@ public sealed class PickupLogTracker(PickupLogParser parser, TimeProvider? time 
         var lines = _lines.ToDictionary(kv => kv.Key - shift, kv => kv.Value);
         foreach (var r in readings)
         {
-            if (lines.TryGetValue(r.Row, out var line) && line.Matches(r))
+            if (!lines.TryGetValue(r.Row, out var line))
+            {
+                lines[r.Row] = new Line(r, _read, now);
+                continue;
+            }
+            if (line.Matches(r))
             {
                 line.Add(r, _read, now);
                 continue;
             }
-            if (line is not null) Commit(r.Row, line, events); // another message took its place
-            lines[r.Row] = new Line(r, _read, now);
+            // Something else read where a line was. New messages appear at the bottom and push the others up (the
+            // shift above), so this is mostly a misread of that line: it stands in for the line, counted only when
+            // readings agree on it, and the line comes back when read as itself again.
+            if (line.Previous is { } previous && previous.Matches(r))
+            {
+                previous.Add(r, _read, now);
+                lines[r.Row] = previous;
+                continue;
+            }
+            if (line.Previous is null && !line.Committed) Commit(r.Row, line, events); // seen briefly, not counted yet
+            lines[r.Row] = new Line(r, _read, now) { Previous = line.Previous ?? line };
         }
 
         foreach (var (row, line) in lines.ToList())
@@ -107,7 +121,7 @@ public sealed class PickupLogTracker(PickupLogParser parser, TimeProvider? time 
     /// <summary>
     /// How many rows the log moved up since the last read: the move under which most lines read now are
     /// where the same lines were before. New lines can only have appeared below the ones that moved.
-    /// Of equally good moves, the smallest.
+    /// Of equally good moves, the smallest. A move no line read now confirms isn't one.
     /// </summary>
     private int Shift(List<Reading> readings)
     {
@@ -117,6 +131,7 @@ public sealed class PickupLogTracker(PickupLogParser parser, TimeProvider? time 
         for (var s = 0; s <= MaxShift; s++)
         {
             var score = 0;
+            var matches = 0;
             var lowestMatch = int.MinValue;
             var unmatched = new List<int>();
             foreach (var r in readings)
@@ -124,12 +139,16 @@ public sealed class PickupLogTracker(PickupLogParser parser, TimeProvider? time 
                 if (!_lines.TryGetValue(r.Row + s, out var line)) unmatched.Add(r.Row);
                 else if (line.Matches(r))
                 {
+                    matches++;
                     score += 2;
                     lowestMatch = Math.Max(lowestMatch, r.Row);
                 }
                 else score--;
             }
             score -= unmatched.Count(row => row < lowestMatch);
+            // A move needs a line seen where it moved to: else a misread of the bottom line would pass for a new
+            // message pushing it up (one Red Feather Hat counted twice, 2026-12).
+            if (s > 0 && matches == 0) continue;
             if (score > bestScore)
             {
                 best = s;
@@ -142,6 +161,18 @@ public sealed class PickupLogTracker(PickupLogParser parser, TimeProvider? time 
     private static void Commit(int row, Line line, List<(int Row, PickupEvent Event)> events)
     {
         if (line.Committed || line.Best() is not { } ev) return;
+        if (line.Previous is { } previous)
+        {
+            // Standing in for a line: only readings that agree make it a message of its own, and the line's own
+            // message, read again, isn't one.
+            if (!line.Confirmed) return;
+            if (previous.Counted is { } counted && Reading.SameEvent(counted, ev))
+            {
+                line.Committed = true;
+                line.Counted = counted;
+                return;
+            }
+        }
         // Your kills are white; a party member's kill gives you the same message in yellow.
         if (ev.Kind == PickupKind.Exp && line.Yellow) ev = ev with { Kind = PickupKind.ExpPartner };
         line.Committed = true;
@@ -156,12 +187,14 @@ public sealed class PickupLogTracker(PickupLogParser parser, TimeProvider? time 
 
         public bool SameLine(Reading other)
         {
-            if (Event is { } a && other.Event is { } b)
-                return a.Kind == b.Kind && a.Amount == b.Amount &&
-                       (a.Kind != PickupKind.Item || FuzzyText.SameName(a.ItemName!, b.ItemName!, allowCutStart: true) ||
-                        FuzzyText.SimilarLine(a.ItemName!, b.ItemName!));
+            if (Event is { } a && other.Event is { } b) return SameEvent(a, b);
             return FuzzyText.SimilarLine(Text, other.Text);
         }
+
+        public static bool SameEvent(PickupEvent a, PickupEvent b) =>
+            a.Kind == b.Kind && a.Amount == b.Amount &&
+            (a.Kind != PickupKind.Item || FuzzyText.SameName(a.ItemName!, b.ItemName!, allowCutStart: true) ||
+             FuzzyText.SimilarLine(a.ItemName!, b.ItemName!));
     }
 
     private sealed class Line
@@ -178,6 +211,14 @@ public sealed class PickupLogTracker(PickupLogParser parser, TimeProvider? time 
         /// <summary>The message counted for this line, once committed.</summary>
         public PickupEvent? Counted { get; set; }
 
+        /// <summary>
+        /// The line this one was read in the place of (<see cref="Feed"/>): while set, this is likely a misread of it.
+        /// </summary>
+        public Line? Previous { get; init; }
+
+        /// <summary>Two readings agree on its message.</summary>
+        public bool Confirmed => Agreeing().Count() >= 2;
+
         /// <summary>For a counted EXP line: whether the line under it has been looked at for a bonus.</summary>
         public bool BelowChecked { get; set; }
 
@@ -193,8 +234,8 @@ public sealed class PickupLogTracker(PickupLogParser parser, TimeProvider? time 
         /// <summary>Read in yellow more often than in white.</summary>
         public bool Yellow => _readings.Count(r => r.Yellow) * 2 > _readings.Count;
 
-        /// <summary>Ready to count: a clean reading, or two readings that agree.</summary>
-        public bool Ready => !Committed && (_readings.Any(r => r.Clean) || Agreeing().Count() >= 2);
+        /// <summary>Ready to count: a clean reading, or two readings that agree (only those, read in another line's place).</summary>
+        public bool Ready => !Committed && (Previous is null && _readings.Any(r => r.Clean) || Confirmed);
 
         /// <summary>The parsed readings of the message most readings agree on (clean ones count double).</summary>
         private IEnumerable<PickupEvent> Agreeing() =>
