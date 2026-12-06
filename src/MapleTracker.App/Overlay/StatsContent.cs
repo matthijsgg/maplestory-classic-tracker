@@ -46,8 +46,9 @@ internal static class StatsContent
         extras ??= StatsExtras.None;
         var exp = s.Exp;
         var idle = s.Idle is { IsIdle: true };
-        // Kept short over the game: the 5-minute rate with its arrow and the session's rate in one line, the level as
-        // a bar, time and kills to level in one row, and what was gained in one row. The party bonus is in Kills.
+        // Kept short over the game: the 5-minute rate with its arrow and the session's rate in one line, time and kills
+        // to level in one row, and what was gained in one row. No level %: the game's own EXP bar shows it. The party
+        // bonus is in Kills.
         var expRows = new List<StatRow>
         {
             StatRow.Hero(exp.PerHourRecent > 0 ? Format.Compact(exp.PerHourRecent) : "–",
@@ -57,9 +58,6 @@ internal static class StatsContent
                 ExpInsight.Trend(exp, s.PlayTime, idle)),
         };
         if (trends && extras.ExpTrend is { Count: > 1 } expTrend) expRows.Add(StatRow.TrendLine(expTrend));
-        expRows.Add(exp.CurrentPercent is { } pct
-            ? StatRow.ProgressBar((double)pct / 100, Format.Percent(pct) + (exp.ExpToLevel is { } t ? $" · {Format.Compact(t)} to go" : ""))
-            : StatRow.Stat("Level", "–"));
         expRows.Add(StatRow.Stat("Next level", NextLevel(extras.Eta)));
         expRows.Add(StatRow.Stat("Gained", Format.Compact(exp.GainedSession) + " in " + Format.Clock(s.PlayTime) +
                                            (exp.LevelUps > 0 ? $" · {exp.LevelUps} lvl" : "") +
@@ -75,7 +73,6 @@ internal static class StatsContent
         if (trends && extras.MesoTrend is { Count: > 1 } mesoTrend) mesoRows.Add(StatRow.TrendLine(mesoTrend));
         mesoRows.AddRange(
         [
-            StatRow.Stat("Per EXP", ExpInsight.MesosPerExp(m.PickedUp, exp.GainedSession) is { } perExp ? Format.Ratio(perExp) + " mesos" : "–"),
             StatRow.Stat("Inventory", m.Inventory is { } inv ? Format.Number(inv) : "open inventory"),
             StatRow.Stat("Net", m.NetChange is { } net ? $"{(net >= 0 ? "+" : "")}{Format.Compact(net)}" +
                                                        (m.NetPerHour is { } nph ? $" ({Format.Compact(nph)}/h)" : "") : "–"),
@@ -89,6 +86,8 @@ internal static class StatsContent
             StatRow.Stat("Drops", Format.Compact(p.DropsValue) +
                                   (p.DropsFreeMarketValue is { } fmTotal ? $" (NPC {Format.Compact(p.DropsNpcValue)} · FM {Format.Compact(fmTotal)})" : "")),
             StatRow.Stat("Potions", p.PotionCost > 0 ? "−" + Format.Compact(p.PotionCost) : "–"),
+            // What each EXP point cost in potions: always 0 or less.
+            StatRow.Stat("Cost/EXP", ExpInsight.CostPerExp(p.PotionCost, exp.GainedSession) is { } costPerExp ? Format.Cost(costPerExp) : "–"),
         };
         if (window)
             foreach (var potion in s.Potions ?? [])
@@ -156,8 +155,7 @@ internal static class StatsContent
         return new Dictionary<string, string>
         {
             ["exp"] = exp,
-            ["mesos"] = Format.Compact(s.Mesos.PickedUpPerHour) + "/h" +
-                        (ExpInsight.MesosPerExp(s.Mesos.PickedUp, s.Exp.GainedSession) is { } perExp ? $" · {Format.Ratio(perExp)}/EXP" : ""),
+            ["mesos"] = Format.Compact(s.Mesos.PickedUpPerHour) + "/h",
             ["drops"] = drops,
             ["profit"] = profit,
             ["timers"] = timerText,

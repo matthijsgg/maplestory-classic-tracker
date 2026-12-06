@@ -36,10 +36,11 @@ public class ExpInsightTests
     }
 
     [Fact]
-    public void Mesos_per_exp_point()
+    public void Cost_per_exp_point_is_never_positive()
     {
-        Assert.Equal(0.42, ExpInsight.MesosPerExp(42_000, 100_000)!.Value, 6);
-        Assert.Null(ExpInsight.MesosPerExp(42_000, 0));
+        Assert.Equal(-0.12, ExpInsight.CostPerExp(12_000, 100_000)!.Value, 6);
+        Assert.Equal(0, ExpInsight.CostPerExp(0, 100_000)!.Value);
+        Assert.Null(ExpInsight.CostPerExp(12_000, 0));
     }
 
     [Fact]

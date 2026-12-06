@@ -11,8 +11,8 @@ public enum RateTrend
 }
 
 /// <summary>
-/// Small derived numbers for the EXP panel, the Overview and the Maps tab: the rate trend arrow, the share of a
-/// level per hour, mesos per EXP point, the share of time spent active and what deaths cost.
+/// Small derived numbers for the panels and the Overview: the rate trend arrow, the share of a
+/// level per hour, what each EXP point cost, the share of time spent active and what deaths cost.
 /// </summary>
 public static class ExpInsight
 {
@@ -38,8 +38,11 @@ public static class ExpInsight
     public static double? LevelPercentPerHour(double expPerHour, long? requirement) =>
         requirement is > 0 && expPerHour > 0 ? expPerHour * 100 / requirement.Value : null;
 
-    /// <summary>Mesos picked up per EXP point gained (0.42 = 42 mesos per 100 EXP); null before any EXP.</summary>
-    public static double? MesosPerExp(long mesos, long exp) => exp > 0 ? mesos / (double)exp : null;
+    /// <summary>
+    /// What each EXP point cost in mesos (potions used): never positive, −0.12 = 12 mesos per 100 EXP; null before any
+    /// EXP.
+    /// </summary>
+    public static double? CostPerExp(long cost, long exp) => exp > 0 ? -Math.Max(0, cost) / (double)exp : null;
 
     /// <summary>
     /// Play time as a share of play time plus idle time (auto-pause); null when auto-pause was off for part of the

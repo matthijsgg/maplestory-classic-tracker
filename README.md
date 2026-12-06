@@ -50,7 +50,7 @@ This makes `publish\MapleTracker\MapleTracker.exe` (one file, about 80 MB, needs
 
 - The **main window** opens at start. Its header shows whether the game is being read. The first pages on the left
   show what is tracked and update live: **Overview** (everything the tray menu does, a dashboard: EXP/h with its
-  trend arrow and line, the level bar and time to next level, profit/h, then mesos/h, level/h, mesos per EXP, the
+  trend arrow and line, the level bar and time to next level, profit/h, then mesos/h, level/h, cost per EXP, the
   share of time active and what deaths cost, this session's maps, goals and timers), **Maps** (a tier list of your maps), **History** (a bar chart
   per day or session) and **Goals**. The other pages hold the settings (changes apply when you press *Save*).
   **Closing it exits MapleTracker**: minimize it to keep tracking.
@@ -118,22 +118,19 @@ This makes `publish\MapleTracker\MapleTracker.exe` (one file, about 80 MB, needs
   They use Windows' RegisterHotKey: no keyboard hook, no keys sent anywhere.
 - **The EXP panel** is kept short: the last 5 minutes' EXP/h with a trend arrow (▲ 10% or more above the session's
   rate, ▼ 10% or more below, ▶ in between; from 10 minutes of play, not while idle) and the session's rate, the trend
-  line, a bar for how far into the level you are with the EXP to go, the time to next level, and what was gained in
-  how much play time. Compact panels show the arrow too.
-- **Mesos per EXP** (the Mesos panel's *Per EXP*, the Overview, the Maps tab): mesos picked up per EXP point gained,
-  so "0.42" is 42 mesos for every 100 EXP. It says how much a map pays while you level, apart from profit/h.
+  line, the time to next level, and what was gained in how much play time. No level %: the game's own EXP bar shows
+  it. Compact panels show the arrow too.
+- **Cost per EXP** (the Profit panel's *Cost/EXP*, the Overview): mesos spent on potions per EXP point gained, always
+  0 or less, so "−0.12" is 12 mesos for every 100 EXP.
 - **Time to next level** shows the clock time it will be (`42m (~21:40)`), and the kills it takes once the EXP per kill
   on the map is known. *Display* chooses the rate it uses: the last 5 minutes, the session, or a timer. While idle or
   in the first minute it shows "–".
 - **Trend lines**: the last hour of EXP/h and mesos/h (and profit/h on the Overview), one point a minute, as a small
   line under the number. Idle minutes are gaps; a map change is a tick. Off in *Display*.
 - **Maps**: every map from all saved sessions plus the running one, ranked S–D relative to your own best map by
-  *Level/h* (default), EXP/h or mesos/h. Level/h is the share of a level gained per hour, each session weighed by the
-  EXP its own level needed (as learned from the status bar, else Classic's EXP table), so a map played at level 30
-  and one at level 45 compare fairly; raw EXP/h only compares within a few levels. Each row also shows the levels it
-  was played at, EXP/h, mesos/h, mesos per EXP, kills/h and hours. Only data from your level and the 5 below counts
-  (change it, or *All levels*); maps with under 10 minutes are listed apart. Mesos/h can include item value minus
-  potions.
+  EXP/h (default) or mesos/h. Each row shows the levels it was played at, EXP/h, mesos/h, kills/h and hours. Mesos/h
+  is profit: mesos picked up, plus items at NPC or FM per kind, minus potions used. Only data from your level and the
+  5 below counts (change it, or *All levels*); maps with under 10 minutes are listed apart.
 - **History**: EXP, EXP/h, mesos, mesos/h, profit, play time or levels per day or per session, over 7/30/90 days or
   all. The running session is the last, lighter bar. Click a session's bar for its maps, drops and deaths.
 - **Goals** (kept in `goals.json`): gain *X* EXP, finish this level, reach *X*% of it, reach level *N*, or a meso

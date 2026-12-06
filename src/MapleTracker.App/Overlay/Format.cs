@@ -20,9 +20,13 @@ internal static class Format
         };
     }
 
-    /// <summary>A small ratio such as mesos per EXP: "0.42", "3.1", "45".</summary>
-    public static string Ratio(double value) =>
-        value.ToString(Math.Abs(value) < 1 ? "0.00" : Math.Abs(value) < 10 ? "0.0#" : "#,0", Inv);
+    /// <summary>A cost per EXP point: "−0.12", "−3.1", "−45"; "0" when nothing was spent.</summary>
+    public static string Cost(double value)
+    {
+        var abs = Math.Abs(value);
+        if (abs < 0.005) return "0";
+        return "−" + abs.ToString(abs < 1 ? "0.00" : abs < 10 ? "0.0#" : "#,0", Inv);
+    }
 
     public static string Number(long value) => value.ToString("#,0", Inv);
 

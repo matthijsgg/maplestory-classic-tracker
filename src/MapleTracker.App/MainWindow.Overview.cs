@@ -52,8 +52,8 @@ internal sealed partial class SettingsWindow
         tip: "Mesos picked up per hour played, and in total this session. Net: the change in the inventory's meso count.");
     private readonly Tile _shareTile = new("Level/h", Palette.SectionAccent("exp"), trend: false, small: true,
         tip: "How much of your level the last 5 minutes' EXP/h is, per hour: comparable between levels, unlike raw EXP/h.");
-    private readonly Tile _perExpTile = new("Mesos/EXP", Palette.SectionAccent("mesos"), trend: false, small: true,
-        tip: "Mesos picked up per EXP point gained this session: how much a map pays while you level.");
+    private readonly Tile _perExpTile = new("Cost/EXP", Palette.SectionAccent("profit"), trend: false, small: true,
+        tip: "Mesos spent on potions per EXP point gained this session: always 0 or less. −0.12 is 12 mesos per 100 EXP.");
     private readonly Tile _activeTile = new("Active", Palette.SectionAccent("timers"), trend: false, small: true,
         tip: "Play time as a share of play time plus idle time (auto-pause). Needs auto-pause on for the whole session.");
     private readonly Tile _deathTile = new("Deaths", Palette.SectionAccent("kills"), trend: false, small: true,
@@ -184,7 +184,7 @@ internal sealed partial class SettingsWindow
         _shareTile.Show(ExpInsight.LevelPercentPerHour(e.PerHourRecent, ExpInsight.Requirement(e)) is { } share ? $"{share:0.#}%" : "–", "",
             ExpInsight.LevelPercentPerHour(e.PerHourSession, ExpInsight.Requirement(e)) is { } sessionShare
                 ? $"session {sessionShare:0.#}%/h" : "of a level per hour", null);
-        _perExpTile.Show(ExpInsight.MesosPerExp(m.PickedUp, e.GainedSession) is { } perExp ? Format.Ratio(perExp) : "–", "",
+        _perExpTile.Show(ExpInsight.CostPerExp(p.PotionCost, e.GainedSession) is { } costPerExp ? Format.Cost(costPerExp) : "–", "",
             "mesos per EXP point", null);
         _activeTile.Show(ExpInsight.ActiveShare(s.PlayTime, s.Idle) is { } active ? Format.Fraction(active) : "–", "",
             s.Idle is { AutoPauseOn: true } idleState
@@ -200,7 +200,8 @@ internal sealed partial class SettingsWindow
     }
 
     /// <summary>
-    /// The maps of this session, most played first: level, time, EXP/h, share of a level per hour and mesos per EXP.
+    /// The maps of this session, most played first: level, time, EXP/h, mesos/h (profit: mesos + items − potions, as the
+    /// Maps tab counts it) and what each EXP point cost.
     /// </summary>
     private void RefreshOverviewMaps(SessionSnapshot s)
     {
@@ -215,7 +216,7 @@ internal sealed partial class SettingsWindow
         if (_ovMaps.ColumnDefinitions.Count == 0)
         {
             _ovMaps.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            foreach (var w in new[] { 50, 70, 90, 80, 90 }) _ovMaps.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(w) });
+            foreach (var w in new[] { 50, 70, 90, 90, 80 }) _ovMaps.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(w) });
         }
         if (lines.Count == 0) return;
         void Add(int row, int col, string text, bool head = false, bool bold = false)
@@ -234,22 +235,23 @@ internal sealed partial class SettingsWindow
             _ovMaps.Children.Add(cell);
         }
         _ovMaps.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        string[] heads = ["Map", "Lv", "Played", "EXP/h", "Level/h", "Mesos/EXP"];
+        string[] heads = ["Map", "Lv", "Played", "EXP/h", "Mesos/h", "Cost/EXP"];
+        var leaveOut = _settings.Profit.LeaveOutConsumables;
         for (var c = 0; c < heads.Length; c++) Add(0, c, heads[c], head: true);
         for (var i = 0; i < lines.Count; i++)
         {
             var l = lines[i];
             var hours = l.PlayTime.TotalHours;
             var rate = hours > 0 ? l.Exp / hours : 0;
-            var need = l.ExpRequirement ?? (l.Level is { } lvl ? ExpTable.ToNext(lvl) : null);
+            var profit = l.Mesos + l.ItemsValue - (leaveOut ? l.ConsumablesValue : 0) - l.PotionCost;
             _ovMaps.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             var current = s.MapName is { } now && MapNames.Same(now, l.Map);
             Add(i + 1, 0, Format.ShortMap(l.Map) + (current ? "  ●" : ""));
             Add(i + 1, 1, l.Level?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "–");
             Add(i + 1, 2, Format.Clock(l.PlayTime));
             Add(i + 1, 3, rate > 0 ? Format.Compact(rate) : "–", bold: true);
-            Add(i + 1, 4, ExpInsight.LevelPercentPerHour(rate, need) is { } share ? $"{share:0.#}%" : "–");
-            Add(i + 1, 5, ExpInsight.MesosPerExp(l.Mesos, l.Exp) is { } perExp ? Format.Ratio(perExp) : "–");
+            Add(i + 1, 4, hours > 0 ? Format.Compact(profit / hours) : "–");
+            Add(i + 1, 5, ExpInsight.CostPerExp(l.PotionCost, l.Exp) is { } cost ? Format.Cost(cost) : "–");
         }
     }
 

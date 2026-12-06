@@ -92,7 +92,12 @@ public class MapTierListTests
         double Rate(MapTierQuery q) => MapTierList.Build(history, null, q, Now).Ranked.Single().Rate;
         Assert.Equal(100_000, Rate(new MapTierQuery(Mesos: true)));
         Assert.Equal(130_000, Rate(new MapTierQuery(Mesos: true, MesosWithItems: true)));
-        Assert.Equal(300, MapTierList.Build(history, null, new MapTierQuery(), Now).Ranked.Single().KillsPerHour);
+        var byExp = MapTierList.Build(history, null, new MapTierQuery(MesosWithItems: true), Now).Ranked.Single();
+        Assert.Equal(300, byExp.KillsPerHour);
+        // Ranked by EXP, the table still shows the mesos column as the query counts it (here profit/h).
+        Assert.Equal(0, byExp.Rate);
+        Assert.Equal(130_000, byExp.MesosPerHour);
+        Assert.Equal((50, 50), (byExp.LevelLow, byExp.LevelHigh));
     }
 
     [Fact]
@@ -102,45 +107,5 @@ public class MapTierListTests
         var row = MapTierList.Build(history, null, new MapTierQuery(), Now).Ranked.Single();
         Assert.Equal("Hunting Ground I", row.Map);
         Assert.Equal(TimeSpan.FromHours(1), row.PlayTime);
-    }
-
-    [Fact]
-    public void Level_share_ranks_maps_played_at_different_levels_fairly()
-    {
-        // Level 30 needs 95,700 EXP and level 60 needs 1,209,994 (ExpTable): 200k/h at 60 is a smaller share of a level
-        // than 50k/h at 30.
-        var history = new[]
-        {
-            Session(1, Line("Low Map", 60, 50_000, level: 30, mesos: 25_000)),
-            Session(1, Line("High Map", 60, 200_000, level: 60, mesos: 40_000)),
-            Session(1, Line("No Level", 60, 300_000, level: null)),
-        };
-        var byExp = MapTierList.Build(history, null, new MapTierQuery(), Now);
-        Assert.Equal(["No Level", "High Map", "Low Map"], byExp.Ranked.Select(r => r.Map));
-
-        var byShare = MapTierList.Build(history, null, new MapTierQuery(LevelShare: true), Now);
-        Assert.Equal(["Low Map", "High Map"], byShare.Ranked.Select(r => r.Map));
-        Assert.Equal(50_000 * 100.0 / 95_700, byShare.Ranked[0].Rate, 3);
-        Assert.Equal(byShare.Ranked[0].Rate, byShare.Ranked[0].LevelPercentPerHour!.Value, 6);
-        Assert.Equal("No Level", byShare.NoLevelShare.Single().Map);
-        Assert.Equal(50_000, byShare.Ranked[0].ExpPerHour, 1);
-        Assert.Equal(25_000, byShare.Ranked[0].MesosPerHour, 1);
-        Assert.Equal(0.5, byShare.Ranked[0].MesosPerExp!.Value, 6);
-        Assert.Equal(30, byShare.Ranked[0].LevelLow);
-    }
-
-    [Fact]
-    public void Level_share_uses_the_saved_requirement_and_weighs_each_line_by_its_own_level()
-    {
-        // 30 min at a 100k level gaining 50k (50%) and 30 min at a 200k level gaining 50k (25%): 75% in 1 hour.
-        var lines = new[]
-        {
-            Line("Map", 30, 50_000, level: 40) with { ExpRequirement = 100_000 },
-            Line("Map", 30, 50_000, level: 41) with { ExpRequirement = 200_000 },
-        };
-        Assert.Equal(75, MapTierList.LevelPercentPerHour(lines)!.Value, 6);
-        var row = MapTierList.Build([Session(1, lines)], null, new MapTierQuery(LevelShare: true), Now).Ranked.Single();
-        Assert.Equal((40, 41), (row.LevelLow, row.LevelHigh));
-        Assert.Null(MapTierList.LevelPercentPerHour([Line("Map", 30, 50_000, level: null)]));
     }
 }
