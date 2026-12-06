@@ -193,11 +193,28 @@ public static class QuickSlotReader
         var unread = new QuickSlotReading(slot, null, "", icon, mask);
         var match = name?.Invoke(unread);
         (Frame Image, (int X, int Y) At)? behind = match is { Item: not null, Icon: { } image } ? (image, match.At) : null;
-        var read = cache is null
-            ? StretchedCountReader.Read(crop, x, y, panel.Bounds.X, panel.Bounds.Y, stretch, behind)
-            : cache.Read(crop, x, y, panel.Bounds.X, panel.Bounds.Y, stretch, behind, match?.Item);
+        StretchedCount ReadAt(int sx, int sy) => cache is null
+            ? StretchedCountReader.Read(crop, sx, sy, panel.Bounds.X, panel.Bounds.Y, stretch, behind, pad: panel.Pad)
+            : cache.Read(crop, sx, sy, panel.Bounds.X, panel.Bounds.Y, stretch, behind, match?.Item, panel.Pad);
+        bool Sure(StretchedCount r) => panel.Pad
+            ? r.Error <= StretchedCountReader.PadMaxError && r.Margin >= StretchedCountReader.PadMinMargin
+            : r.Error <= StretchedCountReader.MaxError && r.Margin >= StretchedCountReader.MinMargin;
+
+        var read = ReadAt(x, y);
         if (read.Text.Length == 0) return unread;
-        var sure = read.Error <= StretchedCountReader.MaxError && read.Margin >= StretchedCountReader.MinMargin;
+        if (panel.Pad && !Sure(read))
+        {
+            // A pad slot holding an item is placed from the pink buttons beside it and can be a pixel off: the
+            // count is read where it fits best.
+            for (var dy = -1; dy <= 1; dy++)
+            for (var dx = -1; dx <= 1; dx++)
+            {
+                if (dx == 0 && dy == 0 || x + dx < 0 || y + dy < 0 || x + dx + SlotWidth > crop.Width || y + dy + SlotHeight > crop.Height) continue;
+                var near = ReadAt(x + dx, y + dy);
+                if (near.Text.Length > 0 && near.Error < read.Error) read = near;
+            }
+        }
+        var sure = Sure(read);
         return sure
             ? new QuickSlotReading(slot, read.Count, read.Text, icon, mask)
             : new QuickSlotReading(slot, null, new string('?', read.Text.Length), icon, mask);

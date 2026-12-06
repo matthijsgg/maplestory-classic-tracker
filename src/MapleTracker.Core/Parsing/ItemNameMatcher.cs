@@ -31,7 +31,9 @@ public static class ItemNameMatcher
         var budget = 3 + Edit * (known / 8);
         // A reading starting mid-word: '?', a small letter, or an I that is the "i" or "l" of a cut word ("Ie Flour").
         var cutAnywhere = known >= 5 && (read[0] is '?' or 'I' || char.IsLower(read[0]));
-        var cutAtWord = known >= 4;
+        // The game cuts names only at their end: a reading that starts with a capital (not an I) is the name's start.
+        // Only a reading whose first letters were lost starts at a later word.
+        var cutAtWord = known >= 4 && !(char.IsUpper(read[0]) && read[0] != 'I');
         // The game cuts a name by its width, so a long reading may be one, however many of its letters were read.
         var cutEnd = cutShort || read.Count(c => c != ' ') >= 10;
 
@@ -163,11 +165,12 @@ public static class ItemNameMatcher
     };
 
     /// <summary>
-    /// Letter groups read as other letter groups: "rn" for "m", "aa" for "oo", and a U broken at the bottom into
-    /// its stem and its hook ("Charm of the IJ..." for "Charm of the U...").
+    /// Letter groups read as other letter groups: "rn" for "m", "aa" for "oo", a U broken at the bottom into
+    /// its stem and its hook ("Charm of the IJ..." for "Charm of the U..."), and "ri" run together into an n
+    /// ("Aquamanne Ore" for "Aquamarine Ore").
     /// </summary>
     private static readonly (string, string)[] Pairs =
-        [("rn", "m"), ("cl", "d"), ("vv", "w"), ("aa", "oo"), ("ij", "u"), ("lj", "u")];
+        [("rn", "m"), ("cl", "d"), ("vv", "w"), ("aa", "oo"), ("ij", "u"), ("lj", "u"), ("ri", "n")];
 
     /// <summary>Whether <paramref name="x"/> at <paramref name="xi"/> and <paramref name="y"/> at <paramref name="yi"/> are a look-alike pair, either way round.</summary>
     private static bool Pair(string x, int xi, int xLen, string y, int yi, int yLen)

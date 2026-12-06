@@ -54,8 +54,22 @@ trigger is held, such a slot can be a pixel off until the next search.
 
 Items without a count (a chair, skills) read as an unsure count ('?') and count for nothing.
 
+## What the session of 2026-12-05 showed
+
+Potions sit on the Equipment button with no trigger held (Orange Potion 192–205, earlier Meat 233): the pad was found
+and the icons named all session, but every count read as `???` (diag.log `r0c1 - (read '???')`), so no potion use was
+counted. A pad slot doesn't look like a quick slot: a 30×30 white square with a lighter blue-grey border (`#B0BBC7`
+left and top, `#85A0BB` right), and at the bottom a light row, a blue band (`#88A2BC`) and a dark shadow, on the pad's
+dark frame. Drawn against a quick slot's background (its `#798396` walls, its `#171717` gaps), the right count fitted
+25–26 (mean difference per pixel and channel), past the quick slots' limit of 16.
+
+Fixed: a pad slot's count is drawn against the pad slot's own background (`StretchedCountReader.PadEmptyRows`), its
+edges and what is beside them left out (they differ per button), and taken when it fits within 28 and beats the next
+reading by 0.5 (the right counts fitted 20–23, ahead by 1.7; a pixel off they fit 40 or worse). A pad slot holding an
+item is placed from the pink buttons beside it and can be a pixel off, so a count that doesn't fit is also read a
+pixel around, and the best fit taken. `PadCountTests` holds crops of three of the frames.
+
 ## Still to check
 
-No frame so far shows a potion on the pad. A diag session with potions on a trigger layer (hold it now and then
-while diagnostics are on) shows whether counts are read right: the log's `QuickSlots` and `QuickSlotItems` lines, and
-the "quickslot-unknown-digit" frames.
+A diag session with the fix shows whether pad counts are read (`QuickSlots` lines with a count instead of `(read
+'???')`) and potion use counted (`QuickSlotsUsed`).

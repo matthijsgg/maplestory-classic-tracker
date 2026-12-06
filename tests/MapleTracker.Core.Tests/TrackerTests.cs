@@ -43,6 +43,29 @@ public class PickupLogTrackerTests
         Assert.Equal(2, Read((6, Exp4), (7, Exp4), (8, Exp4), (9, Exp6), (10, Exp6)).Count);
     }
 
+    private const string Hat = "Red Feather Hat x1 earned. (Equip)";
+
+    /// <summary>
+    /// The player had one Red Feather Hat and the Drops panel said 2 (2026-12): a misread of a counted line, in its
+    /// place in the log, was taken for a new message there, and the line read right again after it was counted again.
+    /// </summary>
+    [Theory]
+    [InlineData("Red Feather Hat x7 earned. (Equip)")]   // the amount misread
+    [InlineData("Red Feather Hat x1 earned. (Equip)'")]  // nothing parsed differently, text off: still the same line
+    [InlineData("Re? Fe??er ?at x1 ea?ned. (E?uip)")]
+    [InlineData("Mesos Bag x1 earned. (Etc)")]           // read as something else entirely
+    public void A_misread_of_a_counted_line_in_its_place_counts_nothing_more(string misread)
+    {
+        Assert.Equal(["Item 1 Red Feather Hat"], Read((10, Hat)));
+        Assert.Empty(Read((10, misread)));
+        Assert.Empty(Read((10, Hat)));
+        Assert.Empty(Read((10, Hat)));
+        _time.Advance(TimeSpan.FromSeconds(2));
+        Assert.Empty(Read());
+        Assert.Empty(Read());
+        Assert.Empty(Read());
+    }
+
     [Fact]
     public void Differently_misread_readings_of_one_line_count_once()
     {

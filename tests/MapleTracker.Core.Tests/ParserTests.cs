@@ -130,6 +130,15 @@ public class PickupLogParserTests
     [InlineData("You received EXP (+2,021)", 2021)]
     [InlineData("You received E??P (+10)", 10)]          // glyph reader: X broken in two
     [InlineData("????'You received EXP (+26)", 26)]      // glyph reader: scenery before the line
+    // Crowded logs, 2026-12-05: the bracket, plus or a 1 misread, "received" and "EXP" in pieces.
+    [InlineData("You received EXP ?+22)", 22)]
+    [InlineData("You received EXP ('9)", 9)]
+    [InlineData("?ou ?ecelved EXP ( '9)", 9)]
+    [InlineData("You ?ecelved E??P (+ l 3)", 13)]
+    [InlineData("You received E? (+15)", 15)]
+    [InlineData("?'ou re? eived EXP (+56)", 56)]
+    [InlineData("?'ou ?e? elved E??P ?+22)", 22)]
+    [InlineData("'?ou received ?X? (+56)", 56)]
     public void Exp(string line, long amount) =>
         Assert.Equal(new PickupEvent(PickupKind.Exp, amount), _parser.Parse(line));
 
@@ -144,6 +153,14 @@ public class PickupLogParserTests
     [InlineData("Maple Leaf x? earned. (Etc)")]          // unknown quantity
     [InlineData("You have gained mesos (+2?)")]          // unknown digit: dropped, not read as 2
     [InlineData("You received EXP (+?6)")]
+    // The session of 2026-12-05: a garbled name repaired into "earned", and names too short to tell apart.
+    [InlineData("You received EXP (+?6)")]               // a digit or nothing: can't tell
+    [InlineData("You received EXP (?56)")]               // the plus, or a digit before 56
+    [InlineData("?'ou ?e? e??e? E??P ?? 22)")]
+    [InlineData("Bonus EXP for P?? ?1)")]
+    [InlineData("'? ???. ??r?le ?1 earned. (Etc)")]
+    [InlineData("?le x1 earned. ?Etc)")]
+    [InlineData("re x1 earned. (Etc)")]
     public void Drops_partly_read_lines(string line) => Assert.Null(_parser.Parse(line));
 
     [Fact]
