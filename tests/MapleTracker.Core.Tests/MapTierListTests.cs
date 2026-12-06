@@ -108,4 +108,13 @@ public class MapTierListTests
         Assert.Equal("Hunting Ground I", row.Map);
         Assert.Equal(TimeSpan.FromHours(1), row.PlayTime);
     }
+
+    [Fact]
+    public void A_map_lines_profit_counts_items_and_potions()
+    {
+        var line = new MapLine("Map", 30, null, TimeSpan.FromHours(1), 0, Mesos: 100_000, ItemsNpcValue: 0, ItemsFreeMarketValue: null,
+            PotionCost: 10_000, Kills: 0, UnpricedItems: 0, ItemsValue: 40_000, ConsumablesValue: 5_000);
+        Assert.Equal(130_000, line.Profit(leaveOutConsumables: false));
+        Assert.Equal(125_000, line.Profit(leaveOutConsumables: true));
+    }
 }

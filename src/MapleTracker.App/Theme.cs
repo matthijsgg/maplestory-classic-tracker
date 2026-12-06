@@ -185,11 +185,11 @@ internal sealed record StatRow(RowKind Kind, string Label, string Value, string?
     IReadOnlyList<Overlay.DropCell>? Cells = null, bool Window = false,
     Core.Tracking.RateTrend Arrow = Core.Tracking.RateTrend.Unknown)
 {
-    public static StatRow Hero(string value, string caption, Core.Tracking.RateTrend arrow) => new(RowKind.Hero, caption, value, Arrow: arrow);
     public static StatRow Grid(IReadOnlyList<Overlay.DropCell> cells, bool window) => new(RowKind.DropGrid, "", "", Cells: cells, Window: window);
     public static StatRow TrendLine(IReadOnlyList<Core.Tracking.TrendPoint> points) => new(RowKind.Trend, "", "", Trend: points);
     public static StatRow Stat(string label, string value) => new(RowKind.Stat, label, value);
-    public static StatRow Hero(string value, string caption) => new(RowKind.Hero, caption, value);
+    public static StatRow Hero(string value, string caption, Core.Tracking.RateTrend arrow = Core.Tracking.RateTrend.Unknown) =>
+        new(RowKind.Hero, caption, value, Arrow: arrow);
     public static StatRow Sub(string label, string value) => new(RowKind.Sub, label, value);
     public static StatRow Item(string count, string name, string? detail = null) => new(RowKind.Item, count, name, detail);
     public static StatRow Heading(string label, string value) => new(RowKind.Heading, label, value);

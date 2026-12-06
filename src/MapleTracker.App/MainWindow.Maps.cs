@@ -104,7 +104,6 @@ internal sealed partial class SettingsWindow
         levels.Children.Add(_mapMyLevel);
         levels.Children.Add(_mapAllLevels);
 
-        _mapMetric.ToolTip = "Mesos/h is profit: mesos picked up + items looted − potions used.";
         var choices = Card(null, null,
             Row("Rank by", _mapMetric),
             levels,

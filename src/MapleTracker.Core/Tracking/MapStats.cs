@@ -32,7 +32,12 @@ public sealed record MapLine(
     long ConsumablesNpcValue = 0,
     long? ConsumablesFreeMarketValue = null,
     long ItemsValue = 0,
-    long ConsumablesValue = 0);
+    long ConsumablesValue = 0)
+{
+    /// <summary>Mesos + items (as profit counts them) − potions, as the Maps tab counts a map's mesos.</summary>
+    public long Profit(bool leaveOutConsumables) =>
+        Mesos + ItemsValue - (leaveOutConsumables ? ConsumablesValue : 0) - PotionCost;
+}
 
 /// <summary>
 /// Adds up a session's gains per map and level, using the map name current when each gain arrives. Gains before

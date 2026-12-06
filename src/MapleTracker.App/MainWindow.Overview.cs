@@ -236,21 +236,19 @@ internal sealed partial class SettingsWindow
         }
         _ovMaps.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         string[] heads = ["Map", "Lv", "Played", "EXP/h", "Mesos/h", "Cost/EXP"];
-        var leaveOut = _settings.Profit.LeaveOutConsumables;
         for (var c = 0; c < heads.Length; c++) Add(0, c, heads[c], head: true);
         for (var i = 0; i < lines.Count; i++)
         {
             var l = lines[i];
             var hours = l.PlayTime.TotalHours;
             var rate = hours > 0 ? l.Exp / hours : 0;
-            var profit = l.Mesos + l.ItemsValue - (leaveOut ? l.ConsumablesValue : 0) - l.PotionCost;
             _ovMaps.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             var current = s.MapName is { } now && MapNames.Same(now, l.Map);
             Add(i + 1, 0, Format.ShortMap(l.Map) + (current ? "  ●" : ""));
             Add(i + 1, 1, l.Level?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "–");
             Add(i + 1, 2, Format.Clock(l.PlayTime));
             Add(i + 1, 3, rate > 0 ? Format.Compact(rate) : "–", bold: true);
-            Add(i + 1, 4, hours > 0 ? Format.Compact(profit / hours) : "–");
+            Add(i + 1, 4, hours > 0 ? Format.Compact(l.Profit(_settings.Profit.LeaveOutConsumables) / hours) : "–");
             Add(i + 1, 5, ExpInsight.CostPerExp(l.PotionCost, l.Exp) is { } cost ? Format.Cost(cost) : "–");
         }
     }
