@@ -13,6 +13,9 @@ public sealed class AppSettings
 
     /// <summary>Free Market prices from Cozy Markets: the player's API key (encrypted), the world, on or off.</summary>
     public CozyMarkets.CozyMarketsSettings CozyMarkets { get; set; } = new();
+
+    /// <summary>Looking for new versions on GitHub, and a version the player chose to skip.</summary>
+    public Updates.UpdateSettings Updates { get; set; } = new();
     public GameWindowSettings GameWindow { get; set; } = new();
     public OverlaySettings Overlay { get; set; } = new();
     public PickupPatterns PickupPatterns { get; set; } = new();

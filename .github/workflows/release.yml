@@ -22,15 +22,19 @@ jobs:
         with:
           dotnet-version: '10.0.x'
 
+      # A tag v0.1.4 builds version 0.1.4: the app compares it with the newest release to offer updates.
+      # A manual run without a tag is a development build (0.0.0), which never looks for updates.
       - name: Run build script
         shell: pwsh
-        run: ./build.ps1
+        run: |
+          $version = if ('${{ github.ref_type }}' -eq 'tag') { '${{ github.ref_name }}' } else { '' }
+          ./build.ps1 -Version $version
 
       - name: Package release archive
         shell: pwsh
         run: Compress-Archive -Path "publish\MapleTracker" -DestinationPath "release-${{ github.ref_name }}.zip"
 
-      - name: Upload test artifact (manual runs only)k
+      - name: Upload test artifact (manual runs only)
         if: github.event_name == 'workflow_dispatch'
         uses: actions/upload-artifact@v4
         with:

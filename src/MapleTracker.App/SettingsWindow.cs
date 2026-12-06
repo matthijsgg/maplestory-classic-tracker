@@ -19,6 +19,7 @@ using MapleTracker.Core.GameData;
 using MapleTracker.Core.Pricing;
 using MapleTracker.Core.Settings;
 using MapleTracker.Core.Tracking;
+using MapleTracker.Core.Updates;
 using MapleTracker.Vision;
 using MapleTracker.Vision.Capture;
 
@@ -68,7 +69,10 @@ internal sealed record SettingsHost(
     Action<bool> SuspendHotkeys,
     GoalBook Goals,
     Action GoalsChanged,
-    Func<SessionHistory.Result> History);
+    Func<SessionHistory.Result> History,
+    UpdateClient Updates,
+    Action CheckForUpdates,
+    Action OfferUpdate);
 
 /// <summary>What changes every second: shown live on the Overview, Maps, History and Goals tabs.</summary>
 internal sealed record LiveView(
@@ -202,6 +206,7 @@ internal sealed partial class SettingsWindow : Window
         _tabs.Items.Add(new TabItem { Header = "Monsters", Content = MonstersPage() });
         _tabs.Items.Add(new TabItem { Header = "Game data", Content = GameDataPage() });
         _tabs.Items.Add(new TabItem { Header = "meowdb", Content = MeowPage() });
+        _tabs.Items.Add(new TabItem { Header = "Updates", Content = UpdatesPage() });
         _tabs.Items.Add(new TabItem { Header = "Privacy", Content = PrivacyPage() });
 
         var root = new DockPanel();
@@ -357,7 +362,7 @@ internal sealed partial class SettingsWindow : Window
         brand.Children.Add(Theme.Logo(34));
         var name = new StackPanel { Margin = new Thickness(12, 0, 22, 0), VerticalAlignment = VerticalAlignment.Center };
         name.Children.Add(new TextBlock { Text = "MapleTracker", FontSize = 17, FontWeight = FontWeights.SemiBold });
-        name.Children.Add(new TextBlock { Text = $"Classic tracker · v{AppInfo.Version}", FontSize = 11.5, Foreground = Palette.TextMuted });
+        name.Children.Add(new TextBlock { Text = AppInfo.IsReleaseBuild ? $"Classic tracker · v{AppInfo.Version}" : "Classic tracker · development build", FontSize = 11.5, Foreground = Palette.TextMuted });
         brand.Children.Add(name);
 
         var pill = new StackPanel { Orientation = Orientation.Horizontal };
@@ -1022,8 +1027,8 @@ internal sealed partial class SettingsWindow : Window
             "read or change game memory or files, or inject anything into the game",
             "send keystrokes, clicks or any other input to the game",
             "upload anything: it only downloads game data from maplestory.io (Game data tab; can be switched off), " +
-            "Free Market prices from cozy.markets with your own key (FM prices tab) and, once NiaDB approves and you " +
-            "switch it on, looks up meowdb"));
+            "Free Market prices from cozy.markets with your own key (FM prices tab), new versions of itself from " +
+            "GitHub (Updates tab; only when you choose to update) and, once NiaDB approves and you switch it on, looks up meowdb"));
         var does = Card("What it does", null, Hint(
             "It copies the game window's pixels from the screen about once a second while the game is in front, and " +
             "reads text from them with Windows' built-in OCR, on this PC."));

@@ -110,7 +110,7 @@ public sealed class MeowDbClientTests : IDisposable
         var request = Assert.Single(handler.Requests);
         Assert.Equal(new Uri("https://meowdb.com/msclassic/item-db/54"), request.RequestUri);
         Assert.Equal(
-            "maplestory-classic-tracker/0.1.0 (+https://github.com/matthijsgg/maplestory-classic-tracker; contact@example.org)",
+            $"maplestory-classic-tracker/{AppInfo.Version} (+https://github.com/matthijsgg/maplestory-classic-tracker; contact@example.org)",
             string.Join(" ", request.Headers.GetValues("User-Agent")));
     }
 
