@@ -79,6 +79,17 @@ public class PickupLogParserTests
     }
 
     [Theory]
+    [InlineData("?ra?ge Potion x1 earned. (Use)", "?ra?ge Potion")]
+    [InlineData("?ooden ?oard x1 ea?ned. (Etc)", "?ooden ?oard")]
+    public void A_garbled_item_name_is_not_repaired_into_a_message_word(string line, string item)
+    {
+        // 2026-12-06: "gained Potion" and "gained Board" were listed as items.
+        var e = _parser.Parse(line);
+        Assert.Equal(PickupKind.Item, e?.Kind);
+        Assert.Equal(item, e!.ItemName);
+    }
+
+    [Theory]
     [InlineData("You ?ceived EXP (+6)", 6)]
     [InlineData("You received ?XP (+8)", 8)]
     [InlineData("'?ou received EX? (+26)", 26)]

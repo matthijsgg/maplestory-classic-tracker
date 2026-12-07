@@ -98,6 +98,10 @@ attaches `release-v0.1.4.zip`, which is what the app downloads. Tags must be pla
 - **Timers** count EXP, kills, mesos, items and profit only while they run, e.g. one per training spot or buff.
   There are none at first: add up to five, rename or remove them in main window → *Timers*. Start, pause and
   reset them on the Overview page, in the stats window, the tray menu, or with hotkeys. Resetting the session doesn't reset them.
+- **Mesos picked up** come from the "You have gained mesos" messages. A message missed now and then is filled in
+  when you open the inventory: if the meso count rose a little more than the messages since the last look add up to,
+  the rest counts as picked up (the Mesos panel shows it as "Missed lines"). A big rise (an NPC sale, a quest reward)
+  is never counted as loot.
 - **Kills**: every "You received EXP (+N)" message in the pickup log is one kill that gave you EXP. The kill count
   and kills/h are your own kills; in a party your party's kills (which give you EXP too) are counted apart.
   Messages that faded before they were read are filled in from the status bar, which is exact (shown as "~N

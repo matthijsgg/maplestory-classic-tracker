@@ -77,6 +77,8 @@ internal static class StatsContent
             StatRow.Stat("Net", m.NetChange is { } net ? $"{(net >= 0 ? "+" : "")}{Format.Compact(net)}" +
                                                        (m.NetPerHour is { } nph ? $" ({Format.Compact(nph)}/h)" : "") : "–"),
         ]);
+        // Mesos whose message was missed, found when the inventory was opened (part of "picked up").
+        if (m.FilledIn > 0) mesoRows.Add(StatRow.Stat("Missed lines", "+" + Format.Compact(m.FilledIn) + " from inventory"));
 
         var p = s.Profit;
         var profitRows = new List<StatRow>

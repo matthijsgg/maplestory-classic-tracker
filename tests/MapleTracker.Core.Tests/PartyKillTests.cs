@@ -538,6 +538,13 @@ public class PartyKillTests
     [InlineData("Bo?us EXP (+4)", 4)]
     [InlineData("Bonus EXP for PAR? ('1)", 1)]          // 2026-12-05: the plus read as a quote
     [InlineData("Bonu? E'?P for ?AR?' ?+1)", 1)]        // the bracket read as '?'
+    // 2026-12-06, a party of three: "Bonus" lost or garbled, "for PARTY" and the amount read.
+    [InlineData("?or PAR? (+2)", 2)]
+    [InlineData("for PAR?? (+2)", 2)]                   // "PAR??" is no "earned"
+    [InlineData("Bonu ? EXP for PAR? (+2)", 2)]
+    [InlineData("??us EXP fo? PARTY (+2)", 2)]
+    [InlineData("P??r PAR? (+4)", 4)]
+    [InlineData("P for P?? (+2)", 2)]
     public void Bonus_lines_parse(string line, long amount)
     {
         Assert.Equal(new PickupEvent(PickupKind.ExpBonus, amount), new PickupLogParser().Parse(line));
@@ -546,6 +553,9 @@ public class PartyKillTests
     [Theory]
     [InlineData("Bonus Box (+1) earned (Etc)")]
     [InlineData("You received EXP (+40)")]
+    [InlineData("You received E?P (+12)")]
+    [InlineData("Bonus EXP for PAR? (+2?")]  // the amount itself unread: never guessed
+    [InlineData("Bonus ?P for P?? (?2)")]
     public void Other_lines_are_no_bonus_lines(string line)
     {
         Assert.NotEqual(PickupKind.ExpBonus, new PickupLogParser().Parse(line)?.Kind);

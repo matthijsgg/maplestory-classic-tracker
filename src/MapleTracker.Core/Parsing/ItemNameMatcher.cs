@@ -58,6 +58,36 @@ public static class ItemNameMatcher
         return best is not null && bestCost <= budget && second - bestCost >= Margin ? best : null;
     }
 
+    /// <summary>
+    /// The item of this session that <paramref name="reading"/> is a reading of, out of the few picked up so far: looser
+    /// than <see cref="Snap"/>, which chooses among thousands of names. A real letter wrong per five read is allowed
+    /// ("Oranqe Potiorr", "??ooder Bgard", "Blate" for "Slate"), and the closest needs to beat the next by only half a
+    /// letter. Two items that fit about as well ("?r?e ?tion": Orange or Blue Potion) still give null.
+    /// </summary>
+    public static string? SnapAmong(string reading, IEnumerable<string> sessionItems)
+    {
+        var read = Clean(reading, out var cutShort);
+        var known = Known(read);
+        if (known < 4) return null;
+        var budget = 3 + Edit * (known / 5);
+        var cutAnywhere = read[0] is '?' or 'I' || char.IsLower(read[0]);
+        var cutEnd = cutShort || read.Count(c => c != ' ') >= 10;
+        var lastWord = read.Split(' ', StringSplitOptions.RemoveEmptyEntries)[^1].Length;
+        string? best = null;
+        int bestCost = int.MaxValue, second = int.MaxValue;
+        foreach (var item in sessionItems.Select(n => n.Trim()).Where(n => n.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            // An item that was itself a poor reading is no name to snap to.
+            if (item.Contains('?')) continue;
+            // A last word longer than any of the item's: another item that starts alike ("?ree ?ranches", "Tree Branch").
+            if (lastWord > item.Split(' ').Max(w => w.Length) + 1) continue;
+            var cost = Cost(read, item, cutAnywhere, cutAtWord: true, cutEnd, Math.Min(second, budget + Gap));
+            if (cost < bestCost) (second, bestCost, best) = (bestCost, cost, item);
+            else if (cost < second) second = cost;
+        }
+        return best is not null && bestCost <= budget && second - bestCost >= Gap ? best : null;
+    }
+
     /// <summary>Letters and digits read, '?' not counted.</summary>
     private static int Known(string s) => s.Count(char.IsLetterOrDigit);
 
