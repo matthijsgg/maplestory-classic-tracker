@@ -19,7 +19,7 @@ public sealed record PartyPanelReading(IReadOnlyList<PartyPanelRow> Rows)
 }
 
 /// <summary>
-/// Reads the party panel right under the minimap (docs/PARTY-EXP-PLAN.md, 3.2 signal 0): one row per member with a
+/// Reads the party panel under or beside the minimap (docs/PARTY-EXP-PLAN.md, 3.2 signal 0): one row per member with a
 /// star for the leader, the name and an HP bar. Your own bar is red; a member who can't share your EXP (another map
 /// or channel, or offline) has an empty grey bar. Found by its HP bars only, no text: each is a black-outlined box
 /// (≈ 65 × 11 at 1366×768) with a white line inside top and bottom, the bars one above the other at a fixed step.
@@ -34,14 +34,15 @@ public static class PartyPanelReader
     private const int MinStep = 14, MaxStep = 24;
 
     /// <summary>
-    /// Where to look: the column of the minimap window, from its title down far enough for a tall minimap and a
-    /// few rows. Without the minimap's title nothing is looked for (empty).
+    /// Where to look: the minimap window and beside it, from the top of the window down far enough for a tall minimap
+    /// and a few rows. The panel sits under the minimap (2026-12-02) or to its right at the top edge (2026-12-06,
+    /// bars at x ≈ 316 at 1366×768), so both are covered. Without the minimap's title nothing is looked for (empty).
     /// </summary>
     public static PixelRect SearchArea(TextLine? minimapTitle, int frameWidth, int frameHeight)
     {
         if (minimapTitle is null) return default;
         var t = minimapTitle.Box;
-        return PixelRect.FromEdges(t.X - 20, t.Y, t.X + 260, t.Y + 420).ClampTo(frameWidth, frameHeight);
+        return PixelRect.FromEdges(t.X - 20, 0, t.X + 480, t.Y + 420).ClampTo(frameWidth, frameHeight);
     }
 
     /// <summary>
@@ -56,13 +57,13 @@ public static class PartyPanelReader
             var x = 0;
             while (x < frame.Width)
             {
-                if (!Dark(frame, x, y))
+                if (!TopOutline(frame, x, y))
                 {
                     x++;
                     continue;
                 }
                 var start = x;
-                while (x < frame.Width && Dark(frame, x, y)) x++;
+                while (x < frame.Width && TopOutline(frame, x, y)) x++;
                 if (x - start is >= MinWidth and <= MaxWidth && Bar(frame, start, y, x - start) is { } bar &&
                     !bars.Any(b => Overlaps(b.Bar, bar.Bar)))
                     bars.Add(bar);
@@ -99,7 +100,7 @@ public static class PartyPanelReader
         var bottom = y + Height;
         var dark = 0;
         for (var i = x; i < x + width; i++)
-            if (Dark(f, i, bottom)) dark++;
+            if (Dark(f, i, bottom) || Outline(f, i, bottom, inside: -1)) dark++;
         if (dark < width * 0.8) return null;
         if (MeanLuminance(f, x + 2, x + width - 2, y + 1) < 160 || MeanLuminance(f, x + 2, x + width - 2, bottom - 1) < 160)
             return null;
@@ -114,6 +115,22 @@ public static class PartyPanelReader
         }
         var fill = inside == 0 ? 0 : red / (double)inside;
         return new PartyPanelRow(new PixelRect(x, y, width, Height + 1), red >= 3, fill);
+    }
+
+    /// <summary>The top outline of a bar: black, or see-through grey over bright scenery (<see cref="Outline"/>).</summary>
+    private static bool TopOutline(Frame f, int x, int y) => Dark(f, x, y) || Outline(f, x, y, inside: 1);
+
+    /// <summary>
+    /// A bar's outline over bright scenery: it is see-through, so over the yellow cave of the Ant Tunnel it is up to
+    /// (76, 74, 62) rather than black (2026-12-06), and broken bars were missed. Still grey, and far darker than the
+    /// white line just inside it (<paramref name="inside"/>: the row step towards the bar's inside).
+    /// </summary>
+    private static bool Outline(Frame f, int x, int y, int inside)
+    {
+        var (b, g, r) = f.Pixel(x, y);
+        if (Math.Max(r, Math.Max(g, b)) > 100) return false;
+        var (b2, g2, r2) = f.Pixel(x, y + inside);
+        return 0.299 * r2 + 0.587 * g2 + 0.114 * b2 - (0.299 * r + 0.587 * g + 0.114 * b) >= 80;
     }
 
     /// <summary>Black or nearly: the outline (red, which is dark by luminance, isn't).</summary>

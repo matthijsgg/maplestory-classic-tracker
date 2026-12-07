@@ -50,6 +50,24 @@ public class CrossCheckTests
     }
 
     [Fact]
+    public void Meso_messages_missed_between_two_inventory_readings_are_filled_in()
+    {
+        // 2026-12-06: between two looks at the inventory 2–16% of the mesos had no message read.
+        var m = new MesoTracker(new FakeTimeProvider());
+        Confirm(m, 166728);
+        for (var i = 0; i < 50; i++) m.AddPickup(58); // 2,900 read
+        Confirm(m, 170199);                            // 3,471 gained: 571 missed
+        m.AddPickup(40);
+        Confirm(m, 175240);                            // an NPC sale: far more than any missed pickup
+        Confirm(m, 175300);                            // nothing counted in between: no pickup to fill in
+
+        var s = m.Stats(TimeSpan.FromMinutes(10));
+        Assert.Equal(571, s.FilledIn);
+        Assert.Equal(2900 + 571 + 40, s.PickedUp);
+        Assert.Equal(2900 + 40, s.Check!.PickedUp); // the check stays on the messages
+    }
+
+    [Fact]
     public void Exp_messages_the_bar_never_shows_are_over_counted()
     {
         var time = new FakeTimeProvider();

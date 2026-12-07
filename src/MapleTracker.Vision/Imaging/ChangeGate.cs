@@ -26,7 +26,13 @@ public sealed class TextSignature
     /// <summary>All text-edge pixels in the image.</summary>
     public int Total { get; }
 
-    public static TextSignature Of(Frame f, int minLuminance = 150, int maxSaturation = 90, int edgeContrast = 70)
+    /// <param name="yellowText">
+    /// Also count yellow text (the party lines of the pickup log: "Bonus EXP for PARTY", a party member's kill), ink with
+    /// red = green and little blue, as bright as white text once scaled like <see cref="Glyphs.InkMask.ShadowedText"/> does.
+    /// Without it a party's yellow lines never woke the pickup log's reader (2026-12-06: only white lines did).
+    /// </param>
+    public static TextSignature Of(Frame f, int minLuminance = 150, int maxSaturation = 90, int edgeContrast = 70,
+        bool yellowText = false)
     {
         int w = f.Width, h = f.Height;
         var lum = new int[w * h];
@@ -38,6 +44,16 @@ public sealed class TextSignature
             var l = (r * 77 + g * 150 + b * 29) >> 8;
             lum[i] = l;
             candidate[i] = l >= minLuminance && Math.Max(r, Math.Max(g, b)) - Math.Min(r, Math.Min(g, b)) <= maxSaturation;
+            if (!candidate[i] && yellowText)
+            {
+                var low = Math.Min(r, g);
+                var bright = low * 147 / 100; // yellow ink is drawn at about 0.68 of white's brightness
+                if (bright >= minLuminance && Math.Abs(r - g) <= Math.Max(10, Math.Max(r, g) / 8) && b * 20 <= low * 9)
+                {
+                    lum[i] = Math.Min(255, bright);
+                    candidate[i] = true;
+                }
+            }
         }
 
         var cols = (w + Cell - 1) / Cell;
@@ -85,7 +101,7 @@ public sealed class ChangeGate
     private readonly object _lock = new();
     private readonly TimeSpan _baseMinInterval, _maxInterval, _backoffInterval;
     private readonly int _threshold;
-    private readonly bool _gainsOnly, _readAgainAfterChange;
+    private readonly bool _gainsOnly, _readAgainAfterChange, _yellowText;
     private TextSignature? _last;
     private DateTimeOffset _lastRead = DateTimeOffset.MinValue;
     private bool _pending, _confirm;
@@ -100,9 +116,11 @@ public sealed class ChangeGate
     /// <param name="gainsOnly">Only new text counts (the pickup log: fading messages only lose pixels).</param>
     /// <param name="readAgainAfterChange">Read once more after a change, so a value can be confirmed once it is stable.</param>
     /// <param name="backoffInterval">When set: after 8 reads in a row that found nothing new, read no more often than this.</param>
+    /// <param name="yellowText">Yellow text counts as text too (the pickup log in a party).</param>
     public ChangeGate(string name, TimeSpan minInterval, TimeSpan maxInterval, int threshold, bool gainsOnly = false,
-        bool readAgainAfterChange = false, TimeSpan? backoffInterval = null)
+        bool readAgainAfterChange = false, TimeSpan? backoffInterval = null, bool yellowText = false)
     {
+        _yellowText = yellowText;
         Name = name;
         _baseMinInterval = MinInterval = minInterval;
         _maxInterval = maxInterval;
@@ -118,7 +136,7 @@ public sealed class ChangeGate
     /// <summary>Compare this copy of the area with the previous one; true when it should be read now.</summary>
     public bool ShouldRead(Frame area, DateTimeOffset now)
     {
-        var signature = TextSignature.Of(area);
+        var signature = TextSignature.Of(area, yellowText: _yellowText);
         lock (_lock)
         {
             _checks++;

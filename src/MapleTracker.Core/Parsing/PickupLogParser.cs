@@ -60,6 +60,17 @@ public sealed class PickupPatterns
     [
         @"bonus\b[^()]{0,24}\(\s*\+?\s*(?<amount>[\d.,]+)\s*\)(?!\s*earned)",
         @"^\(\s*\+\s*(?<amount>[\d.,]+)\s*\)\s*(?:party\s+)?bonus",
+        ..PartyEnd,
+    ];
+
+    /// <summary>
+    /// Classic's bonus line by its end, "for PARTY (+2)", when "Bonus" was lost (2026-12-06, a party of three: "?or PAR? (+2)",
+    /// "Bonu ? EXP for PAR? (+2)", "P??r PAR? (+4)"). No other message has "for" or "PAR" before its amount.
+    /// </summary>
+    private static readonly string[] PartyEnd =
+    [
+        @"(?:\bf\S?[r?]|\?or|\?\?r)\s*P[A?][R?]\S{0,3}\s*\(\s*\+\s*(?<amount>\d{1,3})\s*\)\s*\W?$",
+        @"\bPAR\S{0,3}\s*\(\s*\+\s*(?<amount>\d{1,3})\s*\)\s*\W?$",
     ];
 
     /// <summary>Earlier default patterns, replaced by the current defaults when settings are loaded.</summary>
@@ -81,6 +92,11 @@ public sealed class PickupPatterns
         foreach (var list in new[] { Mesos, Items, Exp })
             for (var i = 0; i < list.Count; i++)
                 if (Replaced.TryGetValue(list[i], out var current)) list[i] = current;
+        // Patterns added to the bonus line's defaults later, for settings that still have the first default.
+        BonusExp ??= new PickupPatterns().BonusExp;
+        if (BonusExp.Contains(new PickupPatterns().BonusExp[0]))
+            foreach (var added in PartyEnd)
+                if (!BonusExp.Contains(added)) BonusExp.Add(added);
     }
 }
 
@@ -219,16 +235,32 @@ public sealed class PickupLogParser
     /// ones ("EXP") only letter for letter, so item names ("Meso Sack", "?o?s") are left alone. Words with
     /// digits (amounts, "x1") are never touched.
     /// </summary>
-    private static string RepairWords(string line) =>
-        Regex.Replace(line, @"[^\s(]+", m => RepairWord(m.Value));
+    private static string RepairWords(string line)
+    {
+        // An item line ("Orange Potion x1 earned. (Use)") has none of the other messages' words: a garbled item name
+        // ("?ra?ge Potion") must not be "repaired" into one of them ("gained Potion", 2026-12-06).
+        // Likewise the bonus line's "PARTY" read as "PAR??" is no "earned".
+        var words = ItemQuantity.IsMatch(line) ? ItemWords : BonusLine.IsMatch(line) ? BonusWords : MessageWords;
+        return Regex.Replace(line, @"[^\s(]+", m => RepairWord(m.Value, words));
+    }
 
-    private static string RepairWord(string token)
+    private static readonly string[] ItemWords = ["earned"], BonusWords = ["bonus", "EXP"];
+
+    /// <summary>"for PARTY" before the amount: the party bonus line.</summary>
+    private static readonly Regex BonusLine = new(@"(?:\bf\S?[r?]|\?or)\s*P[A?][R?]|\bPAR",
+        RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(50));
+
+    /// <summary>The quantity of an item line, "x1" (its x may be read as '?').</summary>
+    private static readonly Regex ItemQuantity = new(@"(?:^|\s)(?:[x×]|\?{1,2})\s*\d{1,5}\s+\S*e\S*\b",
+        RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(50));
+
+    private static string RepairWord(string token, string[] messageWords)
     {
         if (token.Any(char.IsAsciiDigit)) return token;
         var word = token.Trim('\'', '"', '`', '.');
         if (word.Length == 0) return token;
         var unknown = word.Contains('?');
-        foreach (var kw in MessageWords)
+        foreach (var kw in messageWords)
         {
             if (string.Equals(word, kw, StringComparison.OrdinalIgnoreCase)) return kw;
             if (word.Count(char.IsLetter) < (kw.Length + 1) / 2) continue;

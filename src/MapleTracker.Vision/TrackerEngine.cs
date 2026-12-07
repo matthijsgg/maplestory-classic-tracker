@@ -137,7 +137,8 @@ public sealed class TrackerEngine
         var readAtLeast = TimeSpan.FromMilliseconds(Math.Clamp(settings.ReadIntervalMs, 500, 5000));
         _statusGate = new ChangeGate("status bar", _checkEvery, readAtLeast, threshold: 3, readAgainAfterChange: true);
         _pickupGate = new ChangeGate("pickup log", _checkEvery, readAtLeast, threshold: 30, gainsOnly: true,
-            backoffInterval: TimeSpan.FromMilliseconds(750)); // busy scenery: don't OCR every check for nothing
+            backoffInterval: TimeSpan.FromMilliseconds(750), // busy scenery: don't OCR every check for nothing
+            yellowText: true); // party lines are yellow: a partner's kill must wake the reader too
         _minimapGate = new ChangeGate("minimap", TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(10), threshold: 10,
             readAgainAfterChange: true);
         _inventoryGate = new ChangeGate("inventory mesos", _checkEvery, TimeSpan.FromSeconds(5), threshold: 3,

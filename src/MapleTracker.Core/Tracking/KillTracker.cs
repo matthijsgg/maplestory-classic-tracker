@@ -73,6 +73,7 @@ public sealed record KillLine(string? Mob, long? ExpEach, long Kills, long Exp, 
     public double Average => Kills == 0 ? 0 : Exp / (double)Kills;
 }
 
+/// <param name="KillsPerHour">Your own kills per hour (<see cref="OwnKills"/>); party members' kills: <see cref="PartyKillsPerHour"/>.</param>
 public sealed record KillStats(
     long Seen,
     long EstimatedMissed,
@@ -105,6 +106,20 @@ public sealed record KillStats(
 
     /// <summary>Of <see cref="Seen"/>: kills by party members (yellow EXP lines).</summary>
     public long PartnerKills { get; init; }
+
+    /// <summary>
+    /// Your own kills (white EXP lines), with your share of <see cref="EstimatedMissed"/>: what the kill count and
+    /// <see cref="KillsPerHour"/> show. A party member's kill gives you EXP too, but isn't yours (2026-12-06).
+    /// </summary>
+    public long OwnKills { get; init; } = -1;
+
+    /// <summary>Kills by party members that gave you EXP, with their share of the missed ones: <see cref="Total"/> − <see cref="OwnKills"/>.</summary>
+    public long PartyKills => Math.Max(0, Total - Own);
+
+    public double PartyKillsPerHour { get; init; }
+
+    /// <summary><see cref="OwnKills"/>, or all kills for stats made without it.</summary>
+    public long Own => OwnKills >= 0 ? OwnKills : Total;
 }
 
 /// <summary>
@@ -399,14 +414,18 @@ public sealed class KillTracker(TimeProvider? time = null)
         }
 
         var total = Seen + EstimatedMissed;
+        var partnerKills = _maps.Values.Sum(m => m.Kills.Count(k => k.Partner));
+        // Missed kills can't be told apart: they are split between you and the party as the kills read were.
+        var own = Seen - partnerKills + (Seen > 0 ? (long)Math.Round(EstimatedMissed * (double)(Seen - partnerKills) / Seen) : EstimatedMissed);
         var hours = playTime.TotalHours;
+        double PerHour(long n) => hours >= 1.0 / 60 ? n / hours : 0;
         var merged = MergeLines(lines);
         if (missed > 0) merged.Add(new KillLine(null, null, missed, missedExp, false, Estimated: true));
         var latest = _recent.Last?.Value.Regime ?? KillRegime.Unknown;
         var fresh = now - _panelAt <= PanelStale;
         return new KillStats(Seen, EstimatedMissed,
             _maps.Values.Sum(m => m.Kills.Sum(k => k.Total) + m.MissedExp), OtherExp,
-            hours >= 1.0 / 60 ? total / hours : 0, multiplier, anyData,
+            PerHour(own), multiplier, anyData,
             merged,
             _maps.Values.ToDictionary(m => m.Name, m => (IReadOnlyDictionary<long, long>)new SortedDictionary<long, long>(m.Amounts)),
             OverCountedExp)
@@ -417,7 +436,9 @@ public sealed class KillTracker(TimeProvider? time = null)
             Party = new PartyStatus(latest, fresh ? _panel?.Members : null, fresh ? _panel?.LitOthers : null),
             BonusUnread = _bonusUnreadExp,
             PartyBonusExp = _maps.Values.Sum(m => m.Kills.Sum(k => k.Bonus ?? 0)) + _orphanBonusExp,
-            PartnerKills = _maps.Values.Sum(m => m.Kills.Count(k => k.Partner)),
+            PartnerKills = partnerKills,
+            OwnKills = own,
+            PartyKillsPerHour = PerHour(total - own),
         };
     }
 

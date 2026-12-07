@@ -98,8 +98,12 @@ attaches `release-v0.1.4.zip`, which is what the app downloads. Tags must be pla
 - **Timers** count EXP, kills, mesos, items and profit only while they run, e.g. one per training spot or buff.
   There are none at first: add up to five, rename or remove them in main window → *Timers*. Start, pause and
   reset them on the Overview page, in the stats window, the tray menu, or with hotkeys. Resetting the session doesn't reset them.
-- **Kills**: every "You received EXP (+N)" message in the pickup log is one kill that gave you EXP. In a party
-  that includes your party's kills on the same map, so "Kills" means mobs that gave you EXP, not mobs you hit.
+- **Mesos picked up** come from the "You have gained mesos" messages. A message missed now and then is filled in
+  when you open the inventory: if the meso count rose a little more than the messages since the last look add up to,
+  the rest counts as picked up (the Mesos panel shows it as "Missed lines"). A big rise (an NPC sale, a quest reward)
+  is never counted as loot.
+- **Kills**: every "You received EXP (+N)" message in the pickup log is one kill that gave you EXP. The kill count
+  and kills/h are your own kills; in a party your party's kills (which give you EXP too) are counted apart.
   Messages that faded before they were read are filled in from the status bar, which is exact (shown as "~N
   missed"), using the EXP of your last kills on that map; big jumps no message explains (quests, events) are not
   counted. Kills are listed over all maps, never split by map: one line per EXP amount ("5× 10 EXP", "4× 4 EXP");
@@ -108,16 +112,17 @@ attaches `release-v0.1.4.zip`, which is what the app downloads. Tags must be pla
   is detected).
 - **Kills in a party**: your kill gives a white "You received EXP (+23)" and a party member's kill a yellow one,
   usually smaller ("+15": your share without any damage of yours). Each comes with a yellow "Bonus EXP for PARTY
-  (+2)" line under it, and the bar gains both. Both kinds count as kills; the Kills panel shows how many were your
-  party's ("By your party") and the party bonus so far ("Party bonus +169 · 4.5% of EXP"). The
-  tracker tells shared kills from solo ones by the yellow lines, the party panel under the minimap (no other member
+  (+2)" line under it, and the bar gains both. Only the white ones are your kills: the Kills panel's count and
+  kills/h (and the timers) are yours, with "Party kills 120 · 300/h" underneath for your party's, and the party bonus
+  so far ("Party bonus +169 · 4.5% of EXP"). Missed messages are shared out between you and the party as the lines
+  read were. The tracker tells shared kills from solo ones by the yellow lines, the party panel (under or beside the minimap; no other member
   with a lit HP bar: solo), the bonus on the bar, and whether the amounts repeat the map's solo amounts. A partner
   who is AFK or on another map makes your kills solo again. Without the map's monsters, party kills are one line per
   amount too ("40× 23 EXP · party"; amounts seen only once or twice, from a damage split, share one "party kills"
   line). With them, they are named from the share bands of the party formula: always "≈", and "≈ Horny Mushroom or
   Zombie Mushroom" when the share fits two (never a guess). The Kills panel shows "Party: sharing EXP", "partner
   away" and so on while in a party.
-  **In a party, keep the minimap and the party panel under it uncovered** (no inventory or other window over
+  **In a party, keep the minimap and the party panel uncovered** (no inventory or other window over
   them): the panel is the surest sign of who can share your EXP, and it is only read while it can be seen. Without
   it the tracker falls back on the bar and the amounts, which take a few kills to notice a partner going AFK or
   coming back.

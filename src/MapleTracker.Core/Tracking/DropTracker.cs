@@ -32,6 +32,10 @@ public sealed class DropTracker(TimeProvider? time = null)
         // A reading cut inside a word ("iece", "s Leg") joins the one item of this session it can be the end of.
         if (i < 0 && !known && _drops.Select((e, index) => (e, index)).Where(x => FuzzyText.EndOf(name, x.e.Item)).ToList() is [var only])
             i = only.index;
+        // A reading with a letter or two wrong ("Oranqe Potiorr", "Blate"): the one item of this session it is closest to
+        // (2026-12-06: such readings were listed as items of their own).
+        if (i < 0 && !known && ItemNameMatcher.SnapAmong(name, _drops.Select(e => e.Item)) is { } close)
+            i = _drops.FindIndex(e => string.Equals(e.Item, close, StringComparison.OrdinalIgnoreCase));
         if (i < 0)
         {
             _drops.Add(new DropEntry(name, count, tab, _time.GetUtcNow(), known));

@@ -179,6 +179,28 @@ public class DropTrackerTests
     }
 
     [Fact]
+    public void A_reading_with_a_wrong_letter_or_two_joins_the_closest_item_of_the_session()
+    {
+        // From the session of 2026-12-06 (Ant Tunnel I): these were listed as items of their own.
+        var drops = new DropTracker();
+        foreach (var name in new[] { "Horny Mushroom Cap", "Orange Potion", "Blue Potion", "Arrows for Bows", "Arrows for Crossbows",
+                     "Slate", "Wooden Board", "Octopus Leg" })
+            drops.Add(name, 10, "Etc", known: true);
+        foreach (var name in new[] { "Horn' . Mushroo", "Oranqe Potiorr", "Arrows fo??os?", "??ooder Bgard", "Blate" })
+            drops.Add(name, 1, "Etc");
+        drops.Add("?r?e ?tion", 1, "Use"); // Orange or Blue Potion: fits both as well
+
+        Assert.Equal(11, drops.Entries.Single(e => e.Item == "Horny Mushroom Cap").Count);
+        Assert.Equal(11, drops.Entries.Single(e => e.Item == "Orange Potion").Count);
+        Assert.Equal(11, drops.Entries.Single(e => e.Item == "Arrows for Crossbows").Count);
+        Assert.Equal(10, drops.Entries.Single(e => e.Item == "Arrows for Bows").Count);
+        Assert.Equal(11, drops.Entries.Single(e => e.Item == "Wooden Board").Count);
+        Assert.Equal(11, drops.Entries.Single(e => e.Item == "Slate").Count);
+        Assert.Contains(drops.Entries, e => e.Item == "?r?e ?tion");
+        Assert.Equal(9, drops.Entries.Count);
+    }
+
+    [Fact]
     public void A_line_cut_inside_a_word_joins_the_one_item_it_can_be_the_end_of()
     {
         // From the session of 2026-12-04 (Damp Forest): the start of these lines was hidden, and with every item the
