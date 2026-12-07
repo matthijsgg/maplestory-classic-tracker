@@ -139,4 +139,37 @@ public class ChangeGateTests
         Assert.Equal(8, stats.Reads);
         Assert.Equal(0, gate.TakeStats().Checks);
     }
+
+    /// <summary>A dark area with one line of yellow party text (162, 162, 20), like "Bonus EXP for PARTY (+2)".</summary>
+    private static Frame YellowLine(bool withLine)
+    {
+        const int w = 200, h = 60;
+        var px = new byte[w * h * 4];
+        for (var i = 0; i < w * h; i++)
+        {
+            px[i * 4] = px[i * 4 + 1] = px[i * 4 + 2] = 30;
+            px[i * 4 + 3] = 255;
+        }
+        if (withLine)
+            for (var x = 10; x < 110; x += 4)
+            for (var y = 40; y < 48; y++)
+            {
+                var i = (y * w + x) * 4;
+                (px[i], px[i + 1], px[i + 2]) = (20, 162, 162); // BGRA
+            }
+        return new Frame(w, h, px);
+    }
+
+    [Fact]
+    public void Yellow_party_lines_wake_the_pickup_gate()
+    {
+        // As white text only (the other areas), a yellow line is no text at all.
+        Assert.Equal(0, TextSignature.Of(YellowLine(true)).Total);
+        Assert.Equal(200, TextSignature.Of(YellowLine(true), yellowText: true).Total);
+
+        var gate = new ChangeGate("pickup log", Tick, TimeSpan.FromSeconds(5), threshold: 30, gainsOnly: true, yellowText: true);
+        Assert.True(gate.ShouldRead(YellowLine(false), T0)); // first look
+        Assert.False(gate.ShouldRead(YellowLine(false), T0 + Tick));
+        Assert.True(gate.ShouldRead(YellowLine(true), T0 + Tick * 2));
+    }
 }

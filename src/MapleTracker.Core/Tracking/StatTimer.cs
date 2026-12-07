@@ -105,7 +105,7 @@ public sealed class StatTimer(string name)
 internal readonly record struct SessionTotals(long Exp, long Mesos, long Items, long Profit, long Kills)
 {
     public static SessionTotals From(SessionSnapshot s) =>
-        new(s.Exp.GainedSession, s.Mesos.PickedUp, s.Drops.Sum(d => d.Count), s.Profit.Profit, s.Kills?.Total ?? 0);
+        new(s.Exp.GainedSession, s.Mesos.PickedUp, s.Drops.Sum(d => d.Count), s.Profit.Profit, s.Kills?.Own ?? 0);
 
     public static SessionTotals operator -(SessionTotals a, SessionTotals b) =>
         new(a.Exp - b.Exp, a.Mesos - b.Mesos, a.Items - b.Items, a.Profit - b.Profit, a.Kills - b.Kills);

@@ -10,6 +10,7 @@ namespace MapleTracker.Core.Tests;
 public class PartyKillTests
 {
     private const string Rain = "Victoria Road: The Rain-Forest East of Henesys";
+    private const string AntTunnel = "Dungeon: Ant Tunnel I";
     private static readonly IReadOnlyList<MobInfo> RainMobs = [new("Slime", 10), new("Orange Mushroom", 15), new("Ribbon Pig", 19)];
 
     private readonly FakeTimeProvider _time = new(new DateTimeOffset(2026, 12, 2, 13, 0, 0, TimeSpan.Zero));
@@ -166,6 +167,53 @@ public class PartyKillTests
         Assert.Equal((2L, 10L, 12L), (rest.Kills, rest.Min!.Value, rest.Max!.Value));
         Assert.Equal(8, s.PartnerKills);
         Assert.Equal(34, s.PartyBonusExp);
+    }
+
+    /// <summary>
+    /// 2026-12-06: a party member's kill (a yellow EXP line) gives you EXP, but it is not your kill. The kill count and
+    /// kills per hour are yours only; the party's kills are a count of their own. Missed kills (bar EXP without a line
+    /// read) can't be told apart, so they are shared out as the kills read were.
+    /// </summary>
+    [Fact]
+    public void Only_your_own_kills_count_as_yours()
+    {
+        var k = new KillTracker(_time);
+        k.PartyPanel(new PartyPanelState(3, 3));
+        for (var i = 0; i < 3; i++)
+        {
+            k.Kill(23, AntTunnel, bonus: 2);                 // yours
+            k.BarGain(25, AntTunnel);
+            _time.Advance(TimeSpan.FromSeconds(1));
+            for (var j = 0; j < 2; j++)
+            {
+                k.Kill(15, AntTunnel, bonus: 2, partner: true); // a partner's
+                k.BarGain(17, AntTunnel);
+                _time.Advance(TimeSpan.FromSeconds(1));
+            }
+        }
+        k.BarGain(17 * 3, AntTunnel); // three kills whose lines weren't read
+        _time.Advance(TimeSpan.FromSeconds(30));
+
+        var s = k.Stats(TimeSpan.FromHours(1));
+        Assert.Equal(9, s.Seen);
+        Assert.Equal(6, s.PartnerKills);
+        Assert.Equal(3, s.EstimatedMissed);
+        Assert.Equal(12, s.Total);
+        Assert.Equal(4, s.OwnKills);  // 3 read, and a third of the 3 missed
+        Assert.Equal(8, s.PartyKills);
+        Assert.Equal(4, s.KillsPerHour, 3);
+        Assert.Equal(8, s.PartyKillsPerHour, 3);
+    }
+
+    [Fact]
+    public void Solo_every_kill_is_yours()
+    {
+        var k = new KillTracker(_time);
+        k.Kill(41, AntTunnel);
+        k.BarGain(41, AntTunnel);
+        _time.Advance(TimeSpan.FromSeconds(30));
+        var s = k.Stats(TimeSpan.FromHours(1));
+        Assert.Equal((1L, 0L, 1.0), (s.OwnKills, s.PartyKills, s.KillsPerHour));
     }
 
     /// <summary>

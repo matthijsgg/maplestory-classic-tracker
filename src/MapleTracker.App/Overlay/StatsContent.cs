@@ -140,8 +140,10 @@ internal static class StatsContent
         var profit = (s.Profit.ProfitPerHour >= 0 ? "+" : "") + Format.Compact(s.Profit.ProfitPerHour) + "/h";
         var mesoGoal = Goals(extras, expGoals: false).FirstOrDefault();
         if (mesoGoal is not null) profit += " · goal " + Format.Fraction(mesoGoal.Fraction);
+        // Your own kills; a party member's kill (a yellow EXP line) gives you EXP but isn't yours.
         var kills = s.Kills is { Total: > 0 } k
-            ? Format.Number(k.Total) + (k.Total == 1 ? " kill" : " kills") + (k.KillsPerHour > 0 ? $" · {Format.Compact(k.KillsPerHour)}/h" : "")
+            ? Format.Number(k.Own) + (k.Own == 1 ? " kill" : " kills") + (k.KillsPerHour > 0 ? $" · {Format.Compact(k.KillsPerHour)}/h" : "") +
+              (k.PartyKills > 0 ? $" · party {Format.Number(k.PartyKills)}" : "")
             : "0 kills";
         var drops = s.Drops.Count == 0
             ? "no drops"
@@ -196,11 +198,15 @@ internal static class StatsContent
         if (k is null || k.Total == 0) return [StatRow.Note("No kills yet")];
         var rows = new List<StatRow>
         {
-            StatRow.Hero(Format.Number(k.Total), k.KillsPerHour > 0 ? $"kills · {Format.Compact(k.KillsPerHour)}/h" : "kills"),
-            StatRow.Stat("EXP per kill", Format.Compact(k.Exp / (double)Math.Max(1, k.Total)) + " avg"),
+            // Your own kills (white EXP lines); the party's (yellow EXP lines) smaller, underneath.
+            StatRow.Hero(Format.Number(k.Own), k.KillsPerHour > 0 ? $"kills · {Format.Compact(k.KillsPerHour)}/h" : "kills"),
         };
+        if (k.PartyKills > 0)
+            rows.Add(StatRow.Stat("Party kills", Format.Number(k.PartyKills) +
+                (k.PartyKillsPerHour > 0 ? $" · {Format.Compact(k.PartyKillsPerHour)}/h" : "")));
+        rows.Add(StatRow.Stat("EXP per kill", Format.Compact(k.Exp / (double)Math.Max(1, k.Total)) + " avg" +
+            (k.PartyKills > 0 ? " (yours and party's)" : "")));
         if (PartyText(k.Party) is { } party) rows.Add(StatRow.Stat("Party", party));
-        if (k.PartnerKills > 0) rows.Add(StatRow.Stat("By your party", Format.Number(k.PartnerKills)));
         // What the party bonus gave ("Bonus EXP for PARTY" lines, and bonuses the bar showed).
         if (k.PartyBonusExp > 0)
             rows.Add(StatRow.Stat("Party bonus", "+" + Format.Compact(k.PartyBonusExp) +

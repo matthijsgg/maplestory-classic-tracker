@@ -63,6 +63,41 @@ public class PartyPanelReaderTests
     }
 
     [Fact]
+    public void Reads_bars_whose_outline_shows_bright_scenery_through()
+    {
+        // 2026-12-06, Ant Tunnel I: over the bright yellow cave the bars' outlines are see-through grey, up to
+        // (76, 74, 62), not black, in patches; the bars were missed.
+        var f = Scenery(300, 300);
+        for (var i = 0; i < f.Bgra.Length; i += 4) (f.Bgra[i], f.Bgra[i + 1], f.Bgra[i + 2]) = (98, 179, 196);
+        DrawBar(f.Bgra, f.Width, 95, 40, 0.9);
+        DrawBar(f.Bgra, f.Width, 95, 57, 0.6);
+        DrawBar(f.Bgra, f.Width, 95, 74, 0.5);
+        void Grey(int x, int y)
+        {
+            var i = (y * f.Width + x) * 4;
+            (f.Bgra[i], f.Bgra[i + 1], f.Bgra[i + 2]) = (62, 74, 76);
+        }
+        for (var x = 120; x < 135; x++)
+        {
+            Grey(x, 74);      // top outline of the third bar
+            Grey(x, 57 + 10); // bottom outline of the second
+        }
+
+        var panel = PartyPanelReader.Read(f)!;
+        Assert.Equal(3, panel.Members);
+        Assert.Equal(3, panel.Lit);
+    }
+
+    [Fact]
+    public void Looks_beside_the_minimap_too()
+    {
+        // 2026-12-06: the panel at the top edge, right of the minimap window (bars at x ≈ 316 at 1366×768).
+        var title = new TextLine("MINI MAP", [new TextWord("MINI", new PixelRect(5, 5, 20, 8)), new TextWord("MAP", new PixelRect(28, 5, 18, 8))]);
+        var area = PartyPanelReader.SearchArea(title, 1366, 768);
+        Assert.True(area.X <= 5 && area.Right >= 400 && area.Y == 0);
+    }
+
+    [Fact]
     public void No_panel_in_plain_scenery()
     {
         Assert.Null(PartyPanelReader.Read(Scenery(300, 300)));
