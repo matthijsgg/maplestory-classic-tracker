@@ -214,6 +214,35 @@ public class SampleReadingTests
         Assert.True(InOrder(mustRead, read), $"{seen}, must read [{string.Join(", ", mustRead)}]");
     }
 
+    /// <summary>
+    /// A duo near Perion (2026-12-07), the log over white clouds: there the yellow lines blend into pale yellow,
+    /// and reading them as yellow ink keeps the strokes of X, Y, A, R and 7. Crops from pickup-log recordings,
+    /// with the area they were cut from.
+    /// </summary>
+    public static TheoryData<string, int, int, string[]> PerionSamples => new()
+    {
+        { "samples/user/recordings/20261207-215518/00003.png", 1120, 423, ["Y Exp 7", "Y ExpBonus 2"] },
+        { "samples/user/recordings/20261207-205615/00005.png", 1133, 430, ["Y Exp 10", "Y ExpBonus 2"] },
+    };
+
+    [Theory]
+    [MemberData(nameof(PerionSamples))]
+    public async Task Reads_yellow_party_lines_over_white_clouds(string sample, int areaX, int areaY, string[] expected)
+    {
+        var path = Sample(sample);
+        if (path is null) return;
+
+        var crop = await Frame.LoadAsync(path);
+        var parser = new MapleTracker.Core.Parsing.PickupLogParser();
+        var reader = new PickupLogReader(new TextFinder(), parser);
+        var lines = await reader.ReadAreaAsync(crop, new PixelRect(areaX, areaY, crop.Width, crop.Height), 1366, 768,
+            DateTimeOffset.UtcNow);
+        var read = lines.Select(l => (l.Yellow, Event: parser.Parse(l.Text))).Where(l => l.Event is not null)
+            .Select(l => $"{(l.Yellow ? "Y " : "")}{l.Event!.Kind} {l.Event.Amount}")
+            .ToList();
+        Assert.True(read.SequenceEqual(expected), $"read [{string.Join(", ", read)}], seen [{string.Join(" | ", reader.LastSeen)}]");
+    }
+
     /// <summary>Every line of <paramref name="part"/> is in <paramref name="whole"/>, in the same order.</summary>
     private static bool InOrder(IReadOnlyList<string> part, IReadOnlyList<string> whole)
     {

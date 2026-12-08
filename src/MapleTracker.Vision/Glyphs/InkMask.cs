@@ -61,7 +61,8 @@ public sealed class InkMask(int width, int height, bool[] ink)
     /// With <paramref name="yellow"/>: the yellow lines of a party instead ("Bonus EXP for PARTY (+2)", and the EXP of
     /// a party member's kill). Their ink has red = green and almost no blue, (162, 162, 20) on black at 1366×768, so
     /// a pixel's brightness is taken from min(red, green) and the whiteness test becomes a yellowness test. The yellow
-    /// cave of the Ant Tunnel is orange (red well above green) or dull, and its edges have no dark shadow.
+    /// cave of the Ant Tunnel is orange (red well above green) or dull, and its edges have no dark shadow. Over white
+    /// clouds yellow ink blends to pale yellow, which still counts.
     /// </para>
     /// </summary>
     public static InkMask ShadowedText(Frame frame, PixelRect region, int minContrast = 40, int minLuminance = 90,
@@ -85,7 +86,11 @@ public sealed class InkMask(int width, int height, bool[] ink)
                 // Yellow is drawn at about 0.68 of white's brightness (139 where white text is 203): scaled up, the
                 // shadow test keeps the same pixels as for white text, so the letters match the pickup font.
                 lum[i] = Math.Min(255, low * 147 / 100);
-                tinted[i] = Math.Abs(rd - g) > Math.Max(10, Math.Max(rd, g) / 8) || b * 20 > low * 9;
+                // Over white clouds (Perion) the edges of the strokes blend into pale yellow, (236, 236, 115): too
+                // much blue for the test below, which then drops the strokes of X, Y, A, R and 7. Pale yellow is still
+                // red = green, far more of both than of blue, and bright. Beige rock is red above green.
+                var pale = low >= 180 && low - b >= 40 && Math.Abs(rd - g) <= 8;
+                tinted[i] = Math.Abs(rd - g) > Math.Max(10, Math.Max(rd, g) / 8) || b * 20 > low * 9 && !pale;
             }
             else
             {
