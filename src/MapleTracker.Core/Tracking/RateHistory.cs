@@ -21,7 +21,10 @@ public sealed class RateHistory
 
     private sealed record Sample(DateTimeOffset At, TimeSpan Play, long Exp, long Mesos, long Profit, string? Map, bool Gap);
 
-    // Every sample of the last two hours, oldest first; the first one is the start (never shown).
+    /// <summary>How many minute samples are kept: four hours, so the last hour played is there even after breaks.</summary>
+    private const int Kept = Capacity * 4;
+
+    // Every sample of the last four hours, oldest first; the first one is the start (never shown).
     private readonly List<Sample> _samples = [];
     private DateTimeOffset? _next;
 
@@ -52,7 +55,7 @@ public sealed class RateHistory
         }
         _samples.Add(ToSample(s, gap) with { At = next });
         _next = next + Interval;
-        if (_samples.Count > Capacity * 2) _samples.RemoveRange(0, _samples.Count - Capacity * 2);
+        if (_samples.Count > Kept) _samples.RemoveRange(0, _samples.Count - Kept);
     }
 
     public void Clear()
@@ -64,6 +67,28 @@ public sealed class RateHistory
     public IReadOnlyList<TrendPoint> Exp => Line(s => s.Exp);
     public IReadOnlyList<TrendPoint> Mesos => Line(s => s.Mesos);
     public IReadOnlyList<TrendPoint> Profit => Line(s => s.Profit);
+
+    /// <summary>
+    /// Per hour over the last <paramref name="window"/> played up to <paramref name="now"/>: from the newest sample
+    /// at least that much play time back, or from the first sample when less was played since (then it covers
+    /// everything since the start). None before a minute was played.
+    /// </summary>
+    public WindowRates Over(SessionSnapshot now, TimeSpan window)
+    {
+        if (_samples.Count == 0) return WindowRates.None;
+        var from = _samples[0];
+        for (var k = _samples.Count - 1; k >= 0; k--)
+        {
+            if (now.PlayTime - _samples[k].Play < window) continue;
+            from = _samples[k];
+            break;
+        }
+        var played = now.PlayTime - from.Play;
+        if (played < ExpTracker.MinRateTime) return WindowRates.None;
+        var hours = played.TotalHours;
+        return new WindowRates((now.Exp.GainedSession - from.Exp) / hours, (now.Mesos.PickedUp - from.Mesos) / hours,
+            (now.Profit.Profit - from.Profit) / hours);
+    }
 
     private static Sample ToSample(SessionSnapshot s, bool gap) =>
         new(s.At, s.PlayTime, s.Exp.GainedSession, s.Mesos.PickedUp, s.Profit.Profit, s.MapName, gap);

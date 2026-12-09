@@ -55,6 +55,9 @@ public static class Palette
     /// <summary>Each stats section has its own colour, the same in the panels and the stats window.</summary>
     public static SolidColorBrush SectionAccent(string id) => SectionAccents.GetValueOrDefault(id, Accent);
 
+    /// <summary>"#7bd88f": a brush's colour for a web page (the stream view).</summary>
+    public static string Hex(SolidColorBrush brush) => $"#{brush.Color.R:x2}{brush.Color.G:x2}{brush.Color.B:x2}";
+
     private static SolidColorBrush Make(byte r, byte g, byte b)
     {
         var brush = new SolidColorBrush(Color.FromRgb(r, g, b));

@@ -53,6 +53,8 @@ internal sealed class TrackerApp : Application
     private TrayIcon _tray = null!;
     private HotkeyManager _hotkeys = null!;
     private readonly RateHistory _trends = new();
+    private readonly Core.Streaming.StreamFiles _stream = new(Core.Streaming.StreamFiles.DefaultFolder);
+    private bool _streamFailed; // told once that the stream files can't be written
     private GoalBook _goals = null!;
     private IReadOnlyList<GoalProgress> _goalProgress = [];
     private SessionHistory.Result? _history;
@@ -150,6 +152,9 @@ internal sealed class TrackerApp : Application
             SetAutoPause: SetAutoPause,
             Compact: () => _settings.Overlay.Compact,
             SetCompact: SetCompact,
+            RateWindow: () => _settings.Overlay.RateWindow,
+            SetRateWindow: SetRateWindow,
+            OpenStreamFolder: OpenStreamFolder,
             Diagnostics: () => _diagnostics,
             SetDiagnostics: on =>
             {
@@ -246,6 +251,7 @@ internal sealed class TrackerApp : Application
                     _settings.AutoPause.Enabled ? "Idle time stops counting." : "AFK time counts as play time.");
             },
             HotkeyActions.StatsWindow => () => SetStatsWindowShown(_statsWindow is not { IsVisible: true }, activate: false),
+            HotkeyActions.RateWindow => () => SetRateWindow(RateSet.Next(_settings.Overlay.RateWindow)),
             _ => null,
         };
     }
@@ -253,6 +259,15 @@ internal sealed class TrackerApp : Application
     private void SetAutoPause(bool on)
     {
         _settings.AutoPause.Enabled = on;
+        Save();
+        RefreshStats();
+        _mainWindow.SyncState();
+    }
+
+    /// <summary>The rates in the panels: over the last 5 minutes, the last hour or the session.</summary>
+    private void SetRateWindow(RateWindow window)
+    {
+        _settings.Overlay.RateWindow = window;
         Save();
         RefreshStats();
         _mainWindow.SyncState();
@@ -704,16 +719,50 @@ internal sealed class TrackerApp : Application
             SaveGoals();
         }
 
-        var extras = new StatsExtras(eta, _trends.Exp, _trends.Mesos, _goalProgress, _icons.For);
+        var extras = new StatsExtras(eta, _trends.Exp, _trends.Mesos, _goalProgress, _icons.For,
+            RateSet.From(snapshot, _trends), _settings.Overlay.RateWindow);
         var mobs = snapshot.MapName is { } map ? _gameData?.MobsOnMap(map) : null;
         var mapMobs = StatsContent.MapMobs(mobs, _gameData is not null, snapshot.MapName is not null);
         var trends = _settings.Overlay.ShowTrends;
+        var compactLines = StatsContent.CompactLines(snapshot, timers, extras);
         _overlay.Refresh(StatsContent.Build(snapshot, mapMobs, _lastStatus, timers, maxLines: 8, extras, trends && !_settings.Overlay.Compact),
-            StatsContent.CompactLines(snapshot, timers, extras));
+            compactLines);
+        WriteStream(compactLines, snapshot.At);
         if (_statsWindow is { IsVisible: true } w)
             w.Refresh(StatsContent.Build(snapshot, mapMobs, _lastStatus, timers, maxLines: 30, extras, trends, window: true), timers, _overlay.IsVisible, _lastStatus);
         _mainWindow.ShowLive(new LiveView(snapshot, _session.StartedAt, timers, _lastStatus, eta, _trends, _goalProgress));
         WriteDiagnostics(snapshot);
+    }
+
+    /// <summary>
+    /// The stream view (Display → Stream view): the chosen sections' compact lines, written to files in the data
+    /// folder for OBS. Only while it is on; a folder that can't be written is reported once, in the tray.
+    /// </summary>
+    private void WriteStream(IReadOnlyDictionary<string, string> compactLines, DateTimeOffset at)
+    {
+        if (!_settings.Stream.Enabled) return;
+        var lines = _settings.Stream.Sections
+            .Select(id => (id, Title: StatsContent.Sections.FirstOrDefault(s => s.Id == id).Title))
+            .Where(s => s.Title is not null && compactLines.ContainsKey(s.id))
+            .Select(s => new Core.Streaming.StreamLine(s.id, s.Title, compactLines[s.id], Palette.Hex(Palette.SectionAccent(s.id))))
+            .ToList();
+        try
+        {
+            _stream.Write(lines, at);
+            _streamFailed = false;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            if (_streamFailed) return;
+            _streamFailed = true;
+            _tray.Notify("Stream view not written", ex.Message);
+        }
+    }
+
+    private void OpenStreamFolder()
+    {
+        Directory.CreateDirectory(_stream.Folder);
+        Process.Start(new ProcessStartInfo("explorer.exe", $"\"{_stream.Folder}\"") { UseShellExecute = true });
     }
 
     private IReadOnlyList<StatTimerSnapshot> TimerSnapshots()

@@ -14,9 +14,14 @@ internal sealed record StatsExtras(
     IReadOnlyList<TrendPoint>? ExpTrend = null,
     IReadOnlyList<TrendPoint>? MesoTrend = null,
     IReadOnlyList<GoalProgress>? Goals = null,
-    Func<string, System.Windows.Media.ImageSource?>? Icons = null)
+    Func<string, System.Windows.Media.ImageSource?>? Icons = null,
+    RateSet? Rates = null,
+    RateWindow Window = RateWindow.Recent)
 {
     public static readonly StatsExtras None = new();
+
+    /// <summary>The rates over the chosen window (EXP/h, mesos/h, profit/h in the panels).</summary>
+    public WindowRates Rate => (Rates ?? RateSet.None).For(Window);
 }
 
 /// <summary>
@@ -46,17 +51,20 @@ internal static class StatsContent
         extras ??= StatsExtras.None;
         var exp = s.Exp;
         var idle = s.Idle is { IsIdle: true };
-        // Kept short over the game: the 5-minute rate with its arrow and the session's rate in one line, time and kills
-        // to level in one row, and what was gained in one row. No level %: the game's own EXP bar shows it. The party
-        // bonus is in Kills.
+        var w = extras.Window;
+        var rate = extras.Rate;
+        var rates = extras.Rates ?? RateSet.None;
+        // Kept short over the game: the rate over the chosen window with its arrow and the session's rate in one line,
+        // time and kills to level in one row, and what was gained in one row. No level %: the game's own EXP bar shows
+        // it. The party bonus is in Kills. The stats window also lists all three windows.
         var expRows = new List<StatRow>
         {
-            StatRow.Hero(exp.PerHourRecent > 0 ? Format.Compact(exp.PerHourRecent) : "–",
+            StatRow.Hero(rate.Exp is > 0 and var expRate ? Format.Compact(expRate) : "–",
                 idle ? "EXP/h · idle, paused"
-                : exp.PerHourSession > 0 ? $"EXP/h · session {Format.Compact(exp.PerHourSession)}"
-                : "EXP/h · last 5 min",
+                : $"EXP/h · {RateSet.Short(w)}" + (w != RateWindow.Session && exp.PerHourSession > 0 ? $" · session {Format.Compact(exp.PerHourSession)}" : ""),
                 ExpInsight.Trend(exp, s.PlayTime, idle)),
         };
+        if (window) expRows.Add(StatRow.Stat("EXP/h", RatesText(rates, r => r.Exp)));
         if (trends && extras.ExpTrend is { Count: > 1 } expTrend) expRows.Add(StatRow.TrendLine(expTrend));
         expRows.Add(StatRow.Stat("Next level", NextLevel(extras.Eta)));
         expRows.Add(StatRow.Stat("Gained", Format.Compact(exp.GainedSession) + " in " + Format.Clock(s.PlayTime) +
@@ -68,8 +76,9 @@ internal static class StatsContent
         var m = s.Mesos;
         var mesoRows = new List<StatRow>
         {
-            StatRow.Hero(Format.Compact(m.PickedUp), m.PickedUpPerHour > 0 ? $"picked up · {Format.Compact(m.PickedUpPerHour)}/h" : "picked up"),
+            StatRow.Hero(Format.Compact(m.PickedUp), rate.Mesos is > 0 and var mesoRate ? $"picked up · {Format.Compact(mesoRate)}/h · {RateSet.Short(w)}" : "picked up"),
         };
+        if (window) mesoRows.Add(StatRow.Stat("Mesos/h", RatesText(rates, r => r.Mesos)));
         if (trends && extras.MesoTrend is { Count: > 1 } mesoTrend) mesoRows.Add(StatRow.TrendLine(mesoTrend));
         mesoRows.AddRange(
         [
@@ -83,7 +92,7 @@ internal static class StatsContent
         var p = s.Profit;
         var profitRows = new List<StatRow>
         {
-            StatRow.Hero(Format.Compact(p.Profit), p.ProfitPerHour != 0 ? $"profit · {Format.Compact(p.ProfitPerHour)}/h" : "profit"),
+            StatRow.Hero(Format.Compact(p.Profit), rate.Profit is { } profitRate && profitRate != 0 ? $"profit · {Format.Compact(profitRate)}/h · {RateSet.Short(w)}" : "profit"),
             StatRow.Stat("Mesos", Format.Compact(p.MesosPickedUp)),
             StatRow.Stat("Drops", Format.Compact(p.DropsValue) +
                                   (p.DropsFreeMarketValue is { } fmTotal ? $" (NPC {Format.Compact(p.DropsNpcValue)} · FM {Format.Compact(fmTotal)})" : "")),
@@ -91,6 +100,7 @@ internal static class StatsContent
             // What each EXP point cost in potions: always 0 or less.
             StatRow.Stat("Cost/EXP", ExpInsight.CostPerExp(p.PotionCost, exp.GainedSession) is { } costPerExp ? Format.Cost(costPerExp) : "–"),
         };
+        if (window) profitRows.Insert(1, StatRow.Stat("Profit/h", RatesText(rates, r => r.Profit)));
         if (window)
             foreach (var potion in s.Potions ?? [])
                 profitRows.Add(StatRow.Sub($"{potion.Item} ×{Format.Number(potion.Used)}",
@@ -114,6 +124,14 @@ internal static class StatsContent
         ];
     }
 
+    /// <summary>"5 min 1.2M · 1 h 1.1M · session 1.0M": one rate over all three windows, for the stats window.</summary>
+    internal static string RatesText(RateSet rates, Func<WindowRates, double?> pick) =>
+        string.Join(" · ", new[] { RateWindow.Recent, RateWindow.Hour, RateWindow.Session }
+            .Select(w => $"{RateSet.Short(w)} {(pick(rates.For(w)) is { } v ? Format.Compact(v) : "–")}"));
+
+    /// <summary>" (1 h)" after a compact rate when it isn't over the last 5 minutes, so a compact panel says which it is.</summary>
+    private static string WindowTag(RateWindow w) => w == RateWindow.Recent ? "" : $" ({RateSet.Short(w)})";
+
     /// <summary>"42m (~21:40) · ≈ 310 kills": time to level, the clock time then, and the kills it takes.</summary>
     private static string NextLevel(LevelEta? eta)
     {
@@ -135,11 +153,14 @@ internal static class StatsContent
         extras ??= StatsExtras.None;
         var idle = s.Idle is { IsIdle: true };
         var arrow = StatRowsView.Arrow(ExpInsight.Trend(s.Exp, s.PlayTime, idle)) is { } a ? " " + a.Glyph : "";
-        var exp = (s.Exp.PerHourRecent > 0 ? Format.Compact(s.Exp.PerHourRecent) + "/h" + arrow : "–/h") +
+        var rate = extras.Rate;
+        var tag = WindowTag(extras.Window);
+        var exp = (rate.Exp is > 0 and var expRate ? Format.Compact(expRate) + "/h" + tag + arrow : "–/h") +
                   (idle ? " · idle, paused" : " · Lv " + Format.ShortDuration(extras.Eta?.Time));
         var expGoal = Goals(extras, expGoals: true).FirstOrDefault();
         if (expGoal is not null) exp += " · goal " + Format.Fraction(expGoal.Fraction);
-        var profit = (s.Profit.ProfitPerHour >= 0 ? "+" : "") + Format.Compact(s.Profit.ProfitPerHour) + "/h";
+        var profitRate = rate.Profit ?? 0;
+        var profit = (profitRate >= 0 ? "+" : "") + Format.Compact(profitRate) + "/h" + tag;
         var mesoGoal = Goals(extras, expGoals: false).FirstOrDefault();
         if (mesoGoal is not null) profit += " · goal " + Format.Fraction(mesoGoal.Fraction);
         // Your own kills; a party member's kill (a yellow EXP line) gives you EXP but isn't yours.
@@ -159,7 +180,7 @@ internal static class StatsContent
         return new Dictionary<string, string>
         {
             ["exp"] = exp,
-            ["mesos"] = Format.Compact(s.Mesos.PickedUpPerHour) + "/h",
+            ["mesos"] = Format.Compact(rate.Mesos ?? 0) + "/h" + tag,
             ["drops"] = drops,
             ["profit"] = profit,
             ["timers"] = timerText,
@@ -178,15 +199,26 @@ internal static class StatsContent
     {
         if (drops.Count == 0) return [StatRow.Note("No drops yet")];
         var cells = drops.OrderByDescending(d => d.Value ?? -1).ThenByDescending(d => d.Count).ThenBy(d => d.Item, StringComparer.OrdinalIgnoreCase)
-            .Select(d => new DropCell(d.Item, d.Count, icons?.Invoke(d.Item), d.Counted, DropTip(d))).ToList();
+            .Select(d => new DropCell(d.Item, d.Count, icons?.Invoke(d.Item), d.Counted, DropDetail(d))).ToList();
         return [StatRow.Hero(Format.Number(drops.Sum(d => d.Count)), "items picked up"), StatRow.Grid(cells, window)];
     }
 
-    /// <summary>"Snail Shell · 5x · NPC 5 · FM –", and why it doesn't count when it doesn't.</summary>
-    internal static string DropTip(DropLine d) =>
-        $"{d.Item} · {Format.Number(d.Count)}x · NPC {(d.NpcValue is { } n ? Format.Compact(n) : "–")} · FM {(d.FreeMarketValue is { } f ? Format.Compact(f) : "–")}" +
-        (d.FreeMarketNote is { } note ? $" ({note})" : "") +
-        (d.Counted ? "" : "\n" + NotCountedTip);
+    /// <summary>
+    /// What hovering an item shows, under its name: how many and what they're worth together, the price of one at the
+    /// NPC and on the Free Market, and why it doesn't count when it doesn't. "5 picked up · worth 1.2K",
+    /// "Each: NPC 240 · FM 300 (3 days old)".
+    /// </summary>
+    internal static IReadOnlyList<string> DropDetail(DropLine d)
+    {
+        var lines = new List<string> { $"{Format.Number(d.Count)} picked up · " + (d.Value is { } v ? "worth " + Format.Compact(v) : "no price") };
+        string? Each(long? total) => total is { } t && d.Count > 0 ? Format.Compact(t / (double)d.Count) : null;
+        var (npc, fm) = (Each(d.NpcValue), Each(d.FreeMarketValue));
+        if (npc is not null || fm is not null)
+            lines.Add($"Each: NPC {npc ?? "–"} · FM {fm ?? "–"}" + (d.FreeMarketNote is { } note ? $" ({note})" : ""));
+        if (d.AtNpcForLackOfFm) lines.Add("Valued at the NPC price: no FM price");
+        if (!d.Counted) lines.Add(NotCountedTip);
+        return lines;
+    }
 
     /// <summary>
     /// Kills this session, over all maps and never split by map: one line per mob once the game data names them

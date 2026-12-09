@@ -37,6 +37,9 @@ public sealed class AppSettings
     /// <summary>The History tab's choices.</summary>
     public HistorySettings History { get; set; } = new();
 
+    /// <summary>The stream view: files for OBS in the data folder, off by default.</summary>
+    public Streaming.StreamSettings Stream { get; set; } = new();
+
     /// <summary>
     /// How often the tracker copies the areas it reads and checks whether their text changed (cheap). Text is
     /// only read (OCR, the expensive part) when it changed. 100–1000 ms. See PLAN.md.
@@ -174,6 +177,9 @@ public sealed class OverlaySettings
 
     /// <summary>Small trend lines next to EXP/h and mesos/h (full panels, stats window, Overview tab).</summary>
     public bool ShowTrends { get; set; } = true;
+
+    /// <summary>Over which stretch of play the panels' rates (EXP/h, mesos/h, profit/h) are taken.</summary>
+    public Tracking.RateWindow RateWindow { get; set; } = Tracking.RateWindow.Recent;
 
     /// <summary>The rate that time to next level is based on.</summary>
     public LevelEtaBasis LevelEta { get; set; } = LevelEtaBasis.Recent;

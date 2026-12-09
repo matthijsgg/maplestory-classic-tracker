@@ -135,8 +135,20 @@ attaches `release-v0.1.4.zip`, which the release page offers. Tags must be plain
 - **Compact panels** (tray menu, Overview, *Display*, or a hotkey): each panel becomes one short line with its main
   number (`1.24M/h · Lv 42m`), or with *all in one strip* (*Display*) a single panel. Compact panels keep their own
   places, so arrange them separately; the first time they start where the full panels are.
+- **Rates over 5 min, 1 h or the session** (*Display*, or a hotkey that switches between them): the EXP/h, mesos/h
+  and profit/h in the panels are over the last 5 minutes played (fast, but one good drop makes them jump), the last
+  hour played (steadier; the whole session until an hour has been played) or the whole session. The panels say which
+  ("EXP/h · 1 h"); the stats window lists all three. Idle time and time with the game not in front never count.
+- **Item names and values on hover**: point at an item in the Drops panel to see its name, how many, what they're
+  worth, and the NPC and Free Market price of one; on "+N", the items behind it. The panels stay click-through:
+  MapleTracker only looks where the cursor is (ten times a second, while the Drops panel is shown) and draws a small
+  box beside it. Clicks still go to the game.
+- **Stream view** (*Display* → *Stream view*, off by default): writes the chosen sections' lines to
+  `stream.txt` and `stream.html` in the data folder's `stream` folder once a second, for OBS. Use `stream.html` as a
+  Browser source (local file; `?row` for one line, `?size=20`, `?bare`) or `stream.txt` as a Text source read from a
+  file. The panels can stay hidden from capture.
 - **Hotkeys** (main window → *Hotkeys*): click a box and press a combination, for arranging, resetting the session,
-  showing/hiding the panels, compact on/off, auto-pause on/off, the stats window, and starting/pausing or resetting
+  showing/hiding the panels, compact on/off, auto-pause on/off, the stats window, the rate window, and starting/pausing or resetting
   each timer. Only the first two have a key at first. A combination needs Ctrl, Alt, Shift or Win (F1–F12 may go
   without), two actions can't share one, and one another program already has is marked "in use by another program".
   They use Windows' RegisterHotKey: no keyboard hook, no keys sent anywhere.
