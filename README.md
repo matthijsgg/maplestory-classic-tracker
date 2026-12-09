@@ -10,8 +10,8 @@ Unofficial and not affiliated with Nexon. **Work in progress:** see [Status](#st
 - It never uploads anything. The only network code is `src/MapleTracker.Core/Network/GatedHttpClient.cs`.
   It can only send GET requests over HTTPS to hosts in `AllowedHosts.cs`: `maplestory.io` (game data, see
   [Data sources](#data-sources); can be switched off), `cozy.markets` (Free Market prices, only with your own API
-  key), `meowdb.com` (off until NiaDB approves) and GitHub, for this project's own releases only
-  ([Updates](#updates)).
+  key), `meowdb.com` (off until NiaDB approves) and `api.github.com`, only to ask
+  which is this project's newest release ([Updates](#updates)). It never downloads or installs a program.
 
 Two tests enforce this on every build:
 - `NetworkIsolationTests` fails if any other file uses networking APIs.
@@ -52,23 +52,20 @@ version; without it the build is a development build (0.0.0), which never looks 
 
 ## Updates
 
-A release's `MapleTracker.exe` looks for a new version on GitHub 15 seconds after it starts and every 12 hours
-while it runs. When one is out, it asks first: **Update and restart**, **Not now** (asks again next start) or
+A release's `MapleTracker.exe` asks GitHub which is the newest release 15 seconds after it starts and every 12 hours
+while it runs. When a newer one is out, it tells you: **Open release page**, **Not now** (asks again next start) or
 **Skip this version** (asks again when a newer one is out). It doesn't take the focus from the game when it asks.
 
-*Update and restart* downloads the release zip from GitHub (about 75 MB), checks its size and SHA-256 against what
-GitHub's release says, and unpacks the new `MapleTracker.exe` next to the running one. It then renames the running
-exe to `MapleTracker.exe.old` (Windows allows renaming a running program, not overwriting it), moves the new one
-into its place, exits the usual way (the session is saved; unsaved changes in the main window are asked about) and
-starts the new version, which removes the `.old` file. Settings and data are in the data folder and aren't touched.
-If the folder can't be written to (for example under Program Files), it says so and points to the release page.
+MapleTracker never downloads or installs anything itself. To update: download the new version from the release page,
+exit MapleTracker, and put the new `MapleTracker.exe` in place of the old one. Settings and data are in the data folder,
+not next to the exe, so they are kept. (Earlier versions downloaded and swapped in the new exe themselves; virus
+scanners flag a program that does that.)
 
-The main window's **Updates** tab shows the version, switches automatic checks off, and has *Check now*. Only the
-single-file exe from a release replaces itself; `dotnet run` and the small build only get a link to the release.
-Draft and pre-releases are never offered.
+The main window's **Updates** tab shows the version, switches automatic checks off, and has *Check now*. Draft and
+pre-releases are never offered.
 
 **Releasing:** push a tag `v0.1.4`. The release workflow builds with that version (`build.ps1 -Version`) and
-attaches `release-v0.1.4.zip`, which is what the app downloads. Tags must be plain versions (`v1.2.3`).
+attaches `release-v0.1.4.zip`, which the release page offers. Tags must be plain versions (`v1.2.3`).
 
 - The **main window** opens at start. Its header shows whether the game is being read. The first pages on the left
   show what is tracked and update live: **Overview** (everything the tray menu does, a dashboard: EXP/h with its

@@ -11,8 +11,7 @@ public sealed record GatedResponse(HttpStatusCode StatusCode, Uri FinalUri, stri
 /// <summary>
 /// The only component in this program that opens network connections.
 /// <list type="bullet">
-/// <item>GET requests only: there is no method here that can upload or post anything. <see cref="DownloadAsync"/> is a GET
-/// too, written to a file instead of memory (for updates).</item>
+/// <item>GET requests only: there is no method here that can upload or post anything, and none that writes a download to disk.</item>
 /// <item>Only hosts in <see cref="AllowedHosts"/>, over HTTPS. Redirects are followed by hand and re-checked.</item>
 /// <item>No cookies, no Referer, no identifiers beyond the User-Agent the caller passes in, and an API key only where
 /// the caller passes one (cozy.markets). A key goes only to the host it was meant for, never on to a redirect elsewhere.</item>
@@ -58,56 +57,6 @@ public sealed class GatedHttpClient : IDisposable
         }
     }
 
-    /// <summary>
-    /// Downloads a large file (an update) straight to <paramref name="destination"/>, without holding it in memory. The same
-    /// rules as <see cref="GetAsync"/>: GET only, allowlisted hosts only, each redirect checked again. Nothing is written
-    /// unless the answer is 200; a file larger than <paramref name="maxBytes"/>, or one that stalls for
-    /// <see cref="StallTimeout"/>, is stopped and removed.
-    /// </summary>
-    /// <param name="progress">Bytes written so far.</param>
-    /// <returns>The status code, and the bytes written (0 unless 200).</returns>
-    public async Task<(HttpStatusCode StatusCode, long Bytes)> DownloadAsync(Uri uri, string userAgent, string destination,
-        long maxBytes, IProgress<long>? progress = null, CancellationToken ct = default)
-    {
-        var (response, _) = await SendAsync(uri, userAgent, "application/octet-stream", null, null,
-            HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
-        using (response)
-        {
-            if (response.StatusCode != HttpStatusCode.OK) return (response.StatusCode, 0);
-            if (response.Content.Headers.ContentLength > maxBytes)
-                throw new NetworkPolicyException($"The file at {uri} is larger than {maxBytes} bytes.");
-
-            var total = 0L;
-            try
-            {
-                await using var source = await response.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
-                await using var target = new FileStream(destination, FileMode.Create, FileAccess.Write, FileShare.None, 81920, useAsync: true);
-                var buffer = new byte[81920];
-                using var stall = CancellationTokenSource.CreateLinkedTokenSource(ct);
-                while (true)
-                {
-                    stall.CancelAfter(StallTimeout);
-                    var read = await source.ReadAsync(buffer, stall.Token).ConfigureAwait(false);
-                    if (read == 0) break;
-                    total += read;
-                    if (total > maxBytes)
-                        throw new NetworkPolicyException($"The file at {uri} is larger than {maxBytes} bytes.");
-                    await target.WriteAsync(buffer.AsMemory(0, read), ct).ConfigureAwait(false);
-                    progress?.Report(total);
-                }
-            }
-            catch
-            {
-                TryDelete(destination);
-                throw;
-            }
-            return (response.StatusCode, total);
-        }
-    }
-
-    /// <summary>How long a download may go without receiving anything before it is stopped.</summary>
-    public static readonly TimeSpan StallTimeout = TimeSpan.FromSeconds(30);
-
     /// <summary>Sends a GET, following redirects by hand: every hop is checked against the allowlist first.</summary>
     private async Task<(HttpResponseMessage Response, Uri Final)> SendAsync(Uri uri, string userAgent, string accept,
         string? bearerToken, string? ifNoneMatch, HttpCompletionOption completion, CancellationToken ct)
@@ -140,17 +89,6 @@ public sealed class GatedHttpClient : IDisposable
             }
 
             return (response, current);
-        }
-    }
-
-    private static void TryDelete(string path)
-    {
-        try
-        {
-            File.Delete(path);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
         }
     }
 

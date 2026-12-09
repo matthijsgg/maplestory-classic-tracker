@@ -1,6 +1,4 @@
-using System.IO.Compression;
 using System.Net;
-using System.Security.Cryptography;
 using MapleTracker.Core.Network;
 using MapleTracker.Core.Updates;
 using Microsoft.Extensions.Time.Testing;
@@ -8,38 +6,24 @@ using Microsoft.Extensions.Time.Testing;
 namespace MapleTracker.Core.Tests;
 
 /// <summary>New versions from GitHub releases (src/MapleTracker.Core/Updates).</summary>
-public sealed class UpdateTests : IDisposable
+public sealed class UpdateTests
 {
     private static readonly Uri Latest = new("https://api.github.com/repos/matthijsgg/maplestory-classic-tracker/releases/latest");
-    private const string AssetUrl = "https://github.com/matthijsgg/maplestory-classic-tracker/releases/download/v0.1.4/release-v0.1.4.zip";
-    private const string AssetHostUrl = "https://release-assets.githubusercontent.com/github-production-release-asset/1479030005/abc?sig=x";
 
-    private readonly string _dir = Path.Combine(Path.GetTempPath(), "mt-update-" + Guid.NewGuid().ToString("N"));
     private readonly FakeTimeProvider _time = new(new DateTimeOffset(2026, 12, 6, 12, 0, 0, TimeSpan.Zero));
     private readonly UpdateSettings _settings = new();
     private Func<HttpRequestMessage, HttpResponseMessage> _respond = _ => Json(Release("v0.1.4"));
 
-    public UpdateTests() => Directory.CreateDirectory(_dir);
-
-    public void Dispose()
-    {
-        if (Directory.Exists(_dir)) Directory.Delete(_dir, recursive: true);
-    }
-
-    private static string Release(string tag, long size = 1234, string? digest = null, bool prerelease = false, bool draft = false,
-        string assetName = "") => $$"""
+    private static string Release(string tag, bool prerelease = false, bool draft = false,
+        string page = "https://github.com/matthijsgg/maplestory-classic-tracker/releases/tag/{0}") => $$"""
         {
           "tag_name": "{{tag}}",
           "name": "{{tag}}",
           "draft": {{(draft ? "true" : "false")}},
           "prerelease": {{(prerelease ? "true" : "false")}},
-          "html_url": "https://github.com/matthijsgg/maplestory-classic-tracker/releases/tag/{{tag}}",
+          "html_url": "{{string.Format(page, tag)}}",
           "body": "## What's Changed\r\n* Updates by @someone",
-          "assets": [
-            { "name": "{{(assetName == "" ? $"release-{tag}.zip" : assetName)}}", "size": {{size}},
-              "digest": {{(digest is null ? "null" : $"\"{digest}\"")}}, "content_type": "application/zip",
-              "browser_download_url": "https://github.com/matthijsgg/maplestory-classic-tracker/releases/download/{{tag}}/release-{{tag}}.zip" }
-          ]
+          "assets": [ { "name": "release-{{tag}}.zip", "size": 1234 } ]
         }
         """;
 
@@ -51,38 +35,9 @@ public sealed class UpdateTests : IDisposable
     {
         var handler = new FakeHandler(req => _respond(req));
         var http = new GatedHttpClient(handler);
-        var client = new UpdateClient(_settings, http, version, Path.Combine(_dir, "downloads"), _time, gap: TimeSpan.Zero);
+        var client = new UpdateClient(_settings, http, version, _time, gap: TimeSpan.Zero);
         return (client, handler, http);
     }
-
-    /// <summary>A release zip as the workflow makes it: MapleTracker\MapleTracker.exe.</summary>
-    private static byte[] Zip(string entry = "MapleTracker/MapleTracker.exe", byte[]? exe = null)
-    {
-        using var memory = new MemoryStream();
-        using (var archive = new ZipArchive(memory, ZipArchiveMode.Create, leaveOpen: true))
-        {
-            using var stream = archive.CreateEntry(entry).Open();
-            stream.Write(exe ?? "MZ new version"u8.ToArray());
-        }
-        return memory.ToArray();
-    }
-
-    private static string Digest(byte[] bytes) => "sha256:" + Convert.ToHexStringLower(SHA256.HashData(bytes));
-
-    /// <summary>Answers like GitHub: the API, then github.com redirecting the download to its file host.</summary>
-    private Func<HttpRequestMessage, HttpResponseMessage> GitHub(byte[] zip, string? digest = "", long? size = null) => req =>
-    {
-        var url = req.RequestUri!.AbsoluteUri;
-        if (url == Latest.AbsoluteUri) return Json(Release("v0.1.4", size ?? zip.Length, digest == "" ? Digest(zip) : digest));
-        if (url == AssetUrl)
-        {
-            var redirect = new HttpResponseMessage(HttpStatusCode.Found);
-            redirect.Headers.Location = new Uri(AssetHostUrl);
-            return redirect;
-        }
-        if (url == AssetHostUrl) return new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(zip) };
-        return Status(HttpStatusCode.NotFound);
-    };
 
     // ── Versions ───────────────────────────────────────────────────────────────────────────────────────────
 
@@ -118,37 +73,35 @@ public sealed class UpdateTests : IDisposable
     // ── The release ────────────────────────────────────────────────────────────────────────────────────────
 
     [Fact]
-    public void A_release_gives_its_version_zip_size_and_checksum()
+    public void A_release_gives_its_version_page_and_notes()
     {
-        var hash = new string('a', 64);
-        var release = ReleaseInfo.Parse(Release("v0.1.4", 76418136, "sha256:" + hash.ToUpperInvariant()))!;
+        var release = ReleaseInfo.Parse(Release("v0.1.4"))!;
         Assert.Equal(new AppVersion(0, 1, 4), release.Version);
-        Assert.Equal("release-v0.1.4.zip", release.AssetName);
-        Assert.Equal(new Uri(AssetUrl), release.AssetUrl);
-        Assert.Equal(76418136, release.AssetSize);
-        Assert.Equal(hash, release.Sha256);
+        Assert.Equal(new Uri("https://github.com/matthijsgg/maplestory-classic-tracker/releases/tag/v0.1.4"), release.Page);
         Assert.Contains("What's Changed", release.Notes);
     }
 
     [Fact]
-    public void Drafts_pre_releases_odd_tags_and_releases_without_a_zip_are_not_offered()
+    public void Drafts_pre_releases_odd_tags_and_pages_elsewhere_are_not_offered()
     {
         Assert.Null(ReleaseInfo.Parse(Release("v0.1.4", prerelease: true)));
         Assert.Null(ReleaseInfo.Parse(Release("v0.1.4", draft: true)));
         Assert.Null(ReleaseInfo.Parse(Release("nightly")));
-        Assert.Null(ReleaseInfo.Parse(Release("v0.1.4", assetName: "notes.txt")));
-        Assert.Null(ReleaseInfo.Parse(Release("v0.1.4", size: 0)));
         Assert.Null(ReleaseInfo.Parse("not json"));
-        Assert.Null(ReleaseInfo.Parse(Release("v0.1.4", digest: "md5:abc"))?.Sha256);
+        // The page opens in the player's browser: only this project's release page on github.com.
+        Assert.Null(ReleaseInfo.Parse(Release("v0.1.4", page: "https://evil.example/{0}")));
+        Assert.Null(ReleaseInfo.Parse(Release("v0.1.4", page: "http://github.com/matthijsgg/maplestory-classic-tracker/releases/tag/{0}")));
+        Assert.Null(ReleaseInfo.Parse(Release("v0.1.4", page: "https://github.com/someone-else/project/releases/tag/{0}")));
     }
 
     // ── Where it may go ────────────────────────────────────────────────────────────────────────────────────
 
     [Theory]
     [InlineData("https://api.github.com/repos/matthijsgg/maplestory-classic-tracker/releases/latest", true)]
-    [InlineData(AssetUrl, true)]
-    [InlineData(AssetHostUrl, true)]
-    [InlineData("https://objects.githubusercontent.com/github-production-release-asset-2e65be/1/2?x=y", true)]
+    // Nothing is downloaded: not even this project's own release files.
+    [InlineData("https://github.com/matthijsgg/maplestory-classic-tracker/releases/download/v0.1.4/release-v0.1.4.zip", false)]
+    [InlineData("https://release-assets.githubusercontent.com/github-production-release-asset/1479030005/abc?sig=x", false)]
+    [InlineData("https://objects.githubusercontent.com/github-production-release-asset-2e65be/1/2?x=y", false)]
     [InlineData("https://api.github.com/repos/someone-else/project/releases/latest", false)]
     [InlineData("https://api.github.com/user", false)]
     [InlineData("https://api.github.com/repos/matthijsgg/maplestory-classic-tracker/releases/../../other/x/releases/latest", false)]
@@ -267,122 +220,5 @@ public sealed class UpdateTests : IDisposable
         _respond = _ => Json(Release("v0.1.5"));
         await client.CheckAsync(force: true);
         Assert.False(client.IsSkipped(client.Latest!));
-    }
-
-    // ── Downloading ────────────────────────────────────────────────────────────────────────────────────────
-
-    [Fact]
-    public async Task The_download_follows_GitHubs_redirect_is_checked_and_gives_the_new_exe()
-    {
-        var zip = Zip();
-        _respond = GitHub(zip);
-        var (client, handler, http) = Make();
-        using var _ = http;
-        await client.CheckAsync();
-        var destination = Path.Combine(_dir, "MapleTracker.exe.new");
-        var progress = new List<double>();
-
-        await client.DownloadAsync(client.Latest!, destination, new SyncProgress(progress.Add));
-
-        Assert.Equal("MZ new version", File.ReadAllText(destination));
-        Assert.All(handler.Requests, r => Assert.Equal(HttpMethod.Get, r.Method));
-        Assert.Equal([Latest, new Uri(AssetUrl), new Uri(AssetHostUrl)], handler.Requests.Select(r => r.RequestUri));
-        Assert.Equal(1.0, progress[^1]);
-        Assert.Empty(Directory.EnumerateFiles(Path.Combine(_dir, "downloads"))); // the zip is removed
-    }
-
-    [Fact]
-    public async Task A_download_that_doesnt_match_the_checksum_is_refused()
-    {
-        _respond = GitHub(Zip(), digest: "sha256:" + new string('0', 64));
-        await AssertRefused("checksum");
-    }
-
-    [Fact]
-    public async Task A_download_of_the_wrong_size_is_refused()
-    {
-        var zip = Zip();
-        _respond = GitHub(zip, digest: null, size: zip.Length + 10);
-        await AssertRefused("size");
-    }
-
-    [Fact]
-    public async Task A_zip_without_MapleTracker_exe_is_refused()
-    {
-        _respond = GitHub(Zip(entry: "MapleTracker/Other.exe"));
-        await AssertRefused("MapleTracker.exe");
-    }
-
-    [Fact]
-    public async Task An_exe_that_isnt_a_program_is_refused()
-    {
-        _respond = GitHub(Zip(exe: "#!/bin/sh"u8.ToArray()));
-        await AssertRefused("isn't a program");
-    }
-
-    [Fact]
-    public async Task A_redirect_off_the_allowlist_is_never_followed()
-    {
-        var github = GitHub(Zip());
-        _respond = req =>
-        {
-            if (req.RequestUri!.AbsoluteUri != AssetUrl) return github(req);
-            var redirect = new HttpResponseMessage(HttpStatusCode.Found);
-            redirect.Headers.Location = new Uri("https://evil.example/MapleTracker.zip");
-            return redirect;
-        };
-        var handler = await AssertRefused("didn't finish");
-        Assert.DoesNotContain(handler.Requests, r => r.RequestUri!.Host == "evil.example");
-    }
-
-    private async Task<FakeHandler> AssertRefused(string because)
-    {
-        var (client, handler, http) = Make();
-        using var _ = http;
-        await client.CheckAsync();
-        var destination = Path.Combine(_dir, "MapleTracker.exe.new");
-
-        var ex = await Assert.ThrowsAsync<UpdateException>(() => client.DownloadAsync(client.Latest!, destination));
-        Assert.Contains(because, ex.Message);
-        Assert.False(File.Exists(destination));
-        Assert.False(File.Exists(destination + ".part"));
-        Assert.Empty(Directory.EnumerateFiles(Path.Combine(_dir, "downloads")));
-        return handler;
-    }
-
-    /// <summary>Reports on the calling thread (Progress&lt;T&gt; posts later, after the test has looked).</summary>
-    private sealed class SyncProgress(Action<double> report) : IProgress<double>
-    {
-        public void Report(double value) => report(value);
-    }
-
-    // ── Swapping the exe ───────────────────────────────────────────────────────────────────────────────────
-
-    [Fact]
-    public void The_new_exe_takes_the_running_ones_place_and_the_old_one_is_cleaned_up_later()
-    {
-        var exe = Path.Combine(_dir, "MapleTracker.exe");
-        File.WriteAllText(exe, "old");
-        File.WriteAllText(ExeSwap.NewPath(exe), "new");
-
-        ExeSwap.Install(exe, ExeSwap.NewPath(exe));
-
-        Assert.Equal("new", File.ReadAllText(exe));
-        Assert.Equal("old", File.ReadAllText(ExeSwap.OldPath(exe)));
-        Assert.True(ExeSwap.CleanUp(exe));
-        Assert.False(File.Exists(ExeSwap.OldPath(exe)));
-        Assert.Equal("new", File.ReadAllText(exe));
-    }
-
-    [Fact]
-    public void A_failed_swap_leaves_the_exe_as_it_was()
-    {
-        var exe = Path.Combine(_dir, "MapleTracker.exe");
-        File.WriteAllText(exe, "old");
-
-        Assert.ThrowsAny<IOException>(() => ExeSwap.Install(exe, Path.Combine(_dir, "missing.exe")));
-
-        Assert.Equal("old", File.ReadAllText(exe));
-        Assert.False(File.Exists(ExeSwap.OldPath(exe)));
     }
 }
