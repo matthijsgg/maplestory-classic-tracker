@@ -45,8 +45,6 @@ internal sealed class TrackerApp : Application
     private DispatcherTimer? _updateTimer;
     private UpdateWindow? _updateWindow;
     private readonly HashSet<AppVersion> _updatesOffered = []; // asked once per run; "Check now" asks again
-    private string? _restartAs; // the swapped-in MapleTracker.exe, started once this one has exited
-    private readonly bool _justUpdated;
     private TrackerSession _session = null!;
     private CharacterLevel _level = null!;
     private DispatcherTimer? _autosave;
@@ -75,11 +73,9 @@ internal sealed class TrackerApp : Application
     private static bool _diagRotatedThisRun;
     private static readonly string DiagFramesDirectory = Path.Combine(AppInfo.SettingsDirectory, "diag-frames");
 
-    /// <param name="justUpdated">Started by an update (<c>--updated</c>): says so, and cleans up after it.</param>
-    public TrackerApp(bool diagnostics, bool justUpdated = false)
+    public TrackerApp(bool diagnostics)
     {
         _diagnostics = diagnostics;
-        _justUpdated = justUpdated;
     }
 
     protected override void OnStartup(StartupEventArgs e)
@@ -121,7 +117,7 @@ internal sealed class TrackerApp : Application
         _meowDb = new MeowDbClient(_settings.MeowDb, _http,
             new PageCache(Path.Combine(AppInfo.CacheDirectory, "meowdb"), CacheMaxAge.Default, TimeProvider.System),
             saveSettings: _ => Save());
-        _updates = new UpdateClient(_settings.Updates, _http, AppInfo.Version, UpdateClient.DefaultDownloadDirectory,
+        _updates = new UpdateClient(_settings.Updates, _http, AppInfo.Version,
             saveSettings: () => Dispatcher.BeginInvoke(Save));
         _updates.Changed += () => Dispatcher.BeginInvoke(() => _mainWindow?.UpdatesChanged()); // checks finish on another thread
         _level = new CharacterLevel(_settings.Character);
@@ -443,7 +439,6 @@ internal sealed class TrackerApp : Application
         _tray?.Dispose();
         _overlay?.CloseAll();
         _http?.Dispose();
-        if (_restartAs is { } exe) StartUpdated(exe);
         base.OnExit(e);
     }
 
@@ -781,14 +776,10 @@ internal sealed class TrackerApp : Application
 
     /// <summary>
     /// Looks for a new version 15 seconds after start, then every half hour asks the client, which only sends a request
-    /// every 12 hours. After an update, removes the old exe it left behind.
+    /// every 12 hours. A new version is only announced: the player downloads it from the release page.
     /// </summary>
     private void StartUpdateChecks()
     {
-        if (_justUpdated)
-            _tray.Notify("MapleTracker updated", $"Now running v{AppInfo.Version}.");
-        if (UpdateWindow.SelfUpdatableExe() is { } exe) _ = CleanUpAfterUpdateAsync(exe);
-
         _ = FirstCheckAsync();
         _updateTimer = new DispatcherTimer(TimeSpan.FromMinutes(30), DispatcherPriority.Background,
             (_, _) => _ = CheckForUpdatesAsync(manual: false), Dispatcher);
@@ -851,8 +842,7 @@ internal sealed class TrackerApp : Application
             return;
         }
 
-        var exe = UpdateWindow.SelfUpdatableExe();
-        var window = new UpdateWindow(_updates, release, exe) { ShowActivated = activate };
+        var window = new UpdateWindow(_updates, release) { ShowActivated = activate };
         // Asked for from the main window: on top of it. Found on its own: a window of its own, with a taskbar button, so
         // it shows even while the main window is minimized.
         if (activate && _mainWindow.IsVisible) window.Owner = _mainWindow;
@@ -861,65 +851,8 @@ internal sealed class TrackerApp : Application
         {
             _updateWindow = null;
             _mainWindow.UpdatesChanged();
-            if (exe is not null && window.ReadyExe is { } ready) InstallAndRestart(exe, ready);
         };
         window.Show();
-    }
-
-    /// <summary>
-    /// Puts the downloaded exe in place of this one, then exits the usual way (the session is saved, unsaved changes in the
-    /// main window are asked about) and starts it. If the exit is cancelled, the new version starts next time.
-    /// </summary>
-    private void InstallAndRestart(string exe, string newExe)
-    {
-        try
-        {
-            ExeSwap.Install(exe, newExe);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            ExeSwap.CleanUp(exe);
-            MessageBox.Show($"MapleTracker couldn't replace itself in {Path.GetDirectoryName(exe)}:\n{ex.Message}\n\n" +
-                            "Download the new version from its release page instead (Updates tab → All releases).",
-                "MapleTracker update", MessageBoxButton.OK, MessageBoxImage.Warning);
-            return;
-        }
-
-        _restartAs = exe;
-        RequestExit();
-        if (_exiting) return;
-        _restartAs = null;
-        _tray.Notify("Update ready", "The new version starts the next time you open MapleTracker.");
-    }
-
-    /// <summary>Starts the new version; it waits until this one has exited (<c>--updated</c>, see Program).</summary>
-    private static void StartUpdated(string exe)
-    {
-        try
-        {
-            Process.Start(new ProcessStartInfo(exe, "--updated") { UseShellExecute = false });
-        }
-        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or IOException)
-        {
-            // It's in place: it starts the next time MapleTracker is opened.
-        }
-    }
-
-    /// <summary>The old exe may still be closing when this one starts: tries for a while.</summary>
-    private async Task CleanUpAfterUpdateAsync(string exe)
-    {
-        for (var attempt = 0; attempt < 20 && !_cts.IsCancellationRequested; attempt++)
-        {
-            if (await Task.Run(() => ExeSwap.CleanUp(exe))) return;
-            try
-            {
-                await Task.Delay(TimeSpan.FromSeconds(3), _cts.Token);
-            }
-            catch (OperationCanceledException)
-            {
-                return;
-            }
-        }
     }
 
     private static void OpenDataFolder()
