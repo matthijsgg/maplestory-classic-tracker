@@ -121,6 +121,12 @@ internal sealed partial class SettingsWindow : Window
     private readonly Segmented<LevelEtaBasis> _etaBasis = new(
         (LevelEtaBasis.Recent, "Last 5 minutes"), (LevelEtaBasis.Session, "Session"),
         (LevelEtaBasis.Timer1, "Timer 1"), (LevelEtaBasis.Timer2, "Timer 2"));
+    private readonly Segmented<RateWindow> _rateWindow = new(
+        (RateWindow.Recent, "Last 5 minutes"), (RateWindow.Hour, "Last hour"), (RateWindow.Session, "Session"));
+
+    // Stream view.
+    private readonly CheckBox _streamOn = new() { Content = "Write the stream view files", Margin = new Thickness(0, 4, 0, 8) };
+    private readonly List<(string Id, CheckBox Box)> _streamBoxes = new();
 
     // Auto-pause.
     private readonly CheckBox _autoPause = new() { Content = "Pause when idle", Margin = new Thickness(0, 4, 0, 6) };
@@ -296,6 +302,7 @@ internal sealed partial class SettingsWindow : Window
         _compact.IsChecked = _ovCompact.IsChecked = a.Compact();
         _compact.IsEnabled = _ovCompact.IsEnabled = display != StatsDisplay.Window;
         _strip.IsEnabled = a.Compact() && display != StatsDisplay.Window;
+        _rateWindow.Value = a.RateWindow();
         _autoPause.IsChecked = _ovAutoPause.IsChecked = a.AutoPause();
         _diag.IsChecked = a.Diagnostics();
         _record.IsChecked = a.Recording();
@@ -492,8 +499,34 @@ internal sealed partial class SettingsWindow : Window
                  "them separately. Compact on/off applies at once (also in the tray menu and on a hotkey); the strip " +
                  "joins all lines in one panel."),
             _trends,
+            Field("Rates in the panels (EXP/h, mesos/h, profit/h)", _rateWindow),
+            Hint("Applies at once (also on a hotkey). Last 5 minutes reacts fast but jumps with one good drop; the last " +
+                 "hour is steadier and still follows a change of map; the session is the steadiest. Until an hour has " +
+                 "been played, the last hour is the whole session. The stats window shows all three."),
             Field("Time to next level is based on", _etaBasis),
             Hint("Last 5 minutes reacts fast; the session is steadier; a timer uses the spot you are timing."));
+        _rateWindow.Changed += w => { if (!_syncing) _host.Actions.SetRateWindow(w); };
+
+        var streamSections = new UniformGrid { Columns = 2 };
+        foreach (var (id, title) in Overlay.StatsContent.Sections)
+        {
+            var label = new StackPanel { Orientation = Orientation.Horizontal };
+            label.Children.Add(new Ellipse { Width = 8, Height = 8, Fill = Palette.SectionAccent(id), Margin = new Thickness(0, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center });
+            label.Children.Add(new TextBlock { Text = title });
+            var box = new CheckBox { Content = label, Margin = new Thickness(0, 4, 12, 4) };
+            _streamBoxes.Add((id, box));
+            streamSections.Children.Add(box);
+        }
+        var openStream = new Button { Content = "Open stream folder", HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 8, 0, 6) };
+        openStream.Click += (_, _) => _host.Actions.OpenStreamFolder();
+        var stream = Card("Stream view (OBS)",
+            "Shows your stats on stream without capturing the panels: MapleTracker writes them to files in the data " +
+            "folder's 'stream' folder once a second, and OBS reads them. Nothing is sent anywhere.",
+            _streamOn, streamSections, openStream,
+            Hint("OBS, styled: add a Browser source, tick \"Local file\" and pick stream.html (width 420, height 200). " +
+                 "Add ?row to the file name for one line, ?size=20 for bigger text, ?bare for no background. The box " +
+                 "fades when MapleTracker isn't running."),
+            Hint("OBS, plain: add a Text (GDI+) source, tick \"Read from file\" and pick stream.txt."));
 
         _level.TextChanged += (_, _) => UpdateLevelNote();
         _levelConfirm.Click += (_, _) =>
@@ -524,7 +557,7 @@ internal sealed partial class SettingsWindow : Window
             Hint("On: a level-up starts a new line for the map you're on, so each line is one level. Off: one line per " +
                  "map per session, at the level you had when you got there."));
 
-        return Page("Display", "How and where MapleTracker shows what it tracks.", where, shown, look, autoPause, character);
+        return Page("Display", "How and where MapleTracker shows what it tracks.", where, shown, look, stream, autoPause, character);
     }
 
     private UIElement TimersPage()
@@ -1064,6 +1097,8 @@ internal sealed partial class SettingsWindow : Window
         _strip.IsChecked = o.CompactStrip;
         _trends.IsChecked = o.ShowTrends;
         _etaBasis.Value = o.LevelEta;
+        _streamOn.IsChecked = _settings.Stream.Enabled;
+        foreach (var (id, box) in _streamBoxes) box.IsChecked = _settings.Stream.Sections.Contains(id);
         var ap = _settings.AutoPause;
         _idleMinutes.Text = ap.IdleMinutes.ToString();
         _pauseTimers.IsChecked = ap.PauseTimers;
@@ -1108,6 +1143,8 @@ internal sealed partial class SettingsWindow : Window
         o.CompactStrip = _strip.IsChecked == true;
         o.ShowTrends = _trends.IsChecked == true;
         o.LevelEta = _etaBasis.Value;
+        _settings.Stream.Enabled = _streamOn.IsChecked == true;
+        _settings.Stream.Sections = _streamBoxes.Where(b => b.Box.IsChecked == true).Select(b => b.Id).ToList();
         foreach (var (id, box) in _sectionBoxes)
             if (_host.Actions.IsVisible(id) != (box.IsChecked == true)) _host.Actions.SetVisible(id, box.IsChecked == true);
 
@@ -1153,6 +1190,7 @@ internal sealed partial class SettingsWindow : Window
             _level.Text.Trim(), _splitByLevel.IsChecked, _idleMinutes.Text.Trim(), _pauseTimers.IsChecked,
             HotkeysFingerprint(),
             string.Join(",", _sectionBoxes.Select(b => b.Box.IsChecked)),
+            _streamOn.IsChecked, string.Join(",", _streamBoxes.Select(b => b.Box.IsChecked)),
             string.Join("\u001e", _timerSlots.Select(s => $"{s.From}:{s.Name.Text}")),
             _processNames.Text, _titlePrefixes.Text, _contact.Text,
             _approved.IsChecked, _enabled.IsChecked,

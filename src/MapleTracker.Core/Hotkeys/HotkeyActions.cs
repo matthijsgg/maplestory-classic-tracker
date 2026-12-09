@@ -18,6 +18,7 @@ public static class HotkeyActions
     public const string Compact = "compact";
     public const string AutoPause = "autoPause";
     public const string StatsWindow = "statsWindow";
+    public const string RateWindow = "rateWindow";
 
     public static string ToggleTimer(int index) => $"timer{index + 1}";
     public static string ResetTimer(int index) => $"resetTimer{index + 1}";
@@ -30,6 +31,7 @@ public static class HotkeyActions
         new(Compact, "Compact panels on/off"),
         new(AutoPause, "Auto-pause on/off"),
         new(StatsWindow, "Show/hide stats window"),
+        new(RateWindow, "Rates over 5 min / 1 h / session"),
         .. Enumerable.Range(0, Tracking.StatTimers.Max).SelectMany(i => new HotkeyAction[]
         {
             new(ToggleTimer(i), $"Start/pause timer {i + 1}"),

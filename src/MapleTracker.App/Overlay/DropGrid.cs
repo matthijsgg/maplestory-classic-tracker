@@ -10,8 +10,21 @@ using MapleTracker.Core.Layout;
 
 namespace MapleTracker.App.Overlay;
 
-/// <summary>One item in the Drops grid: its icon (null when not known), how many, and whether it counts towards profit.</summary>
-internal sealed record DropCell(string Item, long Count, ImageSource? Icon, bool Counted, string Tip);
+/// <summary>
+/// One item in the Drops grid: its icon (null when not known), how many, whether it counts towards profit, and the
+/// lines shown under its name when it is hovered (<see cref="StatsContent.DropDetail"/>).
+/// </summary>
+internal sealed record DropCell(string Item, long Count, ImageSource? Icon, bool Counted, IReadOnlyList<string> Detail)
+{
+    /// <summary>The name and the detail lines, for a tooltip.</summary>
+    public string Tip => string.Join("\n", [Item, .. Detail]);
+
+    /// <summary>"Snail Shell · 5 picked up · worth 25": one line, for the "+N" cell's list.</summary>
+    public string Summary => Detail.Count > 0 ? $"{Item} · {Detail[0]}" : Item;
+}
+
+/// <summary>What a hovered cell of the overlay's grid shows: an item, or the items behind "+N".</summary>
+internal sealed record DropHoverInfo(string Title, IReadOnlyList<string> Lines);
 
 /// <summary>
 /// The Drops section as a grid of item icons (docs/MAPLESTORY-IO-PLAN.md, step 9), the most valuable first. A count
@@ -94,6 +107,8 @@ internal static class DropGrid
             Opacity = cell.Counted ? 1 : 0.35,
             Child = inner,
             ToolTip = cell.Tip,
+            // The overlay is click-through, so it gets no mouse events: DropHover finds the cell under the cursor by this.
+            Tag = new DropHoverInfo(cell.Item, cell.Detail),
         };
     }
 
@@ -104,7 +119,8 @@ internal static class DropGrid
         Margin = new Thickness(Gap / 2),
         CornerRadius = new CornerRadius(3),
         Background = Palette.PanelLine,
-        ToolTip = string.Join("\n", rest.Select(c => c.Tip)),
+        ToolTip = string.Join("\n", rest.Select(c => c.Summary)),
+        Tag = new DropHoverInfo($"{more} more", rest.Select(c => c.Summary).ToList()),
         Child = new TextBlock
         {
             Text = "+" + more.ToString(CultureInfo.InvariantCulture),

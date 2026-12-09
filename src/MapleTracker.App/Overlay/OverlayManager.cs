@@ -30,6 +30,7 @@ internal sealed class OverlayManager
     private readonly AppSettings _settings;
     private readonly Action _save;
     private readonly Dictionary<string, PanelWindow> _panels = new();
+    private readonly DropHover _dropHover;
     private EngineStatus? _status;
     private PixelRect? _gameRect;
     private bool _editMode;
@@ -58,6 +59,9 @@ internal sealed class OverlayManager
             panel.SetSegments([(Palette.Accent, "…")]);
             _panels[id] = panel;
         }
+        // Item names and values on hover, over the full Drops panel's grid (compact shows no grid).
+        _dropHover = new DropHover(() => _panels["drops"], () => !_editMode && !Compact, settings.Overlay.FontSize,
+            settings.Overlay.HideFromCapture);
         ApplyMode();
     }
 
@@ -169,11 +173,13 @@ internal sealed class OverlayManager
     public void ApplyAppearance()
     {
         foreach (var p in _panels.Values) p.SetAppearance(_settings.Overlay.FontSize, _settings.Overlay.Opacity);
+        _dropHover.SetFontSize(_settings.Overlay.FontSize);
     }
 
     public void CloseAll()
     {
         foreach (var p in _panels.Values) p.Close();
+        _dropHover.Close();
     }
 
     /// <summary>The full panels' layout, which also holds whether a section is shown.</summary>
