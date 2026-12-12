@@ -38,6 +38,9 @@ public sealed class PickupLogTracker(PickupLogParser parser, TimeProvider? time 
 
     private static readonly TimeSpan GoneAfter = TimeSpan.FromSeconds(1);
 
+    /// <summary>A log read with no line where an earlier one was moved on entirely when this many lines read cleanly.</summary>
+    private const int MovedOnCleanLines = 3;
+
     private readonly TimeProvider _time = time ?? TimeProvider.System;
     private Dictionary<int, Line> _lines = new();
     private int _read;
@@ -57,6 +60,13 @@ public sealed class PickupLogTracker(PickupLogParser parser, TimeProvider? time 
             .Select(c => new Reading(c.Row, c.Text, parser.Parse(c.Text), c.Yellow, c.Unsure)).ToList();
 
         var shift = Shift(readings);
+        // The whole log moved on at once (as many new messages as it shows, between two reads): nothing read now is
+        // anywhere an earlier line could have moved to, and several lines read cleanly. Those clean lines are new messages,
+        // not misreads of the lines in their places (a line read with unknown characters may still be an old one, moved
+        // up further than the others' places tell).
+        var movedOn = _lines.Count > 0 && readings.Count(r => r.Clean) >= MovedOnCleanLines &&
+                      !readings.Any(r => Enumerable.Range(0, MaxShift + 1).Any(s =>
+                          _lines.TryGetValue(r.Row + s, out var l) && (l.Matches(r) || l.Previous?.Matches(r) == true)));
         var lines = _lines.ToDictionary(kv => kv.Key - shift, kv => kv.Value);
         foreach (var r in readings)
         {
@@ -86,7 +96,7 @@ public sealed class PickupLogTracker(PickupLogParser parser, TimeProvider? time 
                 continue;
             }
             if (line.Previous is null && !line.Committed) Commit(r.Row, line, events); // seen briefly, not counted yet
-            lines[r.Row] = new Line(r, _read, now) { Previous = line.Previous ?? line };
+            lines[r.Row] = new Line(r, _read, now) { Previous = movedOn && r.Clean ? null : line.Previous ?? line };
         }
 
         foreach (var (row, line) in lines.ToList())
