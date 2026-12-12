@@ -1,4 +1,4 @@
-using System.Drawing;
+﻿using System.Drawing;
 using System.Drawing.Imaging;
 using MapleTracker.Vision.Diagnostics;
 using MapleTracker.Vision.Glyphs;
@@ -64,7 +64,7 @@ internal static class RecordingSheet
         return pages;
     }
 
-    private static Bitmap ToBitmap(Frame f)
+    internal static Bitmap ToBitmap(Frame f)
     {
         var bmp = new Bitmap(f.Width, f.Height, PixelFormat.Format32bppRgb);
         var data = bmp.LockBits(new Rectangle(0, 0, f.Width, f.Height), ImageLockMode.WriteOnly, PixelFormat.Format32bppRgb);

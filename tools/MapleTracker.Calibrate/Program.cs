@@ -1,4 +1,4 @@
-using System.Text.Json;
+﻿using System.Text.Json;
 using MapleTracker.Vision.Glyphs;
 using MapleTracker.Vision.Imaging;
 using MapleTracker.Vision.Ocr;
@@ -21,10 +21,13 @@ using MapleTracker.Vision.Readers;
 //       --sheet draws the bottom rows of those reads into numbered PNG pages, for writing truth.json;
 //       --draft-truth writes the replay's count as a draft truth.json (when there is none) to correct by hand;
 //       --write-baseline stores the current score in truth.json, which the replay test then holds it to.
+//   lines [--save <file>] [--against <file>] [--sheets <prefix>]
+//       Reads the pickup log of every diag frame in samples/ as the tracker does and scores it against the
+//       frames' pickup-truth.json (see Lines.cs); --against lists the rows that read differently than a --save.
 //   score [--margin <m>] [--no-recordings]
 //       Scores the glyph reader, to compare a change with what it replaces (see Score.cs): the live glyphs in the
-//       font files, each read without its own screenshot's templates; the manifest's lines in samples/ at 1366×768
-//       and stretched as in the 1920×1080 mode; and every recording in samples/user/recordings with a truth.json.
+//       font files, each read without its own screenshot's templates; the manifest's lines in samples/ at 1366Ã—768
+//       and stretched as in the 1920Ã—1080 mode; and every recording in samples/user/recordings with a truth.json.
 //       --margin sets the pickup font's minimum margin (default: the app's).
 //   build <manifest.json> <out.json>
 //       Builds digit templates from screenshots whose status-bar text is known.
@@ -32,7 +35,7 @@ using MapleTracker.Vision.Readers;
 //       Each string must list exactly the characters the reader cuts out of that field (labels included,
 //       when they are white). Use "inspect --glyphs" to see them.
 
-if (args.Length < 2 && args.FirstOrDefault() != "score")
+if (args.Length < 2 && args.FirstOrDefault() is not ("score" or "lines"))
 {
     Console.WriteLine("usage: inspect <image> [--ocr] [--glyphs] [--templates f.json] | build <manifest.json> <out.json>");
     return 1;
@@ -40,6 +43,7 @@ if (args.Length < 2 && args.FirstOrDefault() != "score")
 
 // Needs Windows OCR only for recordings: it makes its own engine, only when there are recordings to replay.
 if (args[0] == "score") return await Score.RunAsync(args);
+if (args[0] == "lines") return await Lines.RunAsync(args);
 
 // --lang nl-NL: use that installed OCR language instead of the one the app would pick.
 var finder = new TextFinder(args.SkipWhile(a => a != "--lang").Skip(1).FirstOrDefault());

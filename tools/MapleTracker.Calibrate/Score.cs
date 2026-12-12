@@ -1,4 +1,4 @@
-using System.Text.Json;
+﻿using System.Text.Json;
 using MapleTracker.Core.Diagnostics;
 using MapleTracker.Vision.Capture;
 using MapleTracker.Vision.Diagnostics;
@@ -13,8 +13,8 @@ using MapleTracker.Vision.Readers;
 /// <item>Font files: each live glyph read without the templates of its own screenshot. Needs only the repository,
 /// but these glyphs were picked because they cut out cleanly, so they show look-alikes, not scenery trouble.</item>
 /// <item>Manifest lines (<c>pickup-font.manifest.json</c>, screenshots in samples/): every character of the known
-/// lines, read the way the tracker reads them, without that screenshot's own templates; at 1366×768 and stretched
-/// as the 1920×1080 mode does (<see cref="GlyphScore.Stretched"/>).</item>
+/// lines, read the way the tracker reads them, without that screenshot's own templates; at 1366Ã—768 and stretched
+/// as the 1920Ã—1080 mode does (<see cref="GlyphScore.Stretched"/>).</item>
 /// <item>Recordings with a truth.json (samples/user/recordings): messages counted right, missed and extra, as the
 /// replay test counts them. Uses Windows OCR (the reader's fallback); --no-recordings skips this part.</item>
 /// </list>
@@ -56,7 +56,7 @@ internal static class Score
         if (plain.Count == 0) Console.WriteLine("manifest lines: no screenshots in samples/ on this machine");
         else
         {
-            Console.WriteLine($"manifest lines, 1366×768:   {Sum(plain)}");
+            Console.WriteLine($"manifest lines, 1366Ã—768:   {Sum(plain)}");
             Console.WriteLine($"manifest lines, stretched:  {Sum(stretched)}");
         }
 
@@ -126,10 +126,10 @@ internal static class Score
 
     private static GlyphScore Sum(IEnumerable<GlyphScore> scores) => scores.Aggregate(GlyphScore.None, (a, b) => a + b);
 
-    private static string? Option(string[] args, string name) => args.SkipWhile(a => a != name).Skip(1).FirstOrDefault();
+    internal static string? Option(string[] args, string name) => args.SkipWhile(a => a != name).Skip(1).FirstOrDefault();
 
     /// <summary>The folder with MapleTracker.slnx, above the current folder or this program.</summary>
-    private static string? RepoRoot()
+    internal static string? RepoRoot()
     {
         foreach (var start in new[] { Directory.GetCurrentDirectory(), AppContext.BaseDirectory })
             for (var dir = new DirectoryInfo(start); dir is not null; dir = dir.Parent)
