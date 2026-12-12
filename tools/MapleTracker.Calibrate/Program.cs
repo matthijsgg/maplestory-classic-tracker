@@ -1,4 +1,4 @@
-﻿using System.Text.Json;
+using System.Text.Json;
 using MapleTracker.Vision.Glyphs;
 using MapleTracker.Vision.Imaging;
 using MapleTracker.Vision.Ocr;
@@ -40,6 +40,10 @@ if (args.Length < 2 && args.FirstOrDefault() is not ("score" or "lines"))
     Console.WriteLine("usage: inspect <image> [--ocr] [--glyphs] [--templates f.json] | build <manifest.json> <out.json>");
     return 1;
 }
+
+// Experiments with the ink mask's fade scaling (see InkMask.ShadowedText), for any command.
+if (args.SkipWhile(a => a != "--min-fade").Skip(1).FirstOrDefault() is { } minFadeArg)
+    MapleTracker.Vision.Glyphs.InkMask.MinFade = double.Parse(minFadeArg, System.Globalization.CultureInfo.InvariantCulture);
 
 // Needs Windows OCR only for recordings: it makes its own engine, only when there are recordings to replay.
 if (args[0] == "score") return await Score.RunAsync(args);
@@ -249,6 +253,24 @@ switch (args[0])
         var all = result.Counted;
         Console.WriteLine($"{result.Steps.Count} reads, {all.Count} counted");
 
+        // What each read counted, to compare two versions of the reader: --save writes it, --against lists the
+        // messages only one of them counted (lined up in order, so a message counted a read later is no change).
+        var countedNow = result.Steps.SelectMany(s => s.Counted.Select(e =>
+            (Step: s.Record.Index, Event: MapleTracker.Core.Diagnostics.PickupScore.Describe(e)))).ToList();
+        if (args.SkipWhile(a => a != "--against").Skip(1).FirstOrDefault() is { } againstFile)
+        {
+            var before = File.ReadAllLines(againstFile).Select(l => l.Split('\t', 2))
+                .Select(p => (Step: int.Parse(p[0]), Event: p[1])).ToList();
+            var (gone, added) = CountedDiff(before, countedNow);
+            foreach (var (step, e, sign) in gone.Select(g => (g.Step, g.Event, '-')).Concat(added.Select(a => (a.Step, a.Event, '+')))
+                         .OrderBy(x => x.Step))
+                Console.WriteLine($" {sign} #{step:00000} {e}   read then: " +
+                                  string.Join(" | ", result.Steps.First(s => s.Record.Index >= step).Lines.Select(l => $"{l.Row}:{l.Text}")));
+            Console.WriteLine($"against {Path.GetFileName(againstFile)}: {added.Count} counted only now (+), {gone.Count} only then (-)");
+        }
+        if (args.SkipWhile(a => a != "--save").Skip(1).FirstOrDefault() is { } saveFile)
+            File.WriteAllLines(saveFile, countedNow.Select(c => $"{c.Step}\t{c.Event}"));
+
         var live = result.Steps.SelectMany(s => s.Record.Counted)
             .Select(MapleTracker.Core.Diagnostics.PickupScore.ParseDescription).OfType<MapleTracker.Core.Parsing.PickupEvent>().ToList();
         Console.WriteLine($"against the live count ({live.Count}): {MapleTracker.Core.Diagnostics.PickupScore.Compare(live, all)}");
@@ -284,6 +306,25 @@ switch (args[0])
     default:
         Console.WriteLine($"unknown command {args[0]}");
         return 1;
+}
+
+// The messages only one of two counts has, after lining both up in order (longest common subsequence).
+static (List<(int Step, string Event)> Gone, List<(int Step, string Event)> Added) CountedDiff(
+    List<(int Step, string Event)> a, List<(int Step, string Event)> b)
+{
+    var lcs = new int[a.Count + 1, b.Count + 1];
+    for (var i = a.Count - 1; i >= 0; i--)
+    for (var j = b.Count - 1; j >= 0; j--)
+        lcs[i, j] = a[i].Event == b[j].Event ? lcs[i + 1, j + 1] + 1 : Math.Max(lcs[i + 1, j], lcs[i, j + 1]);
+    var (gone, added) = (new List<(int, string)>(), new List<(int, string)>());
+    int x = 0, y = 0;
+    while (x < a.Count || y < b.Count)
+    {
+        if (x < a.Count && y < b.Count && a[x].Event == b[y].Event) { x++; y++; }
+        else if (y < b.Count && (x == a.Count || lcs[x, y + 1] >= lcs[x + 1, y])) added.Add(b[y++]);
+        else gone.Add(a[x++]);
+    }
+    return (gone, added);
 }
 
 // Where the tracker looks for the pickup log before it has seen any (no status bar known).

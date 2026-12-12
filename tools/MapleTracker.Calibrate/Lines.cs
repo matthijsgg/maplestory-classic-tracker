@@ -23,7 +23,7 @@ using MapleTracker.Vision.Readers;
 /// <item>--save &lt;file&gt;: write what was read, to compare a later version with (--against).</item>
 /// <item>--against &lt;file&gt;: list the rows that read differently than in the saved file, with their truth.</item>
 /// <item>--sheets &lt;prefix&gt;: draw every row that looks like text, numbered, to label the truth by eye
-/// (&lt;prefix&gt;-01.png …, and &lt;prefix&gt;.json with what each number is).</item>
+/// (&lt;prefix&gt;-01.png …, and &lt;prefix&gt;.json with what each number is); with --unlabeled only rows the truth lacks.</item>
 /// </list>
 /// </summary>
 internal static class Lines
@@ -34,6 +34,9 @@ internal static class Lines
 
     public static async Task<int> RunAsync(string[] args)
     {
+        // Experiments: the ink mask's rule for faded text.
+        if (Score.Option(args, "--full-text") is { } full) InkMask.FullTextLevel = int.Parse(full);
+        if (Score.Option(args, "--min-fade") is { } minFade) InkMask.MinFade = double.Parse(minFade, System.Globalization.CultureInfo.InvariantCulture);
         var root = Score.RepoRoot() ?? throw new InvalidOperationException("repository not found");
         var dir = Path.Combine(root, "samples", "user", "diag-frames");
         var files = Directory.GetFiles(dir, "*.png").Order().ToList();
@@ -57,7 +60,8 @@ internal static class Lines
         if (Score.Option(args, "--sheets") is { } prefix)
         {
             // Every candidate row once (white and yellow may both find it), in frame order.
-            var unique = sheetRows.GroupBy(r => r.Key).Select(g => g.First()).ToList();
+            var unique = sheetRows.GroupBy(r => r.Key).Select(g => g.First())
+                .Where(r => !args.Contains("--unlabeled") || TruthOf(truth, r.Key) is null).ToList();
             foreach (var page in DrawSheets(unique, reads, truth, prefix)) Console.WriteLine($"sheet {page}");
         }
 
