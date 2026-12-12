@@ -65,7 +65,7 @@ public sealed partial class PickupLogReader(TextFinder ocr, PickupLogParser pars
         var gridPhase = ShadowTextLines.Mod(phase - area.Y, ShadowTextLines.LinePitch);
         var glyphLines = Merge(Read(crop, gridPhase, yellow: false), Read(crop, gridPhase, yellow: true));
         LastSeen = glyphLines.Select(l => l.Yellow ? "[yellow] " + l.Text : l.Text).ToList();
-        LastUnread = glyphLines.Count(l => parser.Parse(l.Text) is null && !InventoryFull().IsMatch(l.Text));
+        LastUnread = glyphLines.Count(l => parser.Parse(l.Text) is null && !PickupLogParser.IsDismissed(l.Text));
         var hits = glyphLines.Where(l => parser.Parse(l.Text) is not null).ToList();
         var lines = glyphLines;
         if (hits.Count > 0)
@@ -130,10 +130,6 @@ public sealed partial class PickupLogReader(TextFinder ocr, PickupLogParser pars
 
     /// <summary>Enough recognised letters to be a line of text rather than scenery read as '?', '.' and '\''.</summary>
     private static bool LooksLikeText(string line) => line.Count(char.IsLetterOrDigit) >= 6;
-
-    /// <summary>"You can't get anymore items.": read fine, but not a pickup.</summary>
-    [System.Text.RegularExpressions.GeneratedRegex(@"\bget\s+an\S{0,3}m\S{0,3}re\b")]
-    private static partial System.Text.RegularExpressions.Regex InventoryFull();
 
     /// <summary>Where the log is looked for before any line has been seen: the lower right part of the window.</summary>
     public static PixelRect DefaultSearch(int frameWidth, int frameHeight, StatusBarLayout? status = null)
