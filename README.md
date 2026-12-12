@@ -253,7 +253,7 @@ dotnet test
     (`?`) and wrong characters of the live glyphs in the font files (each read without its own screenshot's
     templates), of the known lines in `pickup-font.manifest.json` at 1366×768 and stretched as in the 1920×1080
     mode, and the messages of every recording with a `truth.json`. `--margin` tries another minimum margin
-    for the pickup font: a glyph about as close to two characters reads as `?`, not as either (0.03 by default).
+    for the pickup font: a glyph about as close to two characters reads as `?`, not as either (off by default: 0.03 made the recordings worse). `--diff <m>` lists the diag-frames lines that read differently with margin `<m>`.
 - `tools/FakeGame` shows screenshots in a window titled "MapleStory", for end-to-end runs without the game.
 - **Diagnostics** (tray menu → *Diagnostics: save log and screenshots*, remembered between restarts; or start
   with `--diag`): every 5 s the app writes what it reads, including the raw text, to `diag.log`. Each start of

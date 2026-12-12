@@ -96,13 +96,15 @@ public sealed class GlyphClassifier(IReadOnlyList<GlyphTemplate> templates, doub
             minMargin: minMargin);
 
     /// <summary>
-    /// How much closer the best character must be than any other. Checked with "Calibrate score": over the live
-    /// glyphs in the font file (each read without the templates of its own screenshot) 0.03 turns the one wrong
-    /// read (a g read as q) into '?' and loses no right one; from 0.08 right ones start to become '?'. The status
-    /// font has none: its digits sit closer together (0.06 already loses 1 in 7), and a misread there is caught by
-    /// the EXP and % check.
+    /// How much closer the best character must be than any other; 0 is off. Measured with "Calibrate score" (2026-12-12):
+    /// over the clean live glyphs in the font file 0.03 turns the one wrong read (a g read as q) into '?' and loses no
+    /// right one, but over scenery it costs more than it saves. Of 279 lines in 160 diag frames, 15 read differently,
+    /// almost all a right letter turned '?' ("received" → "rece?ved", "gained" → "g?ined"), and both recordings counted
+    /// fewer messages right (456 against 461 of 508 live) with more extra (73 against 67). The status font has none
+    /// either: its digits sit closer together (0.06 already loses 1 in 7), and a misread there is caught by the EXP
+    /// and % check.
     /// </summary>
-    public const double PickupMinMargin = 0.03;
+    public const double PickupMinMargin = 0;
 
     /// <summary>For the pickup font, relative to the whole line (ascenders to descenders).</summary>
     public const float PickupSeparatorMaxRelHeight = 0.3f;

@@ -60,6 +60,9 @@ internal static class Score
             Console.WriteLine($"manifest lines, stretched:  {Sum(stretched)}");
         }
 
+        if (Option(args, "--diff") is { } other)
+            await DiffFrames(root, margin, double.Parse(other, System.Globalization.CultureInfo.InvariantCulture));
+
         var recordings = Path.Combine(root, "samples", "user", "recordings");
         if (args.Contains("--no-recordings") || !Directory.Exists(recordings)) return 0;
         var ocr = new TextFinder(Option(args, "--lang"));
@@ -67,15 +70,58 @@ internal static class Score
         int truth = 0, right = 0, missed = 0, extra = 0;
         foreach (var dir in Directory.GetDirectories(recordings).Order())
         {
-            if (PickupRecorder.LoadTruth(dir) is not { } truthEvents) continue;
+            if (!File.Exists(Path.Combine(dir, PickupRecorder.ReadsFile))) continue;
             var result = await PickupReplay.RunAsync(dir, ocr: ocr, font: replayFont);
-            var score = PickupScore.Compare(truthEvents, result.Counted);
-            Console.WriteLine($"   {Path.GetFileName(dir)}: {score}");
-            (truth, right, missed, extra) = (truth + score.Truth, right + score.Right, missed + score.Missed, extra + score.Extra);
+            if (PickupRecorder.LoadTruth(dir) is { } truthEvents)
+            {
+                var score = PickupScore.Compare(truthEvents, result.Counted);
+                Console.WriteLine($"   {Path.GetFileName(dir)}: {score}");
+                (truth, right, missed, extra) = (truth + score.Truth, right + score.Right, missed + score.Missed, extra + score.Extra);
+                continue;
+            }
+            // No truth.json yet: against what the tracker counted live when it was recorded (as the replay test does).
+            // Not the truth (the live reader may have been wrong), but a change in it shows what a change does.
+            var live = result.Steps.SelectMany(s => s.Record.Counted).Select(PickupScore.ParseDescription)
+                .OfType<MapleTracker.Core.Parsing.PickupEvent>().ToList();
+            Console.WriteLine($"   {Path.GetFileName(dir)} (no truth.json; against the live count): {PickupScore.Compare(live, result.Counted)}");
         }
         if (truth > 0)
             Console.WriteLine($"recordings: {right} of {truth} right ({(double)right / truth:P1}), {missed} missed, {extra} extra");
         return 0;
+    }
+
+    /// <summary>
+    /// Reads the pickup log of every screenshot in samples/user/diag-frames with both margins and lists the lines
+    /// that read differently, to check by eye which reading is right. No truth needed.
+    /// </summary>
+    private static async Task DiffFrames(string root, double margin, double other)
+    {
+        var dir = Path.Combine(root, "samples", "user", "diag-frames");
+        if (!Directory.Exists(dir)) return;
+        var a = GlyphClassifier.LoadPickupFont(margin);
+        var b = GlyphClassifier.LoadPickupFont(other);
+        int frames = 0, lines = 0, differ = 0, unknownA = 0, unknownB = 0;
+        foreach (var path in Directory.GetFiles(dir, "*.png").Order())
+        {
+            var frame = GameView.ShrinkWindowFrame(await Frame.LoadAsync(path));
+            var area = PickupLogReader.DefaultSearch(frame.Width, frame.Height);
+            frames++;
+            foreach (var yellow in new[] { false, true })
+            foreach (var line in ShadowTextLines.Find(frame, area, ShadowTextLines.DefaultGridPhase(frame.Height), yellow))
+            {
+                string ra = line.Read(a), rb = line.Read(b);
+                if (ra.Count(char.IsLetterOrDigit) < 6 && rb.Count(char.IsLetterOrDigit) < 6) continue; // scenery
+                lines++;
+                unknownA += ra.Count(c => c == '?');
+                unknownB += rb.Count(c => c == '?');
+                if (ra == rb) continue;
+                differ++;
+                Console.WriteLine($"   {Path.GetFileName(path)} y={line.Box.Y}{(yellow ? " yellow" : "")}\n" +
+                                  $"      {margin:0.000}: {ra}\n      {other:0.000}: {rb}");
+            }
+        }
+        Console.WriteLine($"diag-frames: {frames} frames, {lines} lines, {differ} read differently; " +
+                          $"'?' {unknownA} at {margin:0.000}, {unknownB} at {other:0.000}");
     }
 
     private static GlyphScore Sum(IEnumerable<GlyphScore> scores) => scores.Aggregate(GlyphScore.None, (a, b) => a + b);
