@@ -139,11 +139,12 @@ public static class PickupReplay
 
     /// <param name="keepCrops">Keep each step's crop (for drawing them); otherwise <see cref="Step.Crop"/> is null.</param>
     /// <param name="font">The glyph reader to replay with; the app's pickup font when null.</param>
+    /// <param name="stretch">How the recorded game stretched its picture (the recording doesn't say); null when it didn't.</param>
     public static async Task<Result> RunAsync(string directory, PickupPatterns? patterns = null,
-        Ocr.TextFinder? ocr = null, bool keepCrops = false, GlyphClassifier? font = null)
+        Ocr.TextFinder? ocr = null, bool keepCrops = false, GlyphClassifier? font = null, StretchModel? stretch = null)
     {
         var parser = new PickupLogParser(patterns);
-        var reader = new PickupLogReader(ocr ?? new Ocr.TextFinder(), parser, font);
+        var reader = new PickupLogReader(ocr ?? new Ocr.TextFinder(), parser, font) { Stretch = stretch };
         var reads = PickupRecorder.LoadReads(directory);
         var time = new ManualTime(reads.Count > 0 ? reads[0].At : DateTimeOffset.UnixEpoch);
         var tracker = new PickupLogTracker(parser, time);

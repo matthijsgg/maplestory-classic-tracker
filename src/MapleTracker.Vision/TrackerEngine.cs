@@ -221,6 +221,7 @@ public sealed class TrackerEngine
             _windowSize = (client.Width, client.Height);
             _frameSize = (view.Width, view.Height);
             _stretch = StretchModel.For(client.Width, client.Height, view.Width, view.Height);
+            _pickups.Stretch = _stretch;
             _layout = null; // resized: find everything again
         }
         var (w, h) = _frameSize;

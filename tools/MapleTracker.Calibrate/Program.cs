@@ -35,7 +35,7 @@ using MapleTracker.Vision.Readers;
 //       Each string must list exactly the characters the reader cuts out of that field (labels included,
 //       when they are white). Use "inspect --glyphs" to see them.
 
-if (args.Length < 2 && args.FirstOrDefault() is not ("score" or "lines"))
+if (args.Length < 2 && args.FirstOrDefault() is not ("score" or "lines" or "typeface" or "words"))
 {
     Console.WriteLine("usage: inspect <image> [--ocr] [--glyphs] [--templates f.json] | build <manifest.json> <out.json>");
     return 1;
@@ -46,8 +46,14 @@ if (args.SkipWhile(a => a != "--min-fade").Skip(1).FirstOrDefault() is { } minFa
     MapleTracker.Vision.Glyphs.InkMask.MinFade = double.Parse(minFadeArg, System.Globalization.CultureInfo.InvariantCulture);
 
 // Needs Windows OCR only for recordings: it makes its own engine, only when there are recordings to replay.
+Sentences.Configure(args);
 if (args[0] == "score") return await Score.RunAsync(args);
 if (args[0] == "lines") return await Lines.RunAsync(args);
+if (args[0] == "truth-add") return Lines.AddTruth(args);
+if (args[0] == "words-probe") return await Words.ProbeAsync(args);
+if (args[0] == "typeface") return Words.Typeface(args);
+if (args[0] == "words") return await Words.RunAsync(args);
+if (args[0] == "words-show") return await Words.ShowAsync(args);
 
 // --lang nl-NL: use that installed OCR language instead of the one the app would pick.
 var finder = new TextFinder(args.SkipWhile(a => a != "--lang").Skip(1).FirstOrDefault());
@@ -237,7 +243,7 @@ switch (args[0])
         // A pickup-log recording (tray menu "Record pickup log"), replayed with the current reader and tracker.
         var dir = args[1];
         var result = await MapleTracker.Vision.Diagnostics.PickupReplay.RunAsync(dir, ocr: finder,
-            keepCrops: args.Contains("--sheet"));
+            keepCrops: args.Contains("--sheet"), stretch: Sentences.Stretch(args));
         string? previous = null;
         foreach (var s in result.Steps)
         {
@@ -251,7 +257,8 @@ switch (args[0])
         if (result.AtEnd.Count > 0)
             Console.WriteLine($"at the end: {string.Join(", ", result.AtEnd.Select(MapleTracker.Core.Diagnostics.PickupScore.Describe))}");
         var all = result.Counted;
-        Console.WriteLine($"{result.Steps.Count} reads, {all.Count} counted");
+        Console.WriteLine($"{result.Steps.Count} reads, {all.Count} counted; grid phases " +
+                          string.Join(", ", result.Steps.GroupBy(s => s.Grid).Select(g => $"{g.Key}: {g.Count()}")));
 
         // What each read counted, to compare two versions of the reader: --save writes it, --against lists the
         // messages only one of them counted (lined up in order, so a message counted a read later is no change).

@@ -26,6 +26,38 @@ public sealed partial class PickupLogReader(TextFinder ocr, PickupLogParser pars
 
     public PixelRect? Region => _region;
 
+    /// <summary>How the game blurs its picture when it stretches it (its 1920×1080 mode); null when it draws at the window's size.</summary>
+    public StretchModel? Stretch
+    {
+        get => _stretch;
+        set
+        {
+            if (ReferenceEquals(value, _stretch)) return;
+            _stretch = value;
+            _sentences = null;
+        }
+    }
+
+    private StretchModel? _stretch;
+    private LogSentenceReader? _sentences;
+    private bool _noTypeface;
+
+    /// <summary>
+    /// A sentence read as a whole counts when it fits this well, or, where the letters read no message, when it fits at least
+    /// <see cref="MinSentenceFit"/> and beats every other sentence and number by <see cref="MinSentenceMargin"/>.
+    /// </summary>
+    public static double SureSentenceFit = 0.4, MinSentenceFit = 0.05, MinSentenceMargin = 0.03;
+
+    /// <summary>
+    /// A digit of a sentence that beats the next best digit for its place by less than this can't be told for sure (hidden by
+    /// scenery, or faded): unless the letters read the same amount, the line is <see cref="PickupLogLine.Unsure"/>, and
+    /// letters that read the line cleanly stand instead.
+    /// </summary>
+    public static double MinDigitMargin = 0.03;
+
+    /// <summary>A weakly fitting sentence counts only with text in the row above or below it.</summary>
+    public static bool WeakNeedsNeighbour = true;
+
     /// <summary>The rows (in the window) that line tops lie on, mod <see cref="ShadowTextLines.LinePitch"/>; null until learned.</summary>
     public int? GridPhase => _gridPhase;
 
@@ -34,6 +66,9 @@ public sealed partial class PickupLogReader(TextFinder ocr, PickupLogParser pars
     /// For diagnostics: they show which characters still need templates.
     /// </summary>
     public IReadOnlyList<string> LastSeen { get; private set; } = [];
+
+    /// <summary>For diagnostics: per row of the last read, the sentence that fit best and whether it was taken.</summary>
+    public IReadOnlyList<string> LastSentences { get; private set; } = [];
 
     /// <summary>How many of <see cref="LastSeen"/> did not parse as a pickup.</summary>
     public int LastUnread { get; private set; }
@@ -63,10 +98,12 @@ public sealed partial class PickupLogReader(TextFinder ocr, PickupLogParser pars
         // a grid: where earlier lines were, or where Classic puts them in a window of this height.
         var phase = _gridPhase ?? ShadowTextLines.DefaultGridPhase(frameHeight);
         var gridPhase = ShadowTextLines.Mod(phase - area.Y, ShadowTextLines.LinePitch);
-        var glyphLines = Merge(Read(crop, gridPhase, yellow: false), Read(crop, gridPhase, yellow: true));
+        var glyphLines = WithSentences(crop, area, gridPhase, Merge(Read(crop, gridPhase, yellow: false), Read(crop, gridPhase, yellow: true)));
         LastSeen = glyphLines.Select(l => l.Yellow ? "[yellow] " + l.Text : l.Text).ToList();
         LastUnread = glyphLines.Count(l => parser.Parse(l.Text) is null && !PickupLogParser.IsDismissed(l.Text));
-        var hits = glyphLines.Where(l => parser.Parse(l.Text) is not null).ToList();
+        // Lines read surely: by the letters, or as a sentence that fits well. Sentences that only fit weakly don't stop the
+        // fallback to Windows OCR (text in another font can look like faint sentences), and count only when it finds nothing.
+        var hits = glyphLines.Where(l => !l.Weak && parser.Parse(l.Text) is not null).ToList();
         var lines = glyphLines;
         if (hits.Count > 0)
         {
@@ -81,8 +118,18 @@ public sealed partial class PickupLogReader(TextFinder ocr, PickupLogParser pars
         {
             var ocrLines = await ocr.ReadAsync(crop, scale: 2,
                 preprocess: f => ImageOps.LightTextToBlackOnWhite(f, minLuminance: 170, maxSaturation: 90));
-            lines = hits = ocrLines.Where(l => parser.Parse(l.Text) is not null).Select(l => (l.Text, l.Box, Yellow: false)).ToList();
-            if (hits.Count > 0) LastSeen = LastSeen.Concat(hits.Select(h => h.Text)).ToList();
+            var ocrHits = ocrLines.Where(l => parser.Parse(l.Text) is not null).Select(l => new Line(l.Text, l.Box, false, null)).ToList();
+            if (ocrHits.Count > 0)
+            {
+                lines = hits = ocrHits;
+                LastSeen = LastSeen.Concat(hits.Select(h => h.Text)).ToList();
+            }
+            else if (glyphLines.Any(l => parser.Parse(l.Text) is not null))
+            {
+                // Only faint sentences: the log, as far as can be told, but no place to learn it from.
+                _lastHit = now;
+                return Rows(lines, area, _gridPhase ?? phase);
+            }
         }
         if (hits.Count == 0) return [];
 
@@ -99,26 +146,109 @@ public sealed partial class PickupLogReader(TextFinder ocr, PickupLogParser pars
                 Math.Max(old.Bottom, learned.Bottom))
             : learned;
 
-        // Rows on the log's grid (lines read slightly off it, under scenery, round to their row).
-        var grid = _gridPhase ?? phase;
-        return lines.OrderBy(l => l.Box.Y)
-            .Select(l => new PickupLogLine(
-                (int)Math.Round((l.Box.Y + area.Y - grid) / (double)ShadowTextLines.LinePitch), l.Text, l.Yellow))
-            .ToList();
+        return Rows(lines, area, _gridPhase ?? phase);
     }
 
-    private List<(string Text, PixelRect Box, bool Yellow)> Read(Frame crop, int gridPhase, bool yellow) =>
+    /// <summary>The lines on the log's grid (lines read slightly off it, under scenery, round to their row).</summary>
+    private static List<PickupLogLine> Rows(List<Line> lines, PixelRect area, int grid) =>
+        lines.OrderBy(l => l.Box.Y)
+            .Select(l => new PickupLogLine(
+                (int)Math.Round((l.Box.Y + area.Y - grid) / (double)ShadowTextLines.LinePitch), l.Text, l.Yellow, l.Unsure))
+            .ToList();
+
+    private List<Line> Read(Frame crop, int gridPhase, bool yellow) =>
         ShadowTextLines.Find(crop, crop.Bounds, gridPhase, yellow)
-            .Select(l => (Text: l.Read(_font), l.Box, Yellow: yellow)).Where(l => LooksLikeText(l.Text)).ToList();
+            .Select(l => new Line(l.Read(_font), l.Box, yellow, l)).Where(l => LooksLikeText(l.Text)).ToList();
+
+    /// <summary>A grid row read as a sentence: its text (an item's with the name the letters read), and what the letters read there.</summary>
+    private sealed record Row(int Top, LogSentenceReader.Reading R, string Text, Line? Letters, PickupEvent? LettersEvent);
+
+    /// <summary>A line read: its text, where it is in the crop, its colour, and its glyphs when the letters found it.</summary>
+    /// <param name="Weak">A sentence that fits only weakly (below <see cref="SureSentenceFit"/>).</param>
+    /// <param name="Unsure">A sentence whose number isn't sure (<see cref="MinDigitMargin"/>).</param>
+    private sealed record Line(string Text, PixelRect Box, bool Yellow, GlyphLine? Glyphs, bool Weak = false, bool Unsure = false);
+
+    /// <summary>
+    /// Every row of the grid read as one of the log's fixed sentences too (<see cref="LogSentenceReader"/>): where one fits
+    /// well, or fits where the letters read no message, it replaces the letters' reading or adds the line they missed
+    /// (faded lines often show the letter reader no ink at all). The end of an item line ("x1 earned. (Etc)") keeps the name
+    /// the letters read before it.
+    /// </summary>
+    private List<Line> WithSentences(Frame crop, PixelRect area, int gridPhase, List<Line> lines)
+    {
+        if (_noTypeface) return lines;
+        if (_sentences is null)
+        {
+            if (PickupTypeface.Embedded() is not { } face)
+            {
+                _noTypeface = true;
+                return lines;
+            }
+            _sentences = new LogSentenceReader(face, _stretch);
+        }
+        var result = new List<Line>(lines);
+        var rows = new List<Row>();
+        var notes = new List<string>();
+        for (var top = gridPhase; top + ShadowTextLines.LineHeight + 4 <= crop.Height; top += ShadowTextLines.LinePitch)
+        {
+            if (_sentences.Read(crop, area.X, area.Y, top) is not { } r) continue;
+            var letters = result.FirstOrDefault(l => Math.Abs(l.Box.Y - top) <= 3);
+            var text = r.Text;
+            if (r.IsItemEnd)
+            {
+                // The name the letters read before the end; without one there is no item to count.
+                var name = letters?.Glyphs?.Read(_font, before: r.Left - 1).Trim() ?? "";
+                if (name.Count(char.IsLetter) < 2)
+                {
+                    notes.Add($"{top}: {r.Text} fit {r.Fit:0.000}, no name before it in \"{letters?.Text}\"");
+                    continue;
+                }
+                text = name + " " + r.Text;
+            }
+            rows.Add(new Row(top, r, text, letters, letters is null ? null : parser.Parse(letters.Text)));
+        }
+
+        // Which sentences count. One that fits well always does. Where the letters read a message without unknown characters,
+        // theirs stands; where theirs has some ('?', repaired by the parser), a sentence saying the same replaces it, so the
+        // line is sure at once. Where the letters read no message, a sentence fitting weakly counts when it beats the others
+        // and the row above or below holds text too (a line the letters found, or another sentence): the log is one stack
+        // of lines, while scenery away from it can now and then look like a faint sentence.
+        bool Sure(Row x) => x.R.Fit >= SureSentenceFit;
+        bool Confirms(Row x) => x.LettersEvent is { } e && x.Letters!.Text.Contains('?') &&
+                                parser.Parse(x.Text) is { } s && s.Kind == e.Kind && s.Amount == e.Amount && x.R.Fit >= MinSentenceFit;
+        var weak = rows.Where(x => !Sure(x) && x.LettersEvent is null && x.R.Fit >= MinSentenceFit && x.R.Margin >= MinSentenceMargin).ToList();
+        var texts = result.Select(l => l.Box.Y).Concat(rows.Where(Sure).Select(x => x.Top)).Concat(weak.Select(x => x.Top)).ToList();
+        // A sentence whose number can't be told reads '?' for its digits (unless the letters read the same amount), and
+        // doesn't replace letters that read the line cleanly.
+        bool UnsureDigits(Row x) => x.R.DigitMargin < MinDigitMargin && !Confirms(x);
+        bool LettersClean(Row x) => x.LettersEvent is not null && !x.Letters!.Text.Contains('?');
+        var taken = rows.Where(x => Sure(x) || Confirms(x))
+            .Concat(weak.Where(x => !WeakNeedsNeighbour || texts.Any(t => Math.Abs(Math.Abs(t - x.Top) - ShadowTextLines.LinePitch) <= 3)))
+            .Where(x => !(UnsureDigits(x) && LettersClean(x)))
+            .ToList();
+        LastSentences = rows.Select(x => $"{x.Top}: {x.Text} fit {x.R.Fit:0.000} margin {x.R.Margin:0.000} digits {x.R.DigitMargin:0.000}" +
+            (taken.Contains(x) ? "" : " (not taken)")).Concat(notes).ToList();
+
+        foreach (var x in taken)
+        {
+            var i = x.Letters is null ? -1 : result.IndexOf(x.Letters);
+            // The sentence's colour: the letters' white mask often reads yellow lines too.
+            var yellow = !x.R.IsItemEnd && x.R.Yellow;
+            var line = new Line(x.Text, x.Letters?.Box ?? PixelRect.FromEdges(x.R.Left, x.Top, x.R.Right, x.Top + ShadowTextLines.LineHeight),
+                yellow, x.Letters?.Glyphs, Weak: !Sure(x) && !Confirms(x), Unsure: UnsureDigits(x));
+            if (i >= 0) result[i] = line;
+            else result.Add(line);
+        }
+        return result.OrderBy(l => l.Box.Y).ToList();
+    }
 
     /// <summary>
     /// The white and the yellow lines together. Where both colours found a line on the same row (scenery read as
     /// text in one of them), the one that parses wins, the white one when both do.
     /// </summary>
-    private List<(string Text, PixelRect Box, bool Yellow)> Merge(List<(string Text, PixelRect Box, bool Yellow)> white,
-        List<(string Text, PixelRect Box, bool Yellow)> yellow)
+    private List<Line> Merge(List<Line> white, List<Line> yellow)
     {
-        var lines = new List<(string Text, PixelRect Box, bool Yellow)>(white);
+        var lines = new List<Line>(white);
         foreach (var y in yellow)
         {
             var i = lines.FindIndex(w => Math.Abs(w.Box.Y - y.Box.Y) <= 3);

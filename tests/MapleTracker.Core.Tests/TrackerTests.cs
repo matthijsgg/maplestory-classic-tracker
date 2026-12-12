@@ -87,6 +87,18 @@ public class PickupLogTrackerTests
     }
 
     [Fact]
+    public void An_unsure_reading_counts_only_once_another_reading_agrees()
+    {
+        // A digit half hidden by scenery: read as 1, then 2 (unsure both), then 2 surely.
+        _time.Advance(TimeSpan.FromMilliseconds(250));
+        Assert.Empty(_log.Feed([new PickupLogLine(10, "Bonus EXP for PARTY (+1)", Yellow: true, Unsure: true)]));
+        _time.Advance(TimeSpan.FromMilliseconds(250));
+        Assert.Empty(_log.Feed([new PickupLogLine(10, "Bonus EXP for PARTY (+2)", Yellow: true, Unsure: true)]));
+        _time.Advance(TimeSpan.FromMilliseconds(250));
+        Assert.Equal([2L], _log.Feed([new PickupLogLine(10, "Bonus EXP for PARTY (+2)", Yellow: true)]).Select(e => e.Amount));
+    }
+
+    [Fact]
     public void A_line_that_fades_before_it_is_sure_counts_from_its_best_reading()
     {
         Assert.Empty(Read((10, "?ou have gained mesos (+8)")));

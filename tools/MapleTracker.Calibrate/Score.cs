@@ -1,4 +1,4 @@
-﻿using System.Text.Json;
+using System.Text.Json;
 using MapleTracker.Core.Diagnostics;
 using MapleTracker.Vision.Capture;
 using MapleTracker.Vision.Diagnostics;
@@ -71,7 +71,7 @@ internal static class Score
         foreach (var dir in Directory.GetDirectories(recordings).Order())
         {
             if (!File.Exists(Path.Combine(dir, PickupRecorder.ReadsFile))) continue;
-            var result = await PickupReplay.RunAsync(dir, ocr: ocr, font: replayFont);
+            var result = await PickupReplay.RunAsync(dir, ocr: ocr, font: replayFont, stretch: Sentences.Stretch(args));
             if (PickupRecorder.LoadTruth(dir) is { } truthEvents)
             {
                 var score = PickupScore.Compare(truthEvents, result.Counted);

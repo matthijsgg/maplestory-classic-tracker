@@ -30,7 +30,7 @@ internal static class Lines
 {
     public const string TruthFile = "pickup-truth.json";
 
-    public sealed record Read(string Text, string? Event);
+    public sealed record Read(string Text, string? Event, bool Unsure = false);
 
     public static async Task<int> RunAsync(string[] args)
     {
@@ -53,8 +53,16 @@ internal static class Lines
             foreach (var (row, read) in await ReadFrame(frame, ocr, parser))
                 reads[Key(name, row)] = read;
             if (Score.Option(args, "--sheets") is not null)
+            {
                 foreach (var (row, box, text) in Candidates(frame))
                     sheetRows.Add((Key(name, row), frame, box, text));
+                // Rows read that the letters didn't find (read whole, as a sentence): on their grid row.
+                foreach (var (key, read) in reads.Where(r => r.Key.StartsWith(name + "#", StringComparison.Ordinal)))
+                {
+                    var y = ShadowTextLines.DefaultGridPhase(frame.Height) + int.Parse(key[(key.LastIndexOf('#') + 1)..]) * ShadowTextLines.LinePitch;
+                    sheetRows.Add((key, frame, new PixelRect(frame.Width - 200, y, 193, ShadowTextLines.LineHeight), read.Text));
+                }
+            }
         }
 
         if (Score.Option(args, "--sheets") is { } prefix)
@@ -101,7 +109,7 @@ internal static class Lines
     /// <summary>One frame's log as the tracker reads it, by row; a yellow EXP line is a party member's kill.</summary>
     private static async Task<List<(int Row, Read Read)>> ReadFrame(Frame frame, TextFinder ocr, PickupLogParser parser)
     {
-        var reader = new PickupLogReader(ocr, parser);
+        var reader = new PickupLogReader(ocr, parser) { Stretch = Sentences.Stretch(Environment.GetCommandLineArgs()) };
         var lines = await reader.ReadAsync(frame, null, DateTimeOffset.UnixEpoch);
         var grid = reader.GridPhase ?? ShadowTextLines.DefaultGridPhase(frame.Height);
         var result = new List<(int, Read)>();
@@ -109,7 +117,7 @@ internal static class Lines
         {
             var e = parser.Parse(l.Text);
             if (e is { Kind: PickupKind.Exp } && l.Yellow) e = e with { Kind = PickupKind.ExpPartner };
-            result.Add((Row(grid + l.Row * ShadowTextLines.LinePitch, frame.Height), new Read(l.Text, e is null ? null : PickupScore.Describe(e))));
+            result.Add((Row(grid + l.Row * ShadowTextLines.LinePitch, frame.Height), new Read(l.Text, e is null ? null : PickupScore.Describe(e), l.Unsure)));
         }
         return result;
     }
@@ -128,7 +136,28 @@ internal static class Lines
         }
     }
 
-    private static Dictionary<string, Dictionary<string, string>> LoadTruth(string dir)
+    /// <summary>truth-add &lt;file&gt;: add labels ("frame.png#row&lt;tab&gt;label" per line) to the truth; rows it has keep their label.</summary>
+    public static int AddTruth(string[] args)
+    {
+        var dir = Path.Combine(Score.RepoRoot()!, "samples", "user", "diag-frames");
+        var truth = LoadTruth(dir);
+        var added = 0;
+        foreach (var line in File.ReadAllLines(args[1]).Where(l => l.Contains('\t')))
+        {
+            var (key, label) = (line[..line.IndexOf('\t')], line[(line.IndexOf('\t') + 1)..]);
+            var (frame, row) = (key[..key.LastIndexOf('#')], key[(key.LastIndexOf('#') + 1)..]);
+            if (!truth.TryGetValue(frame, out var rows)) truth[frame] = rows = [];
+            if (rows.TryAdd(row, label)) added++;
+            else Console.WriteLine($"kept {key}: {rows[row]}");
+        }
+        var sorted = truth.OrderBy(t => t.Key, StringComparer.Ordinal)
+            .ToDictionary(t => t.Key, t => t.Value.OrderBy(r => int.Parse(r.Key)).ToDictionary(r => r.Key, r => r.Value));
+        File.WriteAllText(Path.Combine(dir, TruthFile), JsonSerializer.Serialize(sorted, new JsonSerializerOptions { WriteIndented = true }));
+        Console.WriteLine($"added {added} labels");
+        return 0;
+    }
+
+    internal static Dictionary<string, Dictionary<string, string>> LoadTruth(string dir)
     {
         var path = Path.Combine(dir, TruthFile);
         return File.Exists(path)
@@ -152,7 +181,7 @@ internal static class Lines
     private static Result ScoreReads(SortedDictionary<string, Read> reads, Dictionary<string, Dictionary<string, string>> truth,
         HashSet<string> frames)
     {
-        int right = 0, wrong = 0, missed = 0, extra = 0, items = 0, exact = 0;
+        int right = 0, wrong = 0, missed = 0, extra = 0, items = 0, exact = 0, unsureRight = 0, unsureWrong = 0;
         var details = new List<string>();
         foreach (var (frame, rows) in truth.Where(t => frames.Contains(t.Key)))
         foreach (var (row, label) in rows)
@@ -168,6 +197,7 @@ internal static class Lines
             else if (Same(label, r.Event, out var nameExact))
             {
                 right++;
+                if (r.Unsure) unsureRight++;
                 if (label.StartsWith("Item ", StringComparison.Ordinal))
                 {
                     items++;
@@ -177,7 +207,8 @@ internal static class Lines
             else
             {
                 wrong++;
-                details.Add($"WRONG  {key}: {label}, read as {r.Event}  ({r.Text})");
+                if (r.Unsure) unsureWrong++;
+                details.Add($"WRONG  {key}: {label}, read as {r.Event}  ({r.Text})" + (r.Unsure ? " unsure" : ""));
             }
         }
         var unlabeled = 0;
@@ -198,7 +229,7 @@ internal static class Lines
         }
         var total = right + wrong + missed;
         var summary = $"truth: {right} of {total} right ({(total == 0 ? 0 : (double)right / total):P1}), {wrong} wrong, {missed} missed, " +
-                      $"{extra} extra; item names exact {exact}/{items}" + (unlabeled > 0 ? $"; {unlabeled} read rows not labelled" : "");
+                      $"{extra} extra; unsure: {unsureRight} right, {unsureWrong} wrong; item names exact {exact}/{items}" + (unlabeled > 0 ? $"; {unlabeled} read rows not labelled" : "");
         return new Result(summary, details);
     }
 
