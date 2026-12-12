@@ -21,17 +21,25 @@ using MapleTracker.Vision.Readers;
 //       --sheet draws the bottom rows of those reads into numbered PNG pages, for writing truth.json;
 //       --draft-truth writes the replay's count as a draft truth.json (when there is none) to correct by hand;
 //       --write-baseline stores the current score in truth.json, which the replay test then holds it to.
+//   score [--margin <m>] [--no-recordings]
+//       Scores the glyph reader, to compare a change with what it replaces (see Score.cs): the live glyphs in the
+//       font files, each read without its own screenshot's templates; the manifest's lines in samples/ at 1366×768
+//       and stretched as in the 1920×1080 mode; and every recording in samples/user/recordings with a truth.json.
+//       --margin sets the pickup font's minimum margin (default: the app's).
 //   build <manifest.json> <out.json>
 //       Builds digit templates from screenshots whose status-bar text is known.
 //       Manifest: [{ "image": "path", "hp": "[332/562]", "mp": "[540/838]", "exp": "23,785[69.30%]" }]
 //       Each string must list exactly the characters the reader cuts out of that field (labels included,
 //       when they are white). Use "inspect --glyphs" to see them.
 
-if (args.Length < 2)
+if (args.Length < 2 && args.FirstOrDefault() != "score")
 {
     Console.WriteLine("usage: inspect <image> [--ocr] [--glyphs] [--templates f.json] | build <manifest.json> <out.json>");
     return 1;
 }
+
+// Needs Windows OCR only for recordings: it makes its own engine, only when there are recordings to replay.
+if (args[0] == "score") return await Score.RunAsync(args);
 
 // --lang nl-NL: use that installed OCR language instead of the one the app would pick.
 var finder = new TextFinder(args.SkipWhile(a => a != "--lang").Skip(1).FirstOrDefault());
@@ -275,8 +283,6 @@ switch (args[0])
 }
 
 // Where the tracker looks for the pickup log before it has seen any (no status bar known).
-static PixelRect PickupArea(Frame frame) =>
-    new PickupLogReader(new TextFinder(), new MapleTracker.Core.Parsing.PickupLogParser())
-        .SearchArea(frame.Width, frame.Height, null, DateTimeOffset.UtcNow);
+static PixelRect PickupArea(Frame frame) => PickupLogReader.DefaultSearch(frame.Width, frame.Height);
 
 internal sealed record PickupSample(string Image, List<string> Lines);

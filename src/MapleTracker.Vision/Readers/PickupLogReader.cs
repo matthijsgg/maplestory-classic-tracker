@@ -135,7 +135,8 @@ public sealed partial class PickupLogReader(TextFinder ocr, PickupLogParser pars
     [System.Text.RegularExpressions.GeneratedRegex(@"\bget\s+an\S{0,3}m\S{0,3}re\b")]
     private static partial System.Text.RegularExpressions.Regex InventoryFull();
 
-    private static PixelRect DefaultSearch(int frameWidth, int frameHeight, StatusBarLayout? status)
+    /// <summary>Where the log is looked for before any line has been seen: the lower right part of the window.</summary>
+    public static PixelRect DefaultSearch(int frameWidth, int frameHeight, StatusBarLayout? status = null)
     {
         var bottom = status is not null ? status.Exp.Y : (int)(frameHeight * 0.92);
         return PixelRect.FromEdges(frameWidth / 2, (int)(frameHeight * 0.35), frameWidth, bottom);
