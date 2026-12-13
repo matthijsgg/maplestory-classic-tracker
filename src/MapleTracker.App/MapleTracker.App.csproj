@@ -17,6 +17,11 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <!-- The installer and its uninstaller (build.ps1 packs releases with Velopack's vpk). -->
+    <PackageReference Include="Velopack" Version="1.2.161" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\MapleTracker.Core\MapleTracker.Core.csproj" />
     <ProjectReference Include="..\MapleTracker.Vision\MapleTracker.Vision.csproj" />
   </ItemGroup>

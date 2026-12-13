@@ -49,8 +49,9 @@ internal sealed class UpdateWindow : Window
         stack.Children.Add(head);
         stack.Children.Add(new TextBlock
         {
-            Text = $"You have v{AppInfo.Version}. Download the new version from its release page, exit MapleTracker, and put the new " +
-                   "MapleTracker.exe in place of this one. Your settings, prices, goals and history are kept in the data folder and stay as they are.",
+            Text = $"You have v{AppInfo.Version}. Exit MapleTracker, then download MapleTracker-win-Setup.exe from the release page and run it: " +
+                   "it installs the new version over this one. (Using the portable zip? Download the new MapleTracker-win-Portable.zip instead.) " +
+                   "Your settings, prices, goals and history are kept in the data folder and stay as they are.",
             Foreground = Palette.TextDim, TextWrapping = TextWrapping.Wrap, LineHeight = 19, Margin = new Thickness(0, 12, 0, 12),
         });
 

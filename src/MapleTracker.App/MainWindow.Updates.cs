@@ -40,8 +40,8 @@ internal sealed partial class SettingsWindow
 
         var how = Card("How updating works", null, Bullets(
             "when a new version is out, MapleTracker tells you: Open release page, Not now, or Skip this version",
-            "MapleTracker never downloads or installs anything itself: download the new version from the release page, exit " +
-            "MapleTracker, and put the new MapleTracker.exe in place of the old one",
+            "MapleTracker never downloads or installs anything itself: exit MapleTracker, then download MapleTracker-win-Setup.exe " +
+            "from the release page and run it; it installs the new version over this one",
             "your settings and data are in the data folder, not next to the exe, so they are kept"));
         var network = Card("What is sent", null, Bullets(
             $"one GET request to api.github.com for this project's newest release, with a User-Agent naming this program; no key and nothing about you",
