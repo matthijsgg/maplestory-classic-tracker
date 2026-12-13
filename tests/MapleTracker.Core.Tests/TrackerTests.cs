@@ -86,6 +86,33 @@ public class PickupLogTrackerTests
         Assert.Empty(Read((10, "Tree Bran?h x1 earned. (Et?)")));
     }
 
+    /// <summary>
+    /// As in a recording (2026-12-07): six new messages between two reads replaced every line, and the two that were read
+    /// cleanly only once before fading were taken for misreads of the lines in their places and never counted.
+    /// </summary>
+    [Fact]
+    public void A_log_replaced_all_at_once_counts_its_lines_as_new_messages()
+    {
+        const string exp10 = "You received EXP (+10)", bonus2 = "Bonus EXP for PARTY (+2)", exp20 = "You received EXP (+20)",
+            bonus4 = "Bonus EXP for PARTY (+4)";
+        Assert.Equal(4, Read((7, exp10), (8, bonus2), (9, exp10), (10, bonus2)).Count);
+        Assert.Equal(["Mesos 51", "Item 1 Firewood", "Exp 20", "ExpBonus 4", "Exp 20", "ExpBonus 4"],
+            Read((5, "You have gained mesos (+51)"), (6, "Firewood x1 earned. (Etc)"), (7, exp20), (8, bonus4), (9, exp20), (10, bonus4)));
+        Assert.Empty(Read((5, "You have gained rn?sos ( ?5 l )"), (7, exp20), (8, bonus4), (9, exp20), (10, bonus4)));
+    }
+
+    [Fact]
+    public void An_unsure_reading_counts_only_once_another_reading_agrees()
+    {
+        // A digit half hidden by scenery: read as 1, then 2 (unsure both), then 2 surely.
+        _time.Advance(TimeSpan.FromMilliseconds(250));
+        Assert.Empty(_log.Feed([new PickupLogLine(10, "Bonus EXP for PARTY (+1)", Yellow: true, Unsure: true)]));
+        _time.Advance(TimeSpan.FromMilliseconds(250));
+        Assert.Empty(_log.Feed([new PickupLogLine(10, "Bonus EXP for PARTY (+2)", Yellow: true, Unsure: true)]));
+        _time.Advance(TimeSpan.FromMilliseconds(250));
+        Assert.Equal([2L], _log.Feed([new PickupLogLine(10, "Bonus EXP for PARTY (+2)", Yellow: true)]).Select(e => e.Amount));
+    }
+
     [Fact]
     public void A_line_that_fades_before_it_is_sure_counts_from_its_best_reading()
     {

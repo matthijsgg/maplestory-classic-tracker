@@ -211,3 +211,26 @@ public class PickupLogParserTests
         Assert.Equal(new PickupEvent(PickupKind.Mesos, 42), new PickupLogParser(custom).Parse("Mesos +42"));
     }
 }
+
+public class DismissedLineTests
+{
+    [Theory]
+    [InlineData("You can't get anymore items.")]
+    [InlineData("?ou can? get anymo?e Items.")] // misreads from diag frames, 2026-12-02 to 12-07
+    [InlineData("You car?? get anymore Items.")]
+    [InlineData("You can? get anyrnore ?tems.")]
+    [InlineData("??o0 can? get anyrnore iterns.")]
+    [InlineData("You can? ge? anymore items.")]
+    [InlineData("'?ou can? get anymore items.")]
+    [InlineData("get anymore items.")] // its start hidden behind scenery
+    public void Recognises_the_inventory_full_message(string line) => Assert.True(PickupLogParser.IsDismissed(line));
+
+    [Theory]
+    [InlineData("You received EXP (+26)")]
+    [InlineData("You have gained mesos (+45)")]
+    [InlineData("Bonus EXP for PARTY (+2)")]
+    [InlineData("Maple Leaf x1 earned. (Etc)")]
+    [InlineData("You can")]
+    [InlineData("")]
+    public void Does_not_dismiss_other_lines(string line) => Assert.False(PickupLogParser.IsDismissed(line));
+}

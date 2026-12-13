@@ -151,6 +151,33 @@ public sealed class PickupLogParser
     }
 
     /// <summary>
+    /// Messages the log shows that are no pickup, as the game words them: lines to recognise and then ignore (not an
+    /// unread line, no "pickup-unrecognized" screenshot). Compared without spaces and punctuation.
+    /// </summary>
+    private static readonly string[] Dismissed = ["youcantgetanymoreitems"];
+
+    /// <summary>
+    /// Whether a line is a known message that is no pickup ("You can't get anymore items." when the inventory is full),
+    /// also as the glyph reader misreads it: an m read as "rn" ("anyrnore iterns"), letters unknown ("car?? ge? anymo?e"),
+    /// or its first word lost behind scenery. A few letters may differ, the more the longer the line.
+    /// </summary>
+    public static bool IsDismissed(string line)
+    {
+        // The raw reading, not Normalize's: its word repair turns a garbled "car??" into a pickup word ("earned").
+        var key = new string(line.Where(c => char.IsLetterOrDigit(c) || c == '?').Select(char.ToLowerInvariant).ToArray())
+            .Replace("rn", "m", StringComparison.Ordinal);
+        if (key.Count(char.IsLetter) < 10) return false;
+        foreach (var message in Dismissed)
+            // From any letter on, as long as two thirds of the message are left (its start can be hidden).
+            for (var cut = 0; cut <= message.Length / 3; cut++)
+            {
+                var rest = message[cut..];
+                if (FuzzyText.Distance(key, rest) <= Math.Max(2, rest.Length / 7)) return true;
+            }
+        return false;
+    }
+
+    /// <summary>
     /// The item name, or null if too little of it was read (fewer than three letters). Leading words without letters are scenery in
     /// front of the line ("?'' '?? Maple Leaf"). Characters the glyph reader doesn't know yet come out as
     /// '?': a name with a few ("?ree ?ranch") still counts, as long as most of it are letters.

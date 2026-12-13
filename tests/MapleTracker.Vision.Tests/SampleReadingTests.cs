@@ -187,9 +187,9 @@ public class SampleReadingTests
             ["Exp 23", "Y ExpBonus 2"] },
         { Party + "111228-pickup.png", ["Mesos 19", "Exp 23", "Y ExpBonus 2", "Item 1"], ["Y ExpBonus 2"] },
         { Party + "111249-exp-bonus-unread.png", ["Item 1", "Y Exp 15", "Y ExpBonus 2"], ["Y Exp 15", "Y ExpBonus 2"] },
-        { Party + "111340-pickup-unrecognized.png", ["Y Exp 15", "Y ExpBonus 2", "Mesos 20"], [] },
+        { Party + "111340-pickup-unrecognized.png", ["Y ExpBonus 2", "Y Exp 15", "Y ExpBonus 2", "Mesos 20"], [] },
         { Party + "111418-potion.png", ["Y ExpBonus 2", "Exp 23", "Y ExpBonus 2", "Mesos 18", "Item 1", "Mesos 28"], [] },
-        { Party + "111453-exp-bonus-unread.png", ["Y ExpBonus 2", "Y Exp 15", "Mesos 18", "Mesos 27", "Item 1"], [] },
+        { Party + "111453-exp-bonus-unread.png", ["Y ExpBonus 2", "Y Exp 15", "Y ExpBonus 2", "Mesos 18", "Mesos 27", "Item 1"], [] },
         { Party + "111629-pickup.png", ["Y Exp 15", "Y ExpBonus 2", "Y Exp 15", "Y ExpBonus 2", "Exp 23", "Y ExpBonus 2"],
             ["Y Exp 15", "Y ExpBonus 2", "Exp 23", "Y ExpBonus 2"] },
         { Party + "111719-map.png", ["Y Exp 15", "Y ExpBonus 2", "Y Exp 15", "Y ExpBonus 2"], ["Y ExpBonus 2"] },
@@ -204,9 +204,11 @@ public class SampleReadingTests
 
         var frame = await LoadAsync(path);
         var parser = new MapleTracker.Core.Parsing.PickupLogParser();
-        var reader = new PickupLogReader(new TextFinder(), parser);
+        // The player's frames are shrunk copies of the game's 1920×1080 mode, which stretches its picture.
+        var reader = new PickupLogReader(new TextFinder(), parser) { Stretch = StretchModel.For(1920, 1080, 1366, 768) };
         var lines = await reader.ReadAsync(frame, null, DateTimeOffset.UtcNow);
-        var read = lines.Select(l => (l.Yellow, Event: parser.Parse(l.Text))).Where(l => l.Event is not null)
+        // Lines read unsurely (a digit hidden by scenery) aren't counted from one read, so they needn't be right.
+        var read = lines.Where(l => !l.Unsure).Select(l => (l.Yellow, Event: parser.Parse(l.Text))).Where(l => l.Event is not null)
             .Select(l => $"{(l.Yellow ? "Y " : "")}{l.Event!.Kind} {l.Event.Amount}")
             .ToList();
         var seen = $"read [{string.Join(", ", read)}], seen [{string.Join(" | ", reader.LastSeen)}]";

@@ -12,13 +12,15 @@ public sealed partial record GlyphLine(PixelRect Box, IReadOnlyList<Glyph> Glyph
     public IReadOnlyList<GlyphFeatures> Features =>
         GlyphFeatureExtractor.Extract(Glyphs, Math.Max(1, Glyphs.Max(g => g.Bottom) - Glyphs.Min(g => g.Top)), Glyphs.Min(g => g.Top));
 
-    public string Read(GlyphClassifier classifier)
+    /// <param name="before">Only the glyphs that end before this column (an item's name, before the end read as a sentence).</param>
+    public string Read(GlyphClassifier classifier, int before = int.MaxValue)
     {
         var features = Features;
         var sb = new StringBuilder();
         for (var i = 0; i < Glyphs.Count; i++)
         {
-            if (SpaceBefore[i]) sb.Append(' ');
+            if (Glyphs[i].Left + Glyphs[i].Width > before) break;
+            if (SpaceBefore[i] && sb.Length > 0) sb.Append(' ');
             sb.Append(classifier.Classify(features[i]).Char);
         }
         // Narrow digits ("1") leave a word-sized gap inside a number: "(+1 0)" is "(+10)".

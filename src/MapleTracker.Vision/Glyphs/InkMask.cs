@@ -63,6 +63,11 @@ public sealed class InkMask(int width, int height, bool[] ink)
     /// a pixel's brightness is taken from min(red, green) and the whiteness test becomes a yellowness test. The yellow
     /// cave of the Ant Tunnel is orange (red well above green) or dull, and its edges have no dark shadow.
     /// </para>
+    /// <para>
+    /// Old lines fade out before they scroll away. The brightness floor, the shadow contrast and the whiteness
+    /// test are scaled per line by how faded its text is (<see cref="Fade"/>), so a faded line keeps its strokes
+    /// (faded yellow on black is only 50–90 bright) without letting dim scenery into full-strength lines.
+    /// </para>
     /// </summary>
     public static InkMask ShadowedText(Frame frame, PixelRect region, int minContrast = 40, int minLuminance = 90,
         int minWhiteness = 90, bool yellow = false)
@@ -72,7 +77,7 @@ public sealed class InkMask(int width, int height, bool[] ink)
         const int border = 3;
         int lw = r.Width + 2 * border, lh = r.Height + 2 * border;
         var lum = new int[lw * lh];
-        var tinted = new bool[lw * lh]; // white mode: too colourful for white text; yellow mode: not yellow
+        var tint = new int[lw * lh]; // white mode: saturation (max − min channel); yellow mode: 1 when not yellow
         for (var y = 0; y < lh; y++)
         for (var x = 0; x < lw; x++)
         {
@@ -85,28 +90,78 @@ public sealed class InkMask(int width, int height, bool[] ink)
                 // Yellow is drawn at about 0.68 of white's brightness (139 where white text is 203): scaled up, the
                 // shadow test keeps the same pixels as for white text, so the letters match the pickup font.
                 lum[i] = Math.Min(255, low * 147 / 100);
-                tinted[i] = Math.Abs(rd - g) > Math.Max(10, Math.Max(rd, g) / 8) || b * 20 > low * 9;
+                tint[i] = Math.Abs(rd - g) > Math.Max(10, Math.Max(rd, g) / 8) || b * 20 > low * 9 ? 1 : 0;
             }
             else
             {
                 lum[i] = (rd * 77 + g * 150 + b * 29) >> 8;
-                // The text is white (fading into the background): grass, hay and leaves are far more colourful.
-                tinted[i] = lum[i] - (Math.Max(rd, Math.Max(g, b)) - Math.Min(rd, Math.Min(g, b))) < minWhiteness;
+                tint[i] = Math.Max(rd, Math.Max(g, b)) - Math.Min(rd, Math.Min(g, b));
             }
         }
         int Lum(int x, int y) => lum[(y + border) * lw + x + border];
+        int Tint(int x, int y) => tint[(y + border) * lw + x + border];
+        bool Shadowed(int x, int y, int l, int contrast) =>
+            l - Lum(x + 1, y + 1) >= contrast || (l - Lum(x + 1, y) >= contrast && l - Lum(x, y + 1) >= contrast);
 
+        var fade = Fade(r, yellow, Lum, Tint, Shadowed);
         var mask = new bool[r.Width * r.Height];
         for (var y = 0; y < r.Height; y++)
-        for (var x = 0; x < r.Width; x++)
         {
-            if (r.X + x + 1 >= frame.Width || r.Y + y + 1 >= frame.Height) continue;
-            var l = Lum(x, y);
-            if (l < minLuminance || tinted[(y + border) * lw + x + border]) continue;
-            mask[y * r.Width + x] = l - Lum(x + 1, y + 1) >= minContrast ||
-                                    (l - Lum(x + 1, y) >= minContrast && l - Lum(x, y + 1) >= minContrast);
+            // A faded line (about to disappear, or a dim yellow line) has its text and its contrast scaled down
+            // together: so are the thresholds, for its rows only. Rows of full-strength text are read as before.
+            var f = fade[y];
+            int floor = (int)(minLuminance * f), contrast = (int)(minContrast * f), whiteness = (int)(minWhiteness * f);
+            for (var x = 0; x < r.Width; x++)
+            {
+                if (r.X + x + 1 >= frame.Width || r.Y + y + 1 >= frame.Height) continue;
+                var l = Lum(x, y);
+                if (l < floor) continue;
+                // The text is white (fading into the background): grass, hay and leaves are far more colourful.
+                if (yellow ? Tint(x, y) != 0 : l - Tint(x, y) < whiteness) continue;
+                mask[y * r.Width + x] = Shadowed(x, y, l, contrast);
+            }
         }
         return new InkMask(r.Width, r.Height, mask);
+    }
+
+    /// <summary>Full-strength text: the brightness 1 in 10 of a line's text pixels reach (white ≈ 203, yellow scaled to it).</summary>
+    public static int FullTextLevel = 190;
+
+    /// <summary>The faintest line read: thresholds are never scaled below this share.</summary>
+    public static double MinFade = 0.5;
+
+    /// <summary>
+    /// Per row of the region, how faded the text around it is (1 = full strength): the brightness that 1 in 10 of the
+    /// pixels standing out from their shadow reach, in the line-high band of rows around it, against
+    /// <see cref="FullTextLevel"/>. Pixels too colourful for text don't count. Rows with too few such pixels, or
+    /// with text (or scenery) bright enough, keep 1.
+    /// </summary>
+    private static double[] Fade(PixelRect r, bool yellow, Func<int, int, int> lum, Func<int, int, int> tint,
+        Func<int, int, int, int, bool> shadowed)
+    {
+        const int half = 5, minPixels = 25;
+        var rows = new int[r.Height][];
+        for (var y = 0; y < r.Height; y++)
+        {
+            var hist = rows[y] = new int[256];
+            for (var x = 0; x < r.Width - 1; x++)
+            {
+                var l = lum(x, y);
+                if (l < 25 || (yellow ? tint(x, y) != 0 : tint(x, y) * 2 > l)) continue;
+                if (shadowed(x, y, l, Math.Max(12, l / 3))) hist[l]++;
+            }
+        }
+        var fade = new double[r.Height];
+        var sum = new int[256];
+        for (var y = 0; y < r.Height; y++)
+        {
+            Array.Clear(sum);
+            for (var k = Math.Max(0, y - half); k <= Math.Min(r.Height - 1, y + half); k++)
+                for (var v = 0; v < 256; v++) sum[v] += rows[k][v];
+            var total = sum.Sum();
+            fade[y] = total < minPixels ? 1 : Math.Clamp((double)Percentile(sum, total, 0.9) / FullTextLevel, MinFade, 1);
+        }
+        return fade;
     }
 
     private static int Percentile(int[] histogram, int total, double p)

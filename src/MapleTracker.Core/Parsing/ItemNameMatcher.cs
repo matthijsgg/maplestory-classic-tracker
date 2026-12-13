@@ -88,6 +88,30 @@ public static class ItemNameMatcher
         return best is not null && bestCost <= budget && second - bestCost >= Gap ? best : null;
     }
 
+    /// <summary>
+    /// The <paramref name="count"/> known names closest to <paramref name="reading"/> (by the same distance as <see cref="Snap"/>,
+    /// with no budget or margin): candidates for a closer look at the pixels. A reading may have lost its first letters.
+    /// </summary>
+    public static IReadOnlyList<string> Closest(string reading, IEnumerable<string> names, int count)
+    {
+        var read = Clean(reading, out var cutShort);
+        if (Known(read) < 2) return [];
+        var cutAnywhere = read[0] is '?' or 'I' || char.IsLower(read[0]);
+        var cutEnd = cutShort;
+        var best = new List<(string Name, int Cost)>(count + 1);
+        var limit = int.MaxValue;
+        foreach (var name in names.Select(n => n.Trim()).Where(n => n.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            var cost = Cost(read, name, cutAnywhere, cutAtWord: true, cutEnd, limit);
+            if (cost >= limit) continue;
+            var at = best.FindIndex(b => b.Cost > cost);
+            best.Insert(at < 0 ? best.Count : at, (name, cost));
+            if (best.Count > count) best.RemoveAt(count);
+            if (best.Count == count) limit = best[^1].Cost + 1;
+        }
+        return best.Select(b => b.Name).ToList();
+    }
+
     /// <summary>Letters and digits read, '?' not counted.</summary>
     private static int Known(string s) => s.Count(char.IsLetterOrDigit);
 

@@ -97,6 +97,13 @@ public sealed class TrackerEngine
     public SlotIconSource? SlotIcons { get; set; }
     private QuickSlotPanel? _quickSlots;
 
+    /// <summary>The game data's item names by tab, to read the pickup log's item names as (see <see cref="PickupLogReader.ItemNames"/>).</summary>
+    public Func<IReadOnlyDictionary<string, IReadOnlyCollection<string>>?>? ItemNames
+    {
+        get => _pickups.ItemNames;
+        set => _pickups.ItemNames = value;
+    }
+
     private StatusBarLayout? _layout;
     private TextLine? _minimapTitle;
     private TextWord? _mesoLabel;
@@ -221,6 +228,7 @@ public sealed class TrackerEngine
             _windowSize = (client.Width, client.Height);
             _frameSize = (view.Width, view.Height);
             _stretch = StretchModel.For(client.Width, client.Height, view.Width, view.Height);
+            _pickups.Stretch = _stretch;
             _layout = null; // resized: find everything again
         }
         var (w, h) = _frameSize;

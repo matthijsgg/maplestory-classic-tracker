@@ -68,9 +68,13 @@ public static class GlyphFeatureExtractor
 /// Unknown shapes come out as '?', so a misread never silently turns into a digit.
 /// Glyphs shorter than <paramref name="separatorMaxRelHeight"/> of the line are not matched: low ones are
 /// '.', high ones <paramref name="smallHigh"/> (an apostrophe in text, unknown in numbers).
+/// <para>
+/// With <paramref name="minMargin"/>, a glyph is also '?' when a template of another character is almost as close
+/// as the best one (closer than best + minMargin): it lies between two characters, and either could be wrong.
+/// </para>
 /// </summary>
 public sealed class GlyphClassifier(IReadOnlyList<GlyphTemplate> templates, double maxDistance = 0.30,
-    float separatorMaxRelHeight = GlyphFeatureExtractor.SeparatorMaxRelHeight, char smallHigh = '?')
+    float separatorMaxRelHeight = GlyphFeatureExtractor.SeparatorMaxRelHeight, char smallHigh = '?', double minMargin = 0)
 {
     public IReadOnlyList<GlyphTemplate> Templates => templates;
 
@@ -80,11 +84,27 @@ public sealed class GlyphClassifier(IReadOnlyList<GlyphTemplate> templates, doub
     /// <summary>
     /// The pickup log's font (letters, digits and punctuation seen so far). Its threshold is tight: correct
     /// matches are ≤ 0.10, while characters without a template land on a look-alike at ≥ 0.17 (a 3 on 2, a 0
-    /// on 9), and must come out as '?' so an amount is dropped instead of misread.
+    /// on 9), and must come out as '?' so an amount is dropped instead of misread. A glyph about as close to two
+    /// characters is '?' too (<see cref="PickupMinMargin"/>).
     /// </summary>
-    public static GlyphClassifier LoadPickupFont() =>
-        new(LoadTemplates("pickup-font.json"), maxDistance: 0.13, separatorMaxRelHeight: PickupSeparatorMaxRelHeight,
-            smallHigh: '\'');
+    public static GlyphClassifier LoadPickupFont(double minMargin = PickupMinMargin) =>
+        PickupFont(LoadTemplates("pickup-font.json"), minMargin);
+
+    /// <summary>A classifier with the pickup font's settings over other templates (scoring, calibration).</summary>
+    public static GlyphClassifier PickupFont(IReadOnlyList<GlyphTemplate> templates, double minMargin = PickupMinMargin) =>
+        new(templates, maxDistance: 0.13, separatorMaxRelHeight: PickupSeparatorMaxRelHeight, smallHigh: '\'',
+            minMargin: minMargin);
+
+    /// <summary>
+    /// How much closer the best character must be than any other; 0 is off. Measured with "Calibrate score" (2026-12-12):
+    /// over the clean live glyphs in the font file 0.03 turns the one wrong read (a g read as q) into '?' and loses no
+    /// right one, but over scenery it costs more than it saves. Of 279 lines in 160 diag frames, 15 read differently,
+    /// almost all a right letter turned '?' ("received" → "rece?ved", "gained" → "g?ined"), and both recordings counted
+    /// fewer messages right (456 against 461 of 508 live) with more extra (73 against 67). The status font has none
+    /// either: its digits sit closer together (0.06 already loses 1 in 7), and a misread there is caught by the EXP
+    /// and % check.
+    /// </summary>
+    public const double PickupMinMargin = 0;
 
     /// <summary>For the pickup font, relative to the whole line (ascenders to descenders).</summary>
     public const float PickupSeparatorMaxRelHeight = 0.3f;
@@ -111,13 +131,23 @@ public sealed class GlyphClassifier(IReadOnlyList<GlyphTemplate> templates, doub
             return f.RelTop > 0.4f ? ('.', 0) : (smallHigh, smallHigh == '?' ? 1 : 0); // low and small: '.' or ','
 
         var best = ('?', double.MaxValue);
+        var second = double.MaxValue; // the closest template of another character
         foreach (var t in templates)
         {
             var d = Distance(f, t);
-            if (d < best.Item2) best = (t.Char, d);
+            if (d < best.Item2)
+            {
+                if (!SameShape(t.Char, best.Item1)) second = best.Item2;
+                best = (t.Char, d);
+            }
+            else if (d < second && !SameShape(t.Char, best.Item1)) second = d;
         }
-        return best.Item2 <= maxDistance ? best : ('?', best.Item2);
+        if (best.Item2 > maxDistance) return ('?', best.Item2);
+        return second - best.Item2 < minMargin ? ('?', best.Item2) : best;
     }
+
+    /// <summary>A capital I and a small l are the same bar in the pickup font (see <see cref="GlyphLine.BarsToLetters"/>).</summary>
+    private static bool SameShape(char a, char b) => a == b || a is 'I' or 'l' && b is 'I' or 'l';
 
     public static double Distance(GlyphFeatures f, GlyphTemplate t)
     {

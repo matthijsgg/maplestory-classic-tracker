@@ -21,17 +21,40 @@ using MapleTracker.Vision.Readers;
 //       --sheet draws the bottom rows of those reads into numbered PNG pages, for writing truth.json;
 //       --draft-truth writes the replay's count as a draft truth.json (when there is none) to correct by hand;
 //       --write-baseline stores the current score in truth.json, which the replay test then holds it to.
+//   lines [--save <file>] [--against <file>] [--sheets <prefix>]
+//       Reads the pickup log of every diag frame in samples/ as the tracker does and scores it against the
+//       frames' pickup-truth.json (see Lines.cs); --against lists the rows that read differently than a --save.
+//   score [--margin <m>] [--no-recordings]
+//       Scores the glyph reader, to compare a change with what it replaces (see Score.cs): the live glyphs in the
+//       font files, each read without its own screenshot's templates; the manifest's lines in samples/ at 1366Ã—768
+//       and stretched as in the 1920Ã—1080 mode; and every recording in samples/user/recordings with a truth.json.
+//       --margin sets the pickup font's minimum margin (default: the app's).
 //   build <manifest.json> <out.json>
 //       Builds digit templates from screenshots whose status-bar text is known.
 //       Manifest: [{ "image": "path", "hp": "[332/562]", "mp": "[540/838]", "exp": "23,785[69.30%]" }]
 //       Each string must list exactly the characters the reader cuts out of that field (labels included,
 //       when they are white). Use "inspect --glyphs" to see them.
 
-if (args.Length < 2)
+if (args.Length < 2 && args.FirstOrDefault() is not ("score" or "lines" or "typeface" or "words" or "items-fetch" or "names"))
 {
     Console.WriteLine("usage: inspect <image> [--ocr] [--glyphs] [--templates f.json] | build <manifest.json> <out.json>");
     return 1;
 }
+
+// Experiments with the ink mask's fade scaling (see InkMask.ShadowedText), for any command.
+if (args.SkipWhile(a => a != "--min-fade").Skip(1).FirstOrDefault() is { } minFadeArg)
+    MapleTracker.Vision.Glyphs.InkMask.MinFade = double.Parse(minFadeArg, System.Globalization.CultureInfo.InvariantCulture);
+
+// Needs Windows OCR only for recordings: it makes its own engine, only when there are recordings to replay.
+Sentences.Configure(args);
+if (args[0] == "score") return await Score.RunAsync(args);
+if (args[0] == "lines") return await Lines.RunAsync(args);
+if (args[0] == "truth-add") return Lines.AddTruth(args);
+if (args[0] == "words-probe") return await Words.ProbeAsync(args);
+if (args[0] == "typeface") return Words.Typeface(args);
+if (args[0] == "words") return await Words.RunAsync(args);
+if (args[0] == "words-show") return await Words.ShowAsync(args);
+if (args[0] == "items-fetch") return await ItemNames.FetchAsync();
 
 // --lang nl-NL: use that installed OCR language instead of the one the app would pick.
 var finder = new TextFinder(args.SkipWhile(a => a != "--lang").Skip(1).FirstOrDefault());
@@ -221,7 +244,7 @@ switch (args[0])
         // A pickup-log recording (tray menu "Record pickup log"), replayed with the current reader and tracker.
         var dir = args[1];
         var result = await MapleTracker.Vision.Diagnostics.PickupReplay.RunAsync(dir, ocr: finder,
-            keepCrops: args.Contains("--sheet"));
+            keepCrops: args.Contains("--sheet"), stretch: Sentences.Stretch(args), itemNames: Sentences.Names(args));
         string? previous = null;
         foreach (var s in result.Steps)
         {
@@ -235,7 +258,26 @@ switch (args[0])
         if (result.AtEnd.Count > 0)
             Console.WriteLine($"at the end: {string.Join(", ", result.AtEnd.Select(MapleTracker.Core.Diagnostics.PickupScore.Describe))}");
         var all = result.Counted;
-        Console.WriteLine($"{result.Steps.Count} reads, {all.Count} counted");
+        Console.WriteLine($"{result.Steps.Count} reads, {all.Count} counted; grid phases " +
+                          string.Join(", ", result.Steps.GroupBy(s => s.Grid).Select(g => $"{g.Key}: {g.Count()}")));
+
+        // What each read counted, to compare two versions of the reader: --save writes it, --against lists the
+        // messages only one of them counted (lined up in order, so a message counted a read later is no change).
+        var countedNow = result.Steps.SelectMany(s => s.Counted.Select(e =>
+            (Step: s.Record.Index, Event: MapleTracker.Core.Diagnostics.PickupScore.Describe(e)))).ToList();
+        if (args.SkipWhile(a => a != "--against").Skip(1).FirstOrDefault() is { } againstFile)
+        {
+            var before = File.ReadAllLines(againstFile).Select(l => l.Split('\t', 2))
+                .Select(p => (Step: int.Parse(p[0]), Event: p[1])).ToList();
+            var (gone, added) = CountedDiff(before, countedNow);
+            foreach (var (step, e, sign) in gone.Select(g => (g.Step, g.Event, '-')).Concat(added.Select(a => (a.Step, a.Event, '+')))
+                         .OrderBy(x => x.Step))
+                Console.WriteLine($" {sign} #{step:00000} {e}   read then: " +
+                                  string.Join(" | ", result.Steps.First(s => s.Record.Index >= step).Lines.Select(l => $"{l.Row}:{l.Text}")));
+            Console.WriteLine($"against {Path.GetFileName(againstFile)}: {added.Count} counted only now (+), {gone.Count} only then (-)");
+        }
+        if (args.SkipWhile(a => a != "--save").Skip(1).FirstOrDefault() is { } saveFile)
+            File.WriteAllLines(saveFile, countedNow.Select(c => $"{c.Step}\t{c.Event}"));
 
         var live = result.Steps.SelectMany(s => s.Record.Counted)
             .Select(MapleTracker.Core.Diagnostics.PickupScore.ParseDescription).OfType<MapleTracker.Core.Parsing.PickupEvent>().ToList();
@@ -274,9 +316,26 @@ switch (args[0])
         return 1;
 }
 
+// The messages only one of two counts has, after lining both up in order (longest common subsequence).
+static (List<(int Step, string Event)> Gone, List<(int Step, string Event)> Added) CountedDiff(
+    List<(int Step, string Event)> a, List<(int Step, string Event)> b)
+{
+    var lcs = new int[a.Count + 1, b.Count + 1];
+    for (var i = a.Count - 1; i >= 0; i--)
+    for (var j = b.Count - 1; j >= 0; j--)
+        lcs[i, j] = a[i].Event == b[j].Event ? lcs[i + 1, j + 1] + 1 : Math.Max(lcs[i + 1, j], lcs[i, j + 1]);
+    var (gone, added) = (new List<(int, string)>(), new List<(int, string)>());
+    int x = 0, y = 0;
+    while (x < a.Count || y < b.Count)
+    {
+        if (x < a.Count && y < b.Count && a[x].Event == b[y].Event) { x++; y++; }
+        else if (y < b.Count && (x == a.Count || lcs[x, y + 1] >= lcs[x + 1, y])) added.Add(b[y++]);
+        else gone.Add(a[x++]);
+    }
+    return (gone, added);
+}
+
 // Where the tracker looks for the pickup log before it has seen any (no status bar known).
-static PixelRect PickupArea(Frame frame) =>
-    new PickupLogReader(new TextFinder(), new MapleTracker.Core.Parsing.PickupLogParser())
-        .SearchArea(frame.Width, frame.Height, null, DateTimeOffset.UtcNow);
+static PixelRect PickupArea(Frame frame) => PickupLogReader.DefaultSearch(frame.Width, frame.Height);
 
 internal sealed record PickupSample(string Image, List<string> Lines);

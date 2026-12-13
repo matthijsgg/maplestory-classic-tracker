@@ -8,7 +8,11 @@ namespace MapleTracker.Core.Tracking;
 /// Drawn in yellow: the party bonus ("Bonus EXP for PARTY (+2)"), or "You received EXP" for a kill by a party member
 /// (yours are white).
 /// </param>
-public sealed record PickupLogLine(int Row, string Text, bool Yellow = false);
+/// <param name="Unsure">
+/// Read, but not surely (a digit that barely beat another): like a reading with unknown characters, it counts only when
+/// another reading agrees, or as the best reading of a line that faded first.
+/// </param>
+public sealed record PickupLogLine(int Row, string Text, bool Yellow = false, bool Unsure = false);
 
 /// <summary>
 /// Counts each message of the pickup log once.
@@ -34,6 +38,9 @@ public sealed class PickupLogTracker(PickupLogParser parser, TimeProvider? time 
 
     private static readonly TimeSpan GoneAfter = TimeSpan.FromSeconds(1);
 
+    /// <summary>A log read with no line where an earlier one was moved on entirely when this many lines read cleanly.</summary>
+    private const int MovedOnCleanLines = 3;
+
     private readonly TimeProvider _time = time ?? TimeProvider.System;
     private Dictionary<int, Line> _lines = new();
     private int _read;
@@ -50,9 +57,16 @@ public sealed class PickupLogTracker(PickupLogParser parser, TimeProvider? time 
         var events = new List<(int Row, PickupEvent Event)>();
         _expWithoutBonus.Clear();
         var readings = current.GroupBy(c => c.Row).Select(g => g.First())
-            .Select(c => new Reading(c.Row, c.Text, parser.Parse(c.Text), c.Yellow)).ToList();
+            .Select(c => new Reading(c.Row, c.Text, parser.Parse(c.Text), c.Yellow, c.Unsure)).ToList();
 
         var shift = Shift(readings);
+        // The whole log moved on at once (as many new messages as it shows, between two reads): nothing read now is
+        // anywhere an earlier line could have moved to, and several lines read cleanly. Those clean lines are new messages,
+        // not misreads of the lines in their places (a line read with unknown characters may still be an old one, moved
+        // up further than the others' places tell).
+        var movedOn = _lines.Count > 0 && readings.Count(r => r.Clean) >= MovedOnCleanLines &&
+                      !readings.Any(r => Enumerable.Range(0, MaxShift + 1).Any(s =>
+                          _lines.TryGetValue(r.Row + s, out var l) && (l.Matches(r) || l.Previous?.Matches(r) == true)));
         var lines = _lines.ToDictionary(kv => kv.Key - shift, kv => kv.Value);
         foreach (var r in readings)
         {
@@ -75,8 +89,14 @@ public sealed class PickupLogTracker(PickupLogParser parser, TimeProvider? time 
                 lines[r.Row] = previous;
                 continue;
             }
+            // The same message with another number, where one of the two wasn't sure of it: a digit read two ways.
+            if (!line.Committed && line.SameButUnsureNumber(r))
+            {
+                line.Add(r, _read, now);
+                continue;
+            }
             if (line.Previous is null && !line.Committed) Commit(r.Row, line, events); // seen briefly, not counted yet
-            lines[r.Row] = new Line(r, _read, now) { Previous = line.Previous ?? line };
+            lines[r.Row] = new Line(r, _read, now) { Previous = movedOn && r.Clean ? null : line.Previous ?? line };
         }
 
         foreach (var (row, line) in lines.ToList())
@@ -180,10 +200,10 @@ public sealed class PickupLogTracker(PickupLogParser parser, TimeProvider? time 
         events.Add((row, ev));
     }
 
-    private sealed record Reading(int Row, string Text, PickupEvent? Event, bool Yellow = false)
+    private sealed record Reading(int Row, string Text, PickupEvent? Event, bool Yellow = false, bool Unsure = false)
     {
         /// <summary>Parsed, with every character recognised.</summary>
-        public bool Clean => Event is not null && !Text.Contains('?');
+        public bool Clean => Event is not null && !Text.Contains('?') && !Unsure;
 
         public bool SameLine(Reading other)
         {
@@ -230,6 +250,14 @@ public sealed class PickupLogTracker(PickupLogParser parser, TimeProvider? time 
         }
 
         public bool Matches(Reading r) => _readings.Any(x => x.SameLine(r));
+
+        /// <summary>
+        /// <paramref name="r"/> reads this line's message with another number, and either it or every reading of this line so far
+        /// was unsure of the number (<see cref="PickupLogLine.Unsure"/>).
+        /// </summary>
+        public bool SameButUnsureNumber(Reading r) =>
+            r.Event is { } b && (r.Unsure || _readings.All(x => x.Unsure || x.Event is null)) &&
+            _readings.Any(x => x.Event is { } a && Reading.SameEvent(a, b with { Amount = a.Amount }));
 
         /// <summary>Read in yellow more often than in white.</summary>
         public bool Yellow => _readings.Count(r => r.Yellow) * 2 > _readings.Count;
