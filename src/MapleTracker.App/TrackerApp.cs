@@ -10,6 +10,7 @@ using System.Windows.Threading;
 using MapleTracker.App.Overlay;
 using MapleTracker.Core;
 using MapleTracker.Core.CozyMarkets;
+using MapleTracker.Core.Diagnostics;
 using MapleTracker.Core.Hotkeys;
 using MapleTracker.Core.MeowDb;
 using MapleTracker.Core.GameData;
@@ -53,6 +54,7 @@ internal sealed class TrackerApp : Application
     private TrayIcon _tray = null!;
     private HotkeyManager _hotkeys = null!;
     private readonly RateHistory _trends = new();
+    private readonly AccuracyWatch _accuracy = new();
     private readonly Core.Streaming.StreamFiles _stream = new(Core.Streaming.StreamFiles.DefaultFolder);
     private bool _streamFailed; // told once that the stream files can't be written
     private GoalBook _goals = null!;
@@ -252,6 +254,13 @@ internal sealed class TrackerApp : Application
             },
             HotkeyActions.StatsWindow => () => SetStatsWindowShown(_statsWindow is not { IsVisible: true }, activate: false),
             HotkeyActions.RateWindow => () => SetRateWindow(RateSet.Next(_settings.Overlay.RateWindow)),
+            HotkeyActions.RecordPickupLog => () =>
+            {
+                SetRecording(_engine?.PickupRecording is null);
+                // Stopping is confirmed by RecordingStopped; starting shows nowhere else while playing.
+                if (_engine?.PickupRecording is not null)
+                    _tray.Notify("Recording the pickup log", "For 3 minutes, into the 'recordings' folder.");
+            },
             _ => null,
         };
     }
@@ -672,6 +681,7 @@ internal sealed class TrackerApp : Application
         _session = NewSession();
         _timers.SessionReset();
         _trends.Clear();
+        _accuracy.Reset();
         _mainWindow.HistoryChanged();
         RefreshStats();
         SaveGoals(); // goals move what this session added into what they carry
@@ -720,20 +730,40 @@ internal sealed class TrackerApp : Application
             SaveGoals();
         }
 
+        var accuracy = ObserveAccuracy(snapshot);
         var extras = new StatsExtras(eta, _trends.Exp, _trends.Mesos, _goalProgress, _icons.For,
-            RateSet.From(snapshot, _trends), _settings.Overlay.RateWindow);
+            RateSet.From(snapshot, _trends), _settings.Overlay.RateWindow, accuracy, accuracy is null ? null : RecordHint());
         var mobs = snapshot.MapName is { } map ? _gameData?.MobsOnMap(map) : null;
         var mapMobs = StatsContent.MapMobs(mobs, _gameData is not null, snapshot.MapName is not null);
         var trends = _settings.Overlay.ShowTrends;
         var compactLines = StatsContent.CompactLines(snapshot, timers, extras);
         _overlay.Refresh(StatsContent.Build(snapshot, mapMobs, _lastStatus, timers, maxLines: 8, extras, trends && !_settings.Overlay.Compact),
-            compactLines);
+            StatsContent.MarkInaccurate(compactLines, accuracy));
         WriteStream(compactLines, snapshot.At);
         if (_statsWindow is { IsVisible: true } w)
             w.Refresh(StatsContent.Build(snapshot, mapMobs, _lastStatus, timers, maxLines: 30, extras, trends, window: true), timers, _overlay.IsVisible, _lastStatus);
         _mainWindow.ShowLive(new LiveView(snapshot, _session.StartedAt, timers, _lastStatus, eta, _trends, _goalProgress));
         WriteDiagnostics(snapshot);
     }
+
+    /// <summary>
+    /// Whether the tracking is off now (<see cref="AccuracyWatch"/>): the panels then say so, so you know to record.
+    /// With diagnostics on, diag.log notes when that starts and ends.
+    /// </summary>
+    private AccuracyAlert? ObserveAccuracy(SessionSnapshot s)
+    {
+        var before = _accuracy.Alert;
+        var alert = _accuracy.Observe(s.At, AccuracyCounters.From(s));
+        if (_diagnostics && (alert is null) != (before is null))
+            AppendDiag(new { at = s.At, accuracy = alert?.Describe() ?? "ok again" });
+        return alert;
+    }
+
+    /// <summary>How to record the pickup log now, after the alert: "recording…", "record: F7" or the tray menu.</summary>
+    private string RecordHint() =>
+        _engine?.PickupRecording is not null ? "recording…"
+        : _hotkeys.TextFor(HotkeyActions.RecordPickupLog) is { } key ? $"record: {key}"
+        : "record: tray menu";
 
     /// <summary>
     /// The stream view (Display → Stream view): the chosen sections' compact lines, written to files in the data

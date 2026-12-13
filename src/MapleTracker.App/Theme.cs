@@ -173,6 +173,9 @@ internal enum RowKind
     /// <summary>A quiet hint or status line.</summary>
     Note,
 
+    /// <summary>A note in amber: the tracking is off (<see cref="Core.Diagnostics.AccuracyWatch"/>).</summary>
+    Warn,
+
     /// <summary>A trend line (sparkline) of the last hour, the full width of the section.</summary>
     Trend,
 
@@ -197,6 +200,7 @@ internal sealed record StatRow(RowKind Kind, string Label, string Value, string?
     public static StatRow Item(string count, string name, string? detail = null) => new(RowKind.Item, count, name, detail);
     public static StatRow Heading(string label, string value) => new(RowKind.Heading, label, value);
     public static StatRow Note(string text) => new(RowKind.Note, "", text);
+    public static StatRow Warn(string text) => new(RowKind.Warn, "", text);
 }
 
 /// <summary>Draws <see cref="StatRow"/>s into a two-column grid (labels, values).</summary>
@@ -284,11 +288,12 @@ internal static class StatRowsView
                 yield return Span(Overlay.DropGrid.Build(row.Cells ?? [], overlay: !row.Window, size));
                 break;
             case RowKind.Note:
+            case RowKind.Warn:
                 yield return Span(new TextBlock
                 {
                     Text = row.Value,
                     FontSize = size * 0.88,
-                    Foreground = Palette.TextMuted,
+                    Foreground = row.Kind == RowKind.Warn ? Palette.Warn : Palette.TextMuted,
                     TextWrapping = TextWrapping.Wrap,
                     Margin = new Thickness(0, size * 0.3, 0, 0),
                 });

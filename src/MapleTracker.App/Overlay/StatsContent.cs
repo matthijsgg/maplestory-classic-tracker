@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using MapleTracker.Core.Diagnostics;
 using MapleTracker.Core.Tracking;
 using MapleTracker.Vision;
 
@@ -8,7 +9,10 @@ namespace MapleTracker.App.Overlay;
 
 internal sealed record StatsSection(string Id, string Title, IReadOnlyList<StatRow> Rows);
 
-/// <summary>What the sections show besides the session itself: time to level, trend lines and goals.</summary>
+/// <summary>
+/// What the sections show besides the session itself: time to level, trend lines and goals, and whether the
+/// tracking is off now (<see cref="AccuracyWatch"/>) with how to start a recording (<paramref name="RecordHint"/>).
+/// </summary>
 internal sealed record StatsExtras(
     LevelEta? Eta = null,
     IReadOnlyList<TrendPoint>? ExpTrend = null,
@@ -16,7 +20,9 @@ internal sealed record StatsExtras(
     IReadOnlyList<GoalProgress>? Goals = null,
     Func<string, System.Windows.Media.ImageSource?>? Icons = null,
     RateSet? Rates = null,
-    RateWindow Window = RateWindow.Recent)
+    RateWindow Window = RateWindow.Recent,
+    AccuracyAlert? Accuracy = null,
+    string? RecordHint = null)
 {
     public static readonly StatsExtras None = new();
 
@@ -112,7 +118,7 @@ internal static class StatsContent
             profitRows.Add(StatRow.Note($"{p.UnpricedPotions} potion{(p.UnpricedPotions == 1 ? "" : "s")} unpriced: add a buy price in Prices"));
         foreach (var g in Goals(extras, expGoals: false)) profitRows.Add(StatRow.Stat("Goal", GoalText.Short(g)));
 
-        return
+        return WithAccuracy(
         [
             new("exp", "EXP", expRows),
             new("mesos", "Mesos", mesoRows),
@@ -121,7 +127,31 @@ internal static class StatsContent
             new("timers", "Timers", TimerRows(timers)),
             new("kills", "Kills", KillRows(s.Kills, exp.GainedSession, maxLines)),
             new("map", "Map", MapRows(s.MapName, mapMobs)),
-        ];
+        ], extras);
+    }
+
+    /// <summary>
+    /// While the tracking is off (<see cref="AccuracyWatch"/>), one quiet amber line at the end of each section it
+    /// affects: what is off, and how to record it.
+    /// </summary>
+    private static IReadOnlyList<StatsSection> WithAccuracy(IReadOnlyList<StatsSection> sections, StatsExtras extras)
+    {
+        if (extras.Accuracy is not { } alert) return sections;
+        return sections.Select(section =>
+        {
+            var issues = alert.Issues.Where(i => i.Section == section.Id).Select(i => i.Text).ToList();
+            if (issues.Count == 0) return section;
+            var text = "⚠ " + string.Join(" · ", issues) + (extras.RecordHint is { } hint ? " · " + hint : "");
+            return section with { Rows = [.. section.Rows, StatRow.Warn(text)] };
+        }).ToList();
+    }
+
+    /// <summary>The compact lines with a "⚠" after the sections whose tracking is off (overlay only, not the stream view).</summary>
+    public static IReadOnlyDictionary<string, string> MarkInaccurate(IReadOnlyDictionary<string, string> lines, AccuracyAlert? alert)
+    {
+        if (alert is null) return lines;
+        var off = alert.Issues.Select(i => i.Section).ToHashSet();
+        return lines.ToDictionary(l => l.Key, l => off.Contains(l.Key) ? l.Value + " · ⚠" : l.Value);
     }
 
     /// <summary>"5 min 1.2M · 1 h 1.1M · session 1.0M": one rate over all three windows, for the stats window.</summary>
