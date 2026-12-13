@@ -66,6 +66,7 @@ if ($DeltaFromGitHub) {
 
 $signArgs = if ($SignParams) { @('--signParams', $SignParams) } else { @() }
 vpk pack --packId $packId --packVersion $packVersion --packDir publish\MapleTracker --mainExe MapleTracker.exe --runtime win-x64 `
+    --icon src\MapleTracker.App\MapleTracker.ico `
     --packTitle MapleTracker --packAuthors matthijsgg --channel win -o $releases @signArgs
 if ($LASTEXITCODE -ne 0) { throw 'Packing the installer failed.' }
 
