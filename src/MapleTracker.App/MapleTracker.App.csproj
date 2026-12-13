@@ -11,10 +11,17 @@
     <AssemblyName>MapleTracker</AssemblyName>
     <RootNamespace>MapleTracker.App</RootNamespace>
     <ApplicationManifest>app.manifest</ApplicationManifest>
+    <!-- MapleTracker.exe's icon in Explorer, the taskbar and shortcuts. -->
+    <ApplicationIcon>MapleTracker.ico</ApplicationIcon>
     <StartupObject>MapleTracker.App.Program</StartupObject>
     <!-- WFO0003 is a WinForms-only suggestion; this is a WPF app that declares per-monitor DPI in its manifest. -->
     <NoWarn>$(NoWarn);WFO0003</NoWarn>
   </PropertyGroup>
+
+  <ItemGroup>
+    <!-- The installer, its uninstaller and updates (build.ps1 packs releases with Velopack's vpk). -->
+    <PackageReference Include="Velopack" Version="1.2.161" />
+  </ItemGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\MapleTracker.Core\MapleTracker.Core.csproj" />

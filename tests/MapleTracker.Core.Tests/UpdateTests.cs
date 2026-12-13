@@ -98,10 +98,11 @@ public sealed class UpdateTests
 
     [Theory]
     [InlineData("https://api.github.com/repos/matthijsgg/maplestory-classic-tracker/releases/latest", true)]
-    // Nothing is downloaded: not even this project's own release files.
-    [InlineData("https://github.com/matthijsgg/maplestory-classic-tracker/releases/download/v0.1.4/release-v0.1.4.zip", false)]
-    [InlineData("https://release-assets.githubusercontent.com/github-production-release-asset/1479030005/abc?sig=x", false)]
-    [InlineData("https://objects.githubusercontent.com/github-production-release-asset-2e65be/1/2?x=y", false)]
+    // An update: this project's own release files, and where github.com sends their downloads.
+    [InlineData("https://github.com/matthijsgg/maplestory-classic-tracker/releases/download/v1.0.0/releases.win.json", true)]
+    [InlineData("https://release-assets.githubusercontent.com/github-production-release-asset/1479030005/abc?sig=x", true)]
+    [InlineData("https://objects.githubusercontent.com/github-production-release-asset-2e65be/1/2?x=y", true)]
+    [InlineData("https://github.com/matthijsgg/maplestory-classic-tracker/releases/../../other/x/releases/download/v1/x", false)]
     [InlineData("https://api.github.com/repos/someone-else/project/releases/latest", false)]
     [InlineData("https://api.github.com/user", false)]
     [InlineData("https://api.github.com/repos/matthijsgg/maplestory-classic-tracker/releases/../../other/x/releases/latest", false)]

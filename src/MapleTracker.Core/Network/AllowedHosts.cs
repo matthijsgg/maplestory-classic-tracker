@@ -17,8 +17,13 @@ public static class AllowedHosts
         ["maplestory.io"] = null,
         // Free Market prices, with the player's own API key: CozyMarkets/CozyMarketsClient.cs.
         ["cozy.markets"] = null,
-        // New versions (Updates/UpdateClient.cs): asks which is this project's newest release. Nothing is downloaded.
+        // New versions (Updates/UpdateClient.cs): asks which is this project's newest release.
         ["api.github.com"] = $"/repos/{AppInfo.Repository}/releases/",
+        // The update itself, only when the player chooses to update: this project's own release files, nothing else on GitHub.
+        ["github.com"] = $"/{AppInfo.Repository}/releases/download/",
+        // Where github.com sends a release download: signed, short-lived links to the file itself.
+        ["objects.githubusercontent.com"] = "/github-production-release-asset",
+        ["release-assets.githubusercontent.com"] = "/github-production-release-asset",
     };
 
     public static IReadOnlyCollection<string> All => Hosts.Keys;

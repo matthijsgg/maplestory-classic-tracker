@@ -856,7 +856,8 @@ internal sealed class TrackerApp : Application
 
     /// <summary>
     /// Looks for a new version 15 seconds after start, then every half hour asks the client, which only sends a request
-    /// every 12 hours. A new version is only announced: the player downloads it from the release page.
+    /// every 12 hours. A new version is offered in <see cref="UpdateWindow"/>: nothing is downloaded until the player
+    /// chooses to update.
     /// </summary>
     private void StartUpdateChecks()
     {
@@ -900,7 +901,7 @@ internal sealed class TrackerApp : Application
             AppendDiag(new { at = DateTimeOffset.Now, kind = "UpdateCheck", result = result.ToString(), latest = _updates.Latest?.Version.ToString(), problem = _updates.Problem });
 
         if (result != UpdateCheck.Available || _updates.Latest is not { } release) return;
-        if (!manual && (_updates.IsSkipped(release) || !_updatesOffered.Add(release.Version))) return;
+        if (!manual && (_updates.IsSkipped(release) || _updates.InstallsOnExit == release.Version || !_updatesOffered.Add(release.Version))) return;
         _updatesOffered.Add(release.Version);
         OfferUpdate(release, activate: manual);
     }
@@ -922,7 +923,7 @@ internal sealed class TrackerApp : Application
             return;
         }
 
-        var window = new UpdateWindow(_updates, release) { ShowActivated = activate };
+        var window = new UpdateWindow(_updates, release, ExitForUpdate) { ShowActivated = activate };
         // Asked for from the main window: on top of it. Found on its own: a window of its own, with a taskbar button, so
         // it shows even while the main window is minimized.
         if (activate && _mainWindow.IsVisible) window.Owner = _mainWindow;
@@ -933,6 +934,16 @@ internal sealed class TrackerApp : Application
             _mainWindow.UpdatesChanged();
         };
         window.Show();
+    }
+
+    /// <summary>
+    /// "Update now": exits the usual way (the session is saved to History, settings are saved). False when the player
+    /// cancelled (the main window asks first when it has unsaved changes): the update then installs at the next exit.
+    /// </summary>
+    private bool ExitForUpdate()
+    {
+        RequestExit();
+        return _exiting;
     }
 
     private static void OpenDataFolder()

@@ -7,6 +7,11 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <!-- Updates/GitHubReleaseSource.cs. Keep its version the same as vpk's in build.ps1 and the release workflow. -->
+    <PackageReference Include="Velopack" Version="1.2.161" />
+  </ItemGroup>
+
+  <ItemGroup>
     <InternalsVisibleTo Include="MapleTracker.Core.Tests" />
   </ItemGroup>
 

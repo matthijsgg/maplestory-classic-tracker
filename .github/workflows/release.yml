@@ -1,4 +1,4 @@
-name: Build and Release Windows Executable
+name: Build and release the installer
 
 on:
   push:
@@ -22,29 +22,53 @@ jobs:
         with:
           dotnet-version: '10.0.x'
 
+      - name: Install vpk (Velopack's packer)
+        # Keep the same version as the Velopack package in src/MapleTracker.App/MapleTracker.App.csproj.
+        run: dotnet tool install -g vpk --version 1.2.161
+
       # A tag v0.1.4 builds version 0.1.4: the app compares it with the newest release to offer updates.
       # A manual run without a tag is a development build (0.0.0), which never looks for updates.
+      # A tag also downloads the previous release first, so this one gets a delta: the small download for installed copies.
+      #
+      # Code signing (recommended: SmartScreen stops warning once signed builds are known): add -SignParams '...' here,
+      # with the certificate set up in an earlier step. Unsigned builds work as they do now.
       - name: Run build script
         shell: pwsh
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          $version = if ('${{ github.ref_type }}' -eq 'tag') { '${{ github.ref_name }}' } else { '' }
-          ./build.ps1 -Version $version
+          if ('${{ github.ref_type }}' -eq 'tag') {
+            ./build.ps1 -Version '${{ github.ref_name }}' -DeltaFromGitHub
+          } else {
+            ./build.ps1
+          }
 
-      - name: Package release archive
+      # Only this version's files: the folder also holds the previous version's full package, used for the delta.
+      - name: List the release files
+        id: files
         shell: pwsh
-        run: Compress-Archive -Path "publish\MapleTracker" -DestinationPath "release-${{ github.ref_name }}.zip"
+        run: |
+          $dir = 'publish/Releases'
+          $names = @((Get-Content "$dir/assets.win.json" -Raw | ConvertFrom-Json).RelativeFileName) + 'releases.win.json', 'RELEASES'
+          $list = ($names | ForEach-Object { "$dir/$_" }) -join "`n"
+          "list<<EOF`n$list`nEOF" >> $env:GITHUB_OUTPUT
+          $list
 
       - name: Upload test artifact (manual runs only)
         if: github.event_name == 'workflow_dispatch'
         uses: actions/upload-artifact@v4
         with:
-          name: release-${{ github.ref_name }}
-          path: release-${{ github.ref_name }}.zip
+          name: installer-test-${{ github.run_number }}
+          path: ${{ steps.files.outputs.list }}
 
-      - name: Create GitHub Release and attach archive
+      - name: Create GitHub Release and attach the installer and update files
         if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v2
         with:
-          files: release-${{ github.ref_name }}.zip
+          files: ${{ steps.files.outputs.list }}
+          body: |
+            **New here?** Download **MapleTracker-win-Setup.exe** below and run it. It installs MapleTracker for your Windows account (no admin rights needed) and adds it to the Start menu.
+            Rather not install? Download **MapleTracker-win-Portable.zip**, unzip it anywhere and run MapleTracker.exe.
+            The `.nupkg` and `.json` files are for the updater: you don't need them.
           generate_release_notes: true
           overwrite_files: true

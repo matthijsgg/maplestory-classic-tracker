@@ -11,7 +11,9 @@ Unofficial and not affiliated with Nexon. **Work in progress:** see [Status](#st
   It can only send GET requests over HTTPS to hosts in `AllowedHosts.cs`: `maplestory.io` (game data, see
   [Data sources](#data-sources); can be switched off), `cozy.markets` (Free Market prices, only with your own API
   key), `meowdb.com` (off until NiaDB approves) and `api.github.com`, only to ask
-  which is this project's newest release ([Updates](#updates)). It never downloads or installs a program.
+  which is this project's newest release ([Updates](#updates)). Only when you choose to update does it download that
+  release's own files from `github.com` (which sends them on from `release-assets.githubusercontent.com` or
+  `objects.githubusercontent.com`), and nothing else from GitHub.
 
 Two tests enforce this on every build:
 - `NetworkIsolationTests` fails if any other file uses networking APIs.
@@ -40,32 +42,57 @@ there too, but the pickup log reads less well (about 3 in 4 lines a 1366×768 wi
 dotnet run --project src/MapleTracker.App
 ```
 
-To build ready-to-run versions for another Windows PC:
+To build the installer for another Windows PC (needs [vpk](https://velopack.io), Velopack's packer:
+`dotnet tool install -g vpk --version 1.2.161`):
 
 ```
 powershell -ExecutionPolicy Bypass -File .\build.ps1
 ```
 
-This makes `publish\MapleTracker\MapleTracker.exe` (one file, about 80 MB, needs nothing installed) and
-`publish\MapleTracker.zip` (about 6 MB, needs the .NET 10 Desktop Runtime). Add `-Version 0.1.4` to stamp a
-version; without it the build is a development build (0.0.0), which never looks for updates.
+This makes `publish\Releases\MapleTracker-win-Setup.exe` (the installer), `MapleTracker-win-Portable.zip` (the same
+program without installing) and the update files, and `publish\MapleTracker\` (the program itself; runs without .NET
+installed). Add `-Version 0.1.4` to stamp a version; without it the build is a development build (0.0.0), which never
+looks for updates.
+
+## Installing
+
+Download **[MapleTracker-win-Setup.exe](https://github.com/matthijsgg/maplestory-classic-tracker/releases/latest/download/MapleTracker-win-Setup.exe)**
+(always the newest version) and run it. It installs MapleTracker for your Windows account in
+`%LOCALAPPDATA%\MapleTracker`, with no admin rights, and adds it to the Start menu and the desktop. Uninstall it from
+Windows' *Installed apps*. Rather not install? Every release also has `MapleTracker-win-Portable.zip`: unzip it
+anywhere and run `MapleTracker.exe`.
+
+Windows SmartScreen may say "Windows protected your PC" the first time, because the installer isn't code-signed yet:
+click *More info* → *Run anyway*. The installer is made with [Velopack](https://velopack.io), an open-source installer
+for .NET programs.
 
 ## Updates
 
-A release's `MapleTracker.exe` asks GitHub which is the newest release 15 seconds after it starts and every 12 hours
-while it runs. When a newer one is out, it tells you: **Open release page**, **Not now** (asks again next start) or
-**Skip this version** (asks again when a newer one is out). It doesn't take the focus from the game when it asks.
+A release asks GitHub which is the newest release 15 seconds after it starts and every 12 hours while it runs. When a
+newer one is out, it asks (without taking the focus from the game):
 
-MapleTracker never downloads or installs anything itself. To update: download the new version from the release page,
-exit MapleTracker, and put the new `MapleTracker.exe` in place of the old one. Settings and data are in the data folder,
-not next to the exe, so they are kept. (Earlier versions downloaded and swapped in the new exe themselves; virus
-scanners flag a program that does that.)
+- **Update now**: downloads the update, closes MapleTracker and opens the new version a few seconds later. The session
+  is saved to History first, as on any exit.
+- **When I close MapleTracker**: downloads it now and installs it when you exit; the next start is the new version.
+- **Not now** (asks again next start) or **Skip this version** (asks again when a newer one is out).
+
+Nothing is downloaded until you choose to update, and then only that release's files on GitHub, through the same
+network gate as everything else. The download is usually a small *delta* (only what changed since your version); when
+you skipped versions, it's the full package (about 80 MB). [Velopack](https://velopack.io), the installer, checks each
+package's size and SHA-256 against the release's list before it installs anything; if the download fails or is
+cancelled, nothing changes. Settings and data are in the data folder, not next to the program, so they are kept.
+
+Only an installed copy updates itself. A copy from before the installer (a single `MapleTracker.exe`) or a development
+build says a new version is out and opens its release page: run `MapleTracker-win-Setup.exe` from there once, and delete
+the old exe. Your settings and data carry over.
 
 The main window's **Updates** tab shows the version, switches automatic checks off, and has *Check now*. Draft and
 pre-releases are never offered.
 
-**Releasing:** push a tag `v0.1.4`. The release workflow builds with that version (`build.ps1 -Version`) and
-attaches `release-v0.1.4.zip`, which the release page offers. Tags must be plain versions (`v1.2.3`).
+**Releasing:** push a tag `v0.1.4`. The release workflow downloads the previous release, builds this one with that
+version (`build.ps1 -Version 0.1.4 -DeltaFromGitHub`) and attaches the installer, the portable zip and the update
+files (`.nupkg`, `releases.win.json`, `RELEASES`) to the release. The update files include a *delta* from the previous
+version, the small download for installed copies. Tags must be plain versions (`v1.2.3`).
 
 - The **main window** opens at start. Its header shows whether the game is being read. The first pages on the left
   show what is tracked and update live: **Overview** (everything the tray menu does, a dashboard: EXP/h with its
