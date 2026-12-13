@@ -645,15 +645,50 @@ internal sealed partial class SettingsWindow : Window
         top.Children.Add(LeaveOutConsumables());
         top.Children.Add(ValueChoices());
 
-        // The grid scrolls itself, so this page fills the window instead of scrolling.
-        var body = new DockPanel { Margin = new Thickness(28, 22, 28, 22) };
-        var title = PageTitle("Prices");
-        DockPanel.SetDock(title, Dock.Top);
-        DockPanel.SetDock(top, Dock.Top);
-        body.Children.Add(title);
+        // The page scrolls, and the grid is as tall as the window (never less than a few rows), so on a small screen
+        // the options above scroll away and the grid still shows a full screen of rows that scroll inside it.
+        // The mouse wheel over the grid scrolls the page down until the grid fills the window, then the grid; and up
+        // the other way round.
+        var body = new StackPanel { Margin = new Thickness(28, 22, 28, 22) };
+        body.Children.Add(PageTitle("Prices"));
         body.Children.Add(top);
         body.Children.Add(_priceGrid);
-        return body;
+        var page = new ScrollViewer
+        {
+            Content = body,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+        };
+        page.SizeChanged += (_, _) => _priceGrid.Height = Math.Max(220, page.ActualHeight - body.Margin.Top - body.Margin.Bottom);
+        _priceGrid.PreviewMouseWheel += (_, e) =>
+        {
+            var inner = FirstChild<ScrollViewer>(_priceGrid);
+            var pageFirst = e.Delta < 0
+                ? page.VerticalOffset < page.ScrollableHeight - 0.5
+                : inner is null || inner.VerticalOffset <= 0;
+            if (!pageFirst) return;
+            page.ScrollToVerticalOffset(page.VerticalOffset - e.Delta * 0.4);
+            e.Handled = true;
+        };
+        return page;
+    }
+
+    /// <summary>The first element of type <typeparamref name="T"/> inside <paramref name="root"/>, breadth first.</summary>
+    private static T? FirstChild<T>(DependencyObject root) where T : DependencyObject
+    {
+        var queue = new Queue<DependencyObject>();
+        queue.Enqueue(root);
+        while (queue.Count > 0)
+        {
+            var node = queue.Dequeue();
+            for (var i = 0; i < VisualTreeHelper.GetChildrenCount(node); i++)
+            {
+                var child = VisualTreeHelper.GetChild(node, i);
+                if (child is T found) return found;
+                queue.Enqueue(child);
+            }
+        }
+        return null;
     }
 
     /// <summary>
