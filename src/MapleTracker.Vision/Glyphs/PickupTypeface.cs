@@ -13,7 +13,8 @@ public sealed class PickupTypeface
     /// <summary>A character's pixels, relative to the pen (x) and to the top of '(' (y, the top of the line's grid row).</summary>
     /// <param name="Advance">How far the pen moves on, in pixels (fractional).</param>
     /// <param name="Rows">The ink, '#' per pixel, top row first.</param>
-    public sealed record Glyph(char Char, double Advance, int Left, int Top, string[] Rows);
+    /// <param name="Width">The font's own (unhinted) advance: the game measures a long item name by it to cut it short.</param>
+    public sealed record Glyph(char Char, double Advance, int Left, int Top, string[] Rows, double Width = 0);
 
     private readonly Dictionary<char, Glyph> _glyphs;
 
@@ -55,6 +56,25 @@ public sealed class PickupTypeface
             pen += g.Advance;
         }
         return ink;
+    }
+
+    /// <summary>
+    /// The widest an item name is shown in the pickup log (in <see cref="Glyph.Width"/>s): a longer one is cut to its longest
+    /// start that fits and ends in "...". Seen cut: "Charm of the U..." (81.3, with its next letter 88.0), "Horny Mushroo..."
+    /// (82.0, 92.0), "Green Mushroo..." (83.4, 93.4); seen whole: "Wild Boar Tooth" (86.0).
+    /// </summary>
+    public const double MaxNameWidth = 87;
+
+    /// <summary><paramref name="name"/> as the pickup log shows it: cut short with "..." when wider than <see cref="MaxNameWidth"/>.</summary>
+    public string ShownName(string name)
+    {
+        double width = 0;
+        for (var i = 0; i < name.Length; i++)
+        {
+            width += _glyphs.TryGetValue(name[i], out var g) ? g.Width : 0;
+            if (width > MaxNameWidth) return name[..i] + "...";
+        }
+        return name;
     }
 
     /// <summary>Each character of <paramref name="text"/> with its pen column (from pen position 0); spaces included.</summary>

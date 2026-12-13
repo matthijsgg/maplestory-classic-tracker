@@ -58,6 +58,29 @@ public sealed partial class PickupLogReader(TextFinder ocr, PickupLogParser pars
     /// <summary>A weakly fitting sentence counts only with text in the row above or below it.</summary>
     public static bool WeakNeedsNeighbour = true;
 
+    /// <summary>
+    /// The item names an item line can show (the game data's droppable items) by inventory tab ("Equip", "Use", "Etc", "Setup"),
+    /// or null for none known: the letters' reading of a name is replaced by the known name of the line's tab that, drawn, fits
+    /// the line best, when it fits clearly better than the next.
+    /// </summary>
+    public Func<IReadOnlyDictionary<string, IReadOnlyCollection<string>>?>? ItemNames { get; set; }
+
+    /// <summary>The inventory tab of an item line's end ("x1 earned. (Eqp)"), as the game data names it ("Equip").</summary>
+    private static string TabOf(string end)
+    {
+        var tab = end[(end.LastIndexOf('(') + 1)..].TrimEnd(')');
+        return tab == "Eqp" ? "Equip" : tab;
+    }
+
+    /// <summary>How many names closest to the letters' reading are drawn and compared.</summary>
+    public static int NameCandidates = 30;
+
+    /// <summary>A name is looked up only when the letters read at least this many of its letters.</summary>
+    public static int MinNameLetters = 4;
+
+    /// <summary>A drawn name is taken when it fits at least this well and beats the next best by <see cref="MinNameMargin"/>.</summary>
+    public static double MinNameFit = 0.1, MinNameMargin = 0.03;
+
     /// <summary>The rows (in the window) that line tops lie on, mod <see cref="ShadowTextLines.LinePitch"/>; null until learned.</summary>
     public int? GridPhase => _gridPhase;
 
@@ -202,6 +225,23 @@ public sealed partial class PickupLogReader(TextFinder ocr, PickupLogParser pars
                 {
                     notes.Add($"{top}: {r.Text} fit {r.Fit:0.000}, no name before it in \"{letters?.Text}\"");
                     continue;
+                }
+                // The known name that, drawn, fits best. A reading that starts with an unknown or small letter lost the
+                // name's first letters: its line may start further left than the letters saw ink.
+                if (name.Count(char.IsLetterOrDigit) >= MinNameLetters &&
+                    ItemNames?.Invoke() is { } byTab && byTab.TryGetValue(TabOf(r.Text), out var known) &&
+                    ItemNameMatcher.Closest(name, known, NameCandidates) is { Count: > 0 } candidates)
+                {
+                    var startSeen = char.IsUpper(name[0]) && name[0] != 'I';
+                    var fits = _sentences.FitNames(crop, area.X, area.Y, top, r.Text, candidates, letters?.Box.X, startSeen);
+                    if (fits.Count > 0)
+                    {
+                        var margin = fits[0].Fit - (fits.Count > 1 ? fits[1].Fit : 0);
+                        var take = fits[0].Fit >= MinNameFit && margin >= MinNameMargin;
+                        notes.Add($"{top}: name \"{name}\" -> " + string.Join(", ", fits.Take(3).Select(f => $"{f.Name} {f.Fit:0.000}")) +
+                                  (take ? "" : " (not taken)"));
+                        if (take) name = fits[0].Name;
+                    }
                 }
                 text = name + " " + r.Text;
             }

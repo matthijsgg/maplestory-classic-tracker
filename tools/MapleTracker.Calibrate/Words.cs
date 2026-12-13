@@ -21,8 +21,24 @@ internal static class Sentences
             var v = fits.Split(',').Select(s => double.Parse(s, System.Globalization.CultureInfo.InvariantCulture)).ToArray();
             (PickupLogReader.SureSentenceFit, PickupLogReader.MinSentenceFit, PickupLogReader.MinSentenceMargin) = (v[0], v[1], v[2]);
         }
+        if (Score.Option(args, "--name-fit") is { } nf)
+        {
+            var v = nf.Split(',').Select(s => double.Parse(s, System.Globalization.CultureInfo.InvariantCulture)).ToArray();
+            (PickupLogReader.MinNameFit, PickupLogReader.MinNameMargin) = (v[0], v[1]);
+        }
         if (Score.Option(args, "--digit-margin") is { } dm)
             PickupLogReader.MinDigitMargin = double.Parse(dm, System.Globalization.CultureInfo.InvariantCulture);
+    }
+
+    private static IReadOnlyDictionary<string, IReadOnlyCollection<string>>? _names;
+    private static bool _namesLoaded;
+
+    /// <summary>The droppable item names of the cached item list (items-fetch) by tab, unless --no-names; null without them.</summary>
+    public static IReadOnlyDictionary<string, IReadOnlyCollection<string>>? Names(string[] args)
+    {
+        if (args.Contains("--no-names")) return null;
+        if (!_namesLoaded) (_names, _namesLoaded) = (ItemNames.Load(), true);
+        return _names;
     }
 
     public static StretchModel? Stretch(string[] args) =>
@@ -177,7 +193,7 @@ internal static class Words
         {
             // What the tracker's reader makes of the whole crop, and each row's sentence.
             var logReader = new PickupLogReader(new MapleTracker.Vision.Ocr.TextFinder(), new MapleTracker.Core.Parsing.PickupLogParser())
-                { Stretch = Sentences.Stretch(args) };
+                { Stretch = Sentences.Stretch(args), ItemNames = () => Sentences.Names(args) };
             var lines = await logReader.ReadAreaAsync(crop, area, 1366, frameHeight, DateTimeOffset.UnixEpoch);
             foreach (var l in lines) Console.WriteLine($"  line {l.Row}: {l.Text}{(l.Yellow ? " [yellow]" : "")}");
             foreach (var s in logReader.LastSentences) Console.WriteLine($"  sentence {s}");
@@ -264,10 +280,11 @@ internal static class Words
         {
             // Hinted, whole-pixel advances: how far c moves a bar drawn after it.
             var advance = (double)(Ink("|" + c + "|", font).Max(p => p.X) - Ink("||", font).Max(p => p.X));
+            var width = Math.Round(UnhintedWidth(c, font), 3);
             var ink = c == ' ' ? [] : Ink(c.ToString(), font);
             if (ink.Count == 0)
             {
-                glyphs.Add(new PickupTypeface.Glyph(c, advance, 0, 0, []));
+                glyphs.Add(new PickupTypeface.Glyph(c, advance, 0, 0, [], width));
                 continue;
             }
             int left = ink.Min(p => p.X), top = ink.Min(p => p.Y), right = ink.Max(p => p.X), bottom = ink.Max(p => p.Y);
@@ -275,9 +292,21 @@ internal static class Words
             var rows = Enumerable.Range(top, bottom - top + 1)
                 .Select(y => new string(Enumerable.Range(left, right - left + 1).Select(x => set.Contains((x, y)) ? '#' : '.').ToArray()))
                 .ToArray();
-            glyphs.Add(new PickupTypeface.Glyph(c, advance, left - InkOrigin, top - parenTop, rows));
+            glyphs.Add(new PickupTypeface.Glyph(c, advance, left - InkOrigin, top - parenTop, rows, width));
         }
         return glyphs;
+    }
+
+    /// <summary>The font's own advance of <paramref name="c"/>, unhinted: what the game measures a name by to cut it.</summary>
+    private static double UnhintedWidth(char c, Font font)
+    {
+        using var bmp = new Bitmap(10, 10);
+        using var g = Graphics.FromImage(bmp);
+        g.TextRenderingHint = TextRenderingHint.AntiAlias;
+        using var format = (StringFormat)StringFormat.GenericTypographic.Clone();
+        format.FormatFlags |= StringFormatFlags.MeasureTrailingSpaces;
+        // Two of them less one: no rounding at the ends.
+        return g.MeasureString(new string(c, 2), font, 1000, format).Width - g.MeasureString(c.ToString(), font, 1000, format).Width;
     }
     /// <summary>Where <see cref="Ink"/> puts the pen.</summary>
     private const int InkOrigin = 2;

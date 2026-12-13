@@ -300,6 +300,7 @@ internal sealed class TrackerApp : Application
         _engine = engine;
         engine.Suspended = _overlay.EditMode;
         engine.SlotIcons = new Vision.Readers.SlotIconSource(() => _gameData);
+        engine.ItemNames = () => _gameData?.DropNamesByTab;
         engine.PickupRecordingStopped += r => Dispatcher.BeginInvoke(() => RecordingStopped(r));
         SetDiagnostics(_diagnostics);
 

@@ -35,7 +35,7 @@ using MapleTracker.Vision.Readers;
 //       Each string must list exactly the characters the reader cuts out of that field (labels included,
 //       when they are white). Use "inspect --glyphs" to see them.
 
-if (args.Length < 2 && args.FirstOrDefault() is not ("score" or "lines" or "typeface" or "words"))
+if (args.Length < 2 && args.FirstOrDefault() is not ("score" or "lines" or "typeface" or "words" or "items-fetch" or "names"))
 {
     Console.WriteLine("usage: inspect <image> [--ocr] [--glyphs] [--templates f.json] | build <manifest.json> <out.json>");
     return 1;
@@ -54,6 +54,7 @@ if (args[0] == "words-probe") return await Words.ProbeAsync(args);
 if (args[0] == "typeface") return Words.Typeface(args);
 if (args[0] == "words") return await Words.RunAsync(args);
 if (args[0] == "words-show") return await Words.ShowAsync(args);
+if (args[0] == "items-fetch") return await ItemNames.FetchAsync();
 
 // --lang nl-NL: use that installed OCR language instead of the one the app would pick.
 var finder = new TextFinder(args.SkipWhile(a => a != "--lang").Skip(1).FirstOrDefault());
@@ -243,7 +244,7 @@ switch (args[0])
         // A pickup-log recording (tray menu "Record pickup log"), replayed with the current reader and tracker.
         var dir = args[1];
         var result = await MapleTracker.Vision.Diagnostics.PickupReplay.RunAsync(dir, ocr: finder,
-            keepCrops: args.Contains("--sheet"), stretch: Sentences.Stretch(args));
+            keepCrops: args.Contains("--sheet"), stretch: Sentences.Stretch(args), itemNames: Sentences.Names(args));
         string? previous = null;
         foreach (var s in result.Steps)
         {

@@ -109,7 +109,9 @@ internal static class Lines
     /// <summary>One frame's log as the tracker reads it, by row; a yellow EXP line is a party member's kill.</summary>
     private static async Task<List<(int Row, Read Read)>> ReadFrame(Frame frame, TextFinder ocr, PickupLogParser parser)
     {
-        var reader = new PickupLogReader(ocr, parser) { Stretch = Sentences.Stretch(Environment.GetCommandLineArgs()) };
+        var args = Environment.GetCommandLineArgs();
+        var names = Sentences.Names(args);
+        var reader = new PickupLogReader(ocr, parser) { Stretch = Sentences.Stretch(args), ItemNames = () => names };
         var lines = await reader.ReadAsync(frame, null, DateTimeOffset.UnixEpoch);
         var grid = reader.GridPhase ?? ShadowTextLines.DefaultGridPhase(frame.Height);
         var result = new List<(int, Read)>();
@@ -239,7 +241,15 @@ internal static class Lines
         if (nameExact) return true;
         var (a, b) = (PickupScore.ParseDescription(label), PickupScore.ParseDescription(read));
         if (a is null || b is null || a.Kind != b.Kind || a.Amount != b.Amount) return false;
-        return a.Kind != PickupKind.Item || FuzzyText.SameName(a.ItemName!, b.ItemName!, allowCutStart: true);
+        if (a.Kind != PickupKind.Item) return true;
+        // The truth has a long name as the log shows it, cut short ("Horny Mushroo"): the full name read is that item.
+        if (PickupTypeface.Embedded()?.ShownName(b.ItemName!) is { } shown && shown.EndsWith("...") &&
+            string.Equals(shown[..^3].TrimEnd(), a.ItemName!.TrimEnd('.', ' '), StringComparison.OrdinalIgnoreCase))
+        {
+            nameExact = true;
+            return true;
+        }
+        return FuzzyText.SameName(a.ItemName!, b.ItemName!, allowCutStart: true);
     }
 
     private const int Scale = 3, CropWidth = 340, PerPage = 14, Gutter = 120, TextWidth = 520;

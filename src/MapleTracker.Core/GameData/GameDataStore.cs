@@ -46,7 +46,14 @@ public sealed class GameDataStore
             .ToDictionary(g => g.Key, g => g.OrderByDescending(i => i.CanDrop).ThenBy(i => i.Id).First(), StringComparer.OrdinalIgnoreCase);
         _mapsByKey = maps.GroupBy(m => MapNames.Key(m.Name)).ToDictionary(g => g.Key, g => g.ToList());
         DropNames = items.Where(i => i.CanDrop).Select(i => i.Name).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        DropNamesByTab = DropNamesByTabOf(items);
     }
+
+    /// <summary>The names of the items that can drop, by the inventory tab they go to ("Equip", "Use", "Etc", "Setup").</summary>
+    public static IReadOnlyDictionary<string, IReadOnlyCollection<string>> DropNamesByTabOf(IEnumerable<GameItem> items) =>
+        items.Where(i => i.CanDrop).GroupBy(i => i.Category)
+            .ToDictionary(g => g.Key,
+                g => (IReadOnlyCollection<string>)g.Select(i => i.Name).Distinct(StringComparer.OrdinalIgnoreCase).ToList());
 
     /// <summary>
     /// Loads a build's lists (from the cache, else fetched: 3 requests the first time). Null when none of them can be
@@ -79,6 +86,9 @@ public sealed class GameDataStore
 
     /// <summary>The names of items that can be looted (not Cash), to snap misread pickup names to.</summary>
     public IReadOnlyList<string> DropNames { get; }
+
+    /// <summary><see cref="DropNames"/> by inventory tab: the names the pickup log's item lines are read as.</summary>
+    public IReadOnlyDictionary<string, IReadOnlyCollection<string>> DropNamesByTab { get; }
 
     /// <summary>A detail asked for earlier has arrived. Raised on a background thread.</summary>
     public event Action? Updated;

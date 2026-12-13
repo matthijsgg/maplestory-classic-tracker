@@ -16,6 +16,23 @@ public class ItemNameMatcherTests
         "Leather",
     ];
 
+    /// <summary>The candidates the pickup reader draws and compares: the right name among the closest, also for poor readings.</summary>
+    [Theory]
+    [InlineData("Ora??ge ?otion", "Red Potion")] // not in the list: still a potion among the closest
+    [InlineData("rnp?n Pi?ce", "Pumpkin Piece")]  // first letters lost
+    [InlineData("BI?e S??il Shell", "Blue Snail Shell")]
+    [InlineData("Green Mushroo...", "Green Mushroom Cap")]
+    public void Closest_names_include_the_item(string reading, string item)
+    {
+        var closest = ItemNameMatcher.Closest(reading, Known, 5);
+        Assert.Equal(5, closest.Count);
+        Assert.Contains(item, closest);
+    }
+
+    [Fact]
+    public void Closest_names_come_closest_first() =>
+        Assert.Equal("Blue Snail Shell", ItemNameMatcher.Closest("BI?e S??il Shell", Known, 3)[0]);
+
     /// <summary>The misreadings of the session of 2026-12-02 (plan section 1), with the item they were.</summary>
     [Theory]
     [InlineData("Squishy Liquid", "Squishy Liquid")]

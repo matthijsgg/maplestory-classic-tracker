@@ -79,6 +79,41 @@ public sealed class LogSentenceReader(PickupTypeface face, StretchModel? stretch
         return best with { Margin = best.Fit - second };
     }
 
+    /// <summary>
+    /// How well each of <paramref name="names"/> fits as the name before an item line's <paramref name="end"/> ("x1 earned. (Etc)",
+    /// as <see cref="Read"/> found it) in the row at <paramref name="top"/>: the whole line drawn, best first. All are compared
+    /// over one box, from a little before the longest line, so a name that is only the end of the real one fits worse (the
+    /// real one's first letters stand unexplained) as much as one that is too long. Names too wide for the copy are left out.
+    /// </summary>
+    public IReadOnlyList<(string Name, double Fit)> FitNames(Frame crop, int originX, int originY, int top, string end,
+        IEnumerable<string> names, int? inkLeft = null, bool startSeen = true)
+    {
+        var right = crop.Width - RightMargin;
+        var band = new Band(crop, top - 2, top + _bottom + 3);
+        if (band.Top < 0 || band.Bottom > crop.Height) return [];
+        // Each name as the log shows it (long ones cut short), and where its line would start: near where ink was seen
+        // starting, when that is known (scenery can stick to a line's start), or anywhere before it when the line's first
+        // letters weren't seen.
+        bool Near(int left) => inkLeft is not { } seen ||
+                               left <= seen + NameLeftSlack && (!startSeen || left >= seen - NameLeftSlack);
+        var lines = names.Select(n => (Name: n, Shown: face.ShownName(n))).Where(n => n.Shown.All(face.Has))
+            .Select(n => (n.Name, Text: n.Shown + " " + end, Left: right - InkWidth(n.Shown + " " + end)))
+            .Where(l => l.Left - 4 >= 0 && Near(l.Left)).ToList();
+        if (lines.Count == 0) return [];
+        var boxLeft = lines.Min(l => l.Left) - 4;
+        return lines.Select(l => (l.Name, Fit: Fit(band, originX, originY, l.Text, 0, right, top, boxLeft: boxLeft)?.Fit ?? 0))
+            .OrderByDescending(l => l.Fit).ToList();
+    }
+
+    /// <summary>How far (in columns) a name's drawn start may lie from where the letters saw the line's ink start.</summary>
+    public static int NameLeftSlack = 12;
+
+    private int InkWidth(string text)
+    {
+        var inked = face.Place(text).Where(p => p.Glyph.Rows.Length > 0).ToList();
+        return inked.Max(p => p.Pen + p.Glyph.Left + p.Glyph.Rows[0].Length) - inked.Min(p => p.Pen + p.Glyph.Left);
+    }
+
     /// <summary>The lowest row of ink below a row's top, over all characters.</summary>
     private readonly int _bottom = face.Glyphs.Where(g => g.Rows.Length > 0).Max(g => g.Top + g.Rows.Length);
 
@@ -111,7 +146,8 @@ public sealed class LogSentenceReader(PickupTypeface face, StretchModel? stretch
     /// One sentence with this many digits, its last ink column at <paramref name="right"/> − 1: the digits that fit best.
     /// With <paramref name="openLeft"/> the text is the end of a line (an item's, after its name): no empty columns before it.
     /// </summary>
-    private Reading? Fit(Band band, int originX, int originY, string sentence, int digits, int right, int top, bool openLeft = false)
+    private Reading? Fit(Band band, int originX, int originY, string sentence, int digits, int right, int top, bool openLeft = false,
+        int? boxLeft = null)
     {
         var text = sentence.Replace("#", new string('0', digits));
         var placed = face.Place(text);
@@ -119,7 +155,7 @@ public sealed class LogSentenceReader(PickupTypeface face, StretchModel? stretch
         var shift = right - 1 - inked.Max(p => p.Pen + p.Glyph.Left + p.Glyph.Rows[0].Length - 1);
         var left = inked.Min(p => p.Pen + p.Glyph.Left) + shift;
         // A few empty columns before the text, so a longer line fits worse; an item's name comes right before its end.
-        var box = PixelRect.FromEdges(left - (openLeft || sentence.StartsWith('x') ? 1 : 4), band.Top, right + 2, band.Bottom);
+        var box = PixelRect.FromEdges(boxLeft ?? left - (openLeft || sentence.StartsWith('x') ? 1 : 4), band.Top, right + 2, band.Bottom);
         if (box.X < 0 || box.Right > band.Width) return null;
 
         var cells = new List<int>(); // indexes in placed of the digits

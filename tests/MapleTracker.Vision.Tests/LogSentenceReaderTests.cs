@@ -82,6 +82,31 @@ public class LogSentenceReaderTests
     }
 
     [Theory]
+    [InlineData("Wild Boar Tooth", "Wild Boar Tooth")]      // 86.0 wide: shown whole
+    [InlineData("Charm of the Undead", "Charm of the U...")] // cut as the game cuts it
+    [InlineData("Horny Mushroom Cap", "Horny Mushroo...")]
+    [InlineData("Green Mushroom Cap", "Green Mushroo...")]
+    public void Long_item_names_are_shown_cut_short(string name, string shown) => Assert.Equal(shown, Face.ShownName(name));
+
+    private static readonly string[] Candidates =
+        ["Orange Potion", "Blue Potion", "Red Potion", "Speed Potion", "Horny Mushroom Cap", "Blue Mushroom Cap", "Mushroom Spore"];
+
+    [Theory]
+    [InlineData("Orange Potion", "Use", 0.6, "Orange Potion")]
+    [InlineData("Blue Potion", "Use", 0.4, "Blue Potion")]
+    [InlineData("Horny Mushroom Cap", "Etc", 0.6, "Horny Mushroom Cap")] // drawn cut short, as the game does
+    public void A_drawn_item_name_fits_best_as_itself(string name, string tab, double fade, string expected)
+    {
+        var stretch = StretchModel.For(1920, 1080, 1366, 768);
+        var end = $"x1 earned. ({tab})";
+        var crop = Draw(Face.ShownName(name) + " " + end, White, fade, stretch);
+        var fits = new LogSentenceReader(Face, stretch).FitNames(crop, OriginX, OriginY, Top, end, Candidates);
+
+        Assert.Equal(expected, fits[0].Name);
+        Assert.True(fits[0].Fit - fits[1].Fit >= Readers.PickupLogReader.MinNameMargin, $"{fits[0]} vs {fits[1]}");
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public void Scenery_alone_fits_no_sentence(bool stretched)
