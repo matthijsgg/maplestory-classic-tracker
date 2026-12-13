@@ -29,6 +29,12 @@ using MapleTracker.Vision.Readers;
 //       font files, each read without its own screenshot's templates; the manifest's lines in samples/ at 1366Ã—768
 //       and stretched as in the 1920Ã—1080 mode; and every recording in samples/user/recordings with a truth.json.
 //       --margin sets the pickup font's minimum margin (default: the app's).
+//   quickslots <frame.png ...> [--art] [--window WxH] [--icons <maplestory-io item folder>]
+//       Finds and reads the quick slot panel in saved frames: label width, count, and the item named from its icon.
+//       --window reads the way the tracker does when the game window had that size (stretched).
+//   stretch-fit <sharp.png> <stretched.png> x,y,w,h [...] [--scan]
+//       Which window size a stretched frame came from: blurs areas of a sharp 1366×768 frame for each size and
+//       compares them with the stretched one (use areas that never change, like the HUD buttons).
 //   build <manifest.json> <out.json>
 //       Builds digit templates from screenshots whose status-bar text is known.
 //       Manifest: [{ "image": "path", "hp": "[332/562]", "mp": "[540/838]", "exp": "23,785[69.30%]" }]
@@ -308,6 +314,103 @@ switch (args[0])
         if (args.SkipWhile(a => a != "--sheet").Skip(1).FirstOrDefault() is { } sheetPrefix)
             foreach (var page in RecordingSheet.Draw(result.Steps, sheetPrefix))
                 Console.WriteLine($"sheet: {page}");
+        return 0;
+    }
+
+    case "quickslots":
+    {
+        // The quick slot panel in 1366×768 frames (as the tracker saves them): each slot's count, and with --art the
+        // count's rows ('#' digit fill, 'o' black, '.' other).
+        //   quickslots <frame.png ...> [--art] [--window WxH [--icons <maplestory-io item folder>]]
+        // --window: the game window was that size (stretched): read the way the tracker then does, naming each slot
+        // from its icon when --icons gives the game data's item folder.
+        var windowArg = args.SkipWhile(a => a != "--window").Skip(1).FirstOrDefault()?.Split('x').Select(int.Parse).ToArray();
+        var stretch = windowArg is null ? null : StretchModel.For(windowArg[0], windowArg[1], 1366, 768);
+        var iconDir = args.SkipWhile(a => a != "--icons").Skip(1).FirstOrDefault();
+        var icons = new List<SlotIcon>();
+        if (iconDir is not null)
+            foreach (var json in Directory.EnumerateFiles(iconDir, "*.json"))
+                if (MapleTracker.Core.GameData.GameDataJson.Item(await File.ReadAllTextAsync(json)) is { Icon: { } png } item &&
+                    await Frame.FromPngAsync(png) is { } image)
+                    icons.Add(new SlotIcon(item.Name, image));
+        var options = new HashSet<string> { "--window", "--icons" };
+        foreach (var file in args.Skip(1).Where((a, i) => !a.StartsWith("--") && !options.Contains(args[i])))
+        {
+            var frame = await Frame.LoadAsync(file);
+            var panel = QuickSlotReader.Find(frame, stretched: stretch is not null);
+            Console.WriteLine($"{Path.GetFileName(file)} {frame.Width}x{frame.Height}: " +
+                              (panel is null ? "no panel" : $"panel {panel.Bounds}, {panel.Slots.Count} slots"));
+            if (panel is null) continue;
+            var names = new Dictionary<string, SlotIconMatch>();
+            Func<QuickSlotReading, SlotIconMatch?>? name = icons.Count == 0 ? null
+                : r => names[r.Slot.Key] = QuickSlotIconMatcher.Match(r, icons, stretched: stretch is not null);
+            foreach (var r in QuickSlotReader.Read(frame.Crop(panel.Bounds), panel, stretch, name))
+            {
+                if (name is not null && !names.ContainsKey(r.Slot.Key)) name(r);
+                var named = names.TryGetValue(r.Slot.Key, out var m) ? $"  {m.Item ?? $"(closest {m.Closest})"} {m.Score:0.0}/{m.Second:0.0}" : "";
+                var fit = "";
+                if (stretch is not null)
+                {
+                    // The count again, with the closest icon behind it (named or not): how well it fits, and its margin.
+                    (Frame, (int, int))? behind = m is { Icon: { } img } ? (img, m.At) : null;
+                    var c = StretchedCountReader.Read(frame.Crop(panel.Bounds), r.Slot.Box.X - panel.Bounds.X, r.Slot.Box.Y - panel.Bounds.Y,
+                        panel.Bounds.X, panel.Bounds.Y, stretch, behind);
+                    fit = $"  [closest icon behind: '{c.Text}' error {c.Error:0.0} margin {c.Margin:0.00}]";
+                }
+                Console.WriteLine($"  {r.Slot.Key} at {r.Slot.Box.X},{r.Slot.Box.Y} label<{QuickSlotReader.LabelRight(frame, r.Slot.Box.X, r.Slot.Box.Y)}: '{r.CountText}' -> {r.Count?.ToString() ?? "-"}{named}{fit}");
+                if (!args.Contains("--art")) continue;
+                foreach (var row in QuickSlotReader.CountArt(frame, r.Slot.Box.X, r.Slot.Box.Y))
+                    Console.WriteLine($"      {row}");
+            }
+        }
+        return 0;
+    }
+
+    case "stretch-fit":
+    {
+        // Which window size a stretched frame came from: blurs an area of a sharp 1366×768 frame with the stretch
+        // model for each window size and compares it with the same area of the stretched (shrunk) frame.
+        //   stretch-fit <sharp.png> <stretched.png> x,y,w,h [x,y,w,h ...]
+        var sharp = await Frame.LoadAsync(args[1]);
+        var blurred = await Frame.LoadAsync(args[2]);
+        var areas = args.Skip(3).Where(a => !a.StartsWith("--")).Select(a => a.Split(',').Select(int.Parse).ToArray())
+            .Select(v => new PixelRect(v[0], v[1], v[2], v[3])).ToList();
+        (float, float, float) Drawn(int x, int y)
+        {
+            var (b, g, r) = sharp.Pixel(Math.Clamp(x, 0, sharp.Width - 1), Math.Clamp(y, 0, sharp.Height - 1));
+            return (b, g, r);
+        }
+        var sizes = new (int W, int H)[]
+        {
+            (1366, 768), (1440, 810), (1536, 864), (1600, 900), (1680, 945), (1707, 960), (1760, 990), (1792, 1008),
+            (1920, 1080), (2048, 1152), (2133, 1200), (2304, 1296), (2400, 1350), (2560, 1440), (2880, 1620),
+            (3072, 1728), (3200, 1800), (3840, 2160),
+        };
+        if (args.Contains("--scan")) // every 16:9 window from 1380 to 3840 wide, best first
+            sizes = Enumerable.Range(1380, 3840 - 1380 + 1)
+                .SelectMany(w => new[] { -1, 0, 1 }.Select(d => (w, (int)Math.Round(w * 9 / 16.0) + d))).ToArray();
+        var results = new List<(int W, int H, double Error)>();
+        foreach (var (w, h) in sizes)
+        {
+            var model = new StretchModel((double)w / 1366, (double)h / 768);
+            double error = 0;
+            var n = 0;
+            foreach (var area in areas)
+            {
+                var px = model.Blur(area, Drawn);
+                for (var j = 0; j < area.Height; j++)
+                for (var i = 0; i < area.Width; i++)
+                {
+                    var (b, g, r) = blurred.Pixel(area.X + i, area.Y + j);
+                    var o = (j * area.Width + i) * 3;
+                    error += Math.Abs(px[o] - b) + Math.Abs(px[o + 1] - g) + Math.Abs(px[o + 2] - r);
+                    n += 3;
+                }
+            }
+            results.Add((w, h, error / n));
+        }
+        foreach (var (w, h, e) in args.Contains("--scan") ? results.OrderBy(r => r.Error).Take(12) : results)
+            Console.WriteLine($"{w}x{h}: mean error {e:0.00}");
         return 0;
     }
 

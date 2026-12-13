@@ -321,12 +321,62 @@ public static class QuickSlotReader
             var glyph = columns.GetRange(start, i - start);
             if (text.Length == 0 && start > 4) break; // counts start at the slot's left edge
             start = -1;
-            if (!glyph.Any(c => c[0]) || !glyph.Any(c => c[DigitRows - 1]) || glyph.Count > 7) break;
-            var key = string.Join("/", Enumerable.Range(0, DigitRows)
-                .Select(k => new string(glyph.Select(c => c[k] ? '#' : '.').ToArray())));
-            text.Append(Digits.TryGetValue(key, out var d) ? d : '?');
+            if (!glyph.Any(c => c[0]) || !glyph.Any(c => c[DigitRows - 1])) break;
+            if (DigitOf(glyph) is { } digit)
+            {
+                text.Append(digit);
+                continue;
+            }
+            // The icon can touch the last digit: its white pixels next to its own black outline look like fill and
+            // join the digit's run on the right (a "7" with the pet food carton). A digit at the run's left, with no
+            // full digit after it, is that last digit, and the count ends with it.
+            if (LastDigitTouchingIcon(glyph) is { } last)
+            {
+                text.Append(last);
+                break;
+            }
+            if (glyph.Count > 7) break;
+            text.Append('?');
         }
         return text.ToString();
+    }
+
+    private static char? DigitOf(List<bool[]> columns)
+    {
+        var key = string.Join("/", Enumerable.Range(0, DigitRows)
+            .Select(k => new string(columns.Select(c => c[k] ? '#' : '.').ToArray())));
+        return Digits.TryGetValue(key, out var d) ? d : null;
+    }
+
+    /// <summary>
+    /// The digit that a run starts with when what follows it (at least a column) is not a digit: not filling both the
+    /// top and the bottom row. The widest digit that fits is taken.
+    /// </summary>
+    private static char? LastDigitTouchingIcon(List<bool[]> glyph)
+    {
+        for (var width = Math.Min(6, glyph.Count - 1); width >= 3; width--)
+        {
+            var rest = glyph.GetRange(width, glyph.Count - width);
+            if (rest.Any(c => c[0]) && rest.Any(c => c[DigitRows - 1])) continue;
+            if (DigitOf(glyph.GetRange(0, width)) is { } d) return d;
+        }
+        return null;
+    }
+
+    /// <summary>
+    /// The count's rows (one above and below the fill) as text, for fitting digits: '#' digit fill next to black,
+    /// 'o' pure black, '.' anything else.
+    /// </summary>
+    public static IEnumerable<string> CountArt(Frame f, int slotX, int slotY)
+    {
+        for (var k = -1; k <= DigitRows; k++)
+        {
+            var y = slotY + DigitTop + k;
+            var sb = new System.Text.StringBuilder();
+            for (var x = slotX; x < slotX + SlotWidth; x++)
+                sb.Append(k >= 0 && k < DigitRows && IsDigitFill(f, x, y, k) ? '#' : Is(f, x, y, (0, 0, 0)) ? 'o' : '.');
+            yield return sb.ToString();
+        }
     }
 
     /// <summary>The digits' fill colour for that row, next to the black outline.</summary>
@@ -339,15 +389,53 @@ public static class QuickSlotReader
         return false;
     }
 
-    /// <summary>The slot's inside, with the key letter (top left) and the count (bottom) masked out.</summary>
+    /// <summary>
+    /// The key label's box (from x 3, rows 1–11 of the slot) is drawn over the icon: one letter ("T") makes it about
+    /// 10 px wide, a key name ("Shift", "Del", "Pdn") up to 26. Below this row the label is never drawn.
+    /// </summary>
+    internal const int LabelBottom = 12;
+
+    /// <summary>The narrowest label (one letter) ends here, relative to the slot.</summary>
+    internal const int MinLabelRight = 13;
+
+    /// <summary>
+    /// Where the key label ends, relative to the slot (exclusive), plus a pixel for the blur in the stretched picture.
+    /// The label is light grey letters (#C0C9D8) on white with a light grey edge: it is followed from its left edge
+    /// while each column of its body (rows 4–9: lowercase letters start at row 4, so an icon can show above them, and
+    /// below row 9 between letters) is
+    /// light and grey. Empty slot next to it is light too, so the label can come out wider than it is, which only
+    /// masks background the icon doesn't cover.
+    /// </summary>
+    public static int LabelRight(Frame f, int slotX, int slotY)
+    {
+        var x = IconLeft + 1;
+        for (; x < SlotWidth - 2; x++)
+        {
+            var light = true;
+            for (var y = 4; y <= 9 && light; y++) light = IsLabelPixel(f, slotX + x, slotY + y);
+            if (!light) break;
+        }
+        return Math.Max(MinLabelRight, x + 1);
+    }
+
+    /// <summary>A pixel of the key label: light (every channel 0xB0 or more) and nearly grey.</summary>
+    private static bool IsLabelPixel(Frame f, int x, int y)
+    {
+        if (x < 0 || y < 0 || x >= f.Width || y >= f.Height) return false;
+        var (b, g, r) = f.Pixel(x, y);
+        return Math.Min(r, Math.Min(g, b)) >= 0xB0 && Math.Max(r, Math.Max(g, b)) - Math.Min(r, Math.Min(g, b)) <= 0x30;
+    }
+
+    /// <summary>The slot's inside, with the key label (top left) and the count (bottom) masked out.</summary>
     internal static (Frame Icon, bool[] Mask) Icon(Frame f, int slotX, int slotY, bool hasCount)
     {
         var icon = f.Crop(new PixelRect(slotX + IconLeft, slotY + IconTop, IconWidth, IconHeight));
         var mask = new bool[IconWidth * IconHeight];
+        var labelRight = LabelRight(f, slotX, slotY) - IconLeft; // in icon coordinates
         for (var y = 0; y < IconHeight; y++)
         for (var x = 0; x < IconWidth; x++)
         {
-            var keyLetter = x < 10 && y < 11;
+            var keyLetter = x < labelRight && y < LabelBottom - IconTop;
             var count = hasCount && y >= DigitTop - 2;
             mask[y * IconWidth + x] = !keyLetter && !count;
         }
