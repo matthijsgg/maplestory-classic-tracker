@@ -98,6 +98,9 @@ public sealed record KillStats(
     /// <summary>Party bonus EXP the bar showed without a bonus line read for it (reader gaps).</summary>
     public long BonusUnread { get; init; }
 
+    /// <summary>How many times the bar showed a party bonus whose line wasn't read.</summary>
+    public long BonusUnreadCount { get; init; }
+
     /// <summary>
     /// All party bonus EXP this session ("Bonus EXP for PARTY" lines, plus bonus EXP the bar showed for a kill whose
     /// bonus line wasn't read). Part of <see cref="Exp"/>.
@@ -435,6 +438,7 @@ public sealed class KillTracker(TimeProvider? time = null)
             Episodes = episodes,
             Party = new PartyStatus(latest, fresh ? _panel?.Members : null, fresh ? _panel?.LitOthers : null),
             BonusUnread = _bonusUnreadExp,
+            BonusUnreadCount = BonusUnreadCount,
             PartyBonusExp = _maps.Values.Sum(m => m.Kills.Sum(k => k.Bonus ?? 0)) + _orphanBonusExp,
             PartnerKills = partnerKills,
             OwnKills = own,
