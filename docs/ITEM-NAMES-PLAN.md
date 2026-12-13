@@ -57,6 +57,9 @@ them ("?l Shell"). That needs a list of real names: B or C.
 
 ## 3. Part B: meowdb (needs NiaDB's approval)
 
+> **Dropped (2026-12-13):** meowdb was never switched on and has been removed from MapleTracker (client, settings,
+> host and tab). Kept for the record only.
+
 > **Replaced (2026-12-04)** by [MAPLESTORY-IO-PLAN](MAPLESTORY-IO-PLAN.md) step 5: pickup readings now snap to every
 > item that can drop in the game data (Etc, Use, Set-up and Equip, not Cash), with no meowdb. What follows is kept
 > for the record.

@@ -9,7 +9,7 @@ using MapleTracker.Core.Hotkeys;
 namespace MapleTracker.App;
 
 /// <summary>
-/// The Hotkeys tab: one row per action, with a box that records the next key combination pressed while it has
+/// Settings → Hotkeys: one row per action, with a box that records the next key combination pressed while it has
 /// focus (key events in this window only), and Clear. Saved with the other settings.
 /// <list type="bullet">
 /// <item>A combination needs Ctrl, Alt, Shift or Win, except F1–F12: a bare letter would fire while typing in the
@@ -24,7 +24,7 @@ internal sealed partial class SettingsWindow
     private readonly Dictionary<string, string?> _hotkeyEdits = new();
     private readonly List<(string Id, TextBox Box, TextBlock Note)> _hotkeyRows = new();
 
-    private UIElement HotkeysPage()
+    private UIElement[] HotkeysCards()
     {
         var grid = new Grid();
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(190) });
@@ -82,7 +82,7 @@ internal sealed partial class SettingsWindow
             "Two actions can't have the same combination.",
             "If another program already uses a combination, Windows doesn't let MapleTracker have it: the row then says so, and the other hotkeys still work.",
             "MapleTracker only asks Windows to tell it when these combinations are pressed. It doesn't read other keys and never sends keys to the game."));
-        return Page("Hotkeys", "Click a box and press the combination you want, then Save.", card, rules);
+        return [card, Details("Rules for hotkeys", rules)];
     }
 
     private void RecordHotkey(string id, TextBox box, KeyEventArgs e, ref string? before)
@@ -178,7 +178,7 @@ internal sealed partial class SettingsWindow
 
     /// <summary>Why the hotkeys can't be saved as they are, or null.</summary>
     private string? HotkeyClash() =>
-        HotkeyActions.Duplicates(_hotkeyEdits).Count > 0 ? "Two actions have the same hotkey (Hotkeys tab): change one to save." : null;
+        HotkeyActions.Duplicates(_hotkeyEdits).Count > 0 ? "Two actions have the same hotkey (Settings → Hotkeys): change one to save." : null;
 
     private string HotkeysFingerprint() =>
         string.Join(";", HotkeyActions.All.Select(a => $"{a.Id}={_hotkeyEdits.GetValueOrDefault(a.Id)}"));

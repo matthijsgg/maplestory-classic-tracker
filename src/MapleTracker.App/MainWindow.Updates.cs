@@ -7,7 +7,7 @@ using MapleTracker.Core.Updates;
 namespace MapleTracker.App;
 
 /// <summary>
-/// The Updates tab: which version this is, whether a newer one is out, the switch for looking automatically (applies at
+/// Settings → Updates (and the header's "Update to vX" button): which version this is, whether a newer one is out, the switch for looking automatically (applies at
 /// once), "Check now", and what is sent. A new version is offered in <see cref="UpdateWindow"/>.
 /// </summary>
 internal sealed partial class SettingsWindow
@@ -18,7 +18,7 @@ internal sealed partial class SettingsWindow
     private readonly Button _updateCheck = new() { Content = "Check now", Margin = new Thickness(0, 0, 8, 0) };
     private readonly Button _updateShow = new() { Content = "Update…", Style = Theme.Style("AccentButton"), Margin = new Thickness(0, 0, 8, 0) };
 
-    private UIElement UpdatesPage()
+    private UIElement[] UpdatesCards()
     {
         _updateAuto.Checked += (_, _) => { if (!_syncing) _host.Updates.SetCheckAutomatically(true); };
         _updateAuto.Unchecked += (_, _) => { if (!_syncing) _host.Updates.SetCheckAutomatically(false); };
@@ -54,7 +54,7 @@ internal sealed partial class SettingsWindow
             "draft and pre-release versions are never offered"));
 
         UpdateUpdateControls();
-        return Page("Updates", null, status, how, network);
+        return [status, Details("How updating works, and what is sent", how, network)];
     }
 
     /// <summary>A check finished, or a setting changed.</summary>
@@ -80,6 +80,10 @@ internal sealed partial class SettingsWindow
         _updateDetail.Foreground = client.Problem is not null ? Palette.Bad : Palette.TextDim;
 
         _updateShow.Visibility = latest is not null ? Visibility.Visible : Visibility.Collapsed;
+        // In the header, on every tab: only for a version not skipped and not already waiting to install.
+        var offer = latest is not null && !client.IsSkipped(latest) && client.InstallsOnExit != latest.Version;
+        _updateBadge.Visibility = offer ? Visibility.Visible : Visibility.Collapsed;
+        if (latest is not null) _updateBadge.Content = $"Update to v{latest.Version}";
         _updateCheck.IsEnabled = client.CanCheck;
         _updateAuto.IsEnabled = client.CanCheck;
         var was = _syncing;

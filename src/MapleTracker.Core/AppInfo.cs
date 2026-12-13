@@ -9,7 +9,7 @@ public static class AppInfo
     /// <summary>The GitHub repository: its releases are where updates come from.</summary>
     public const string Repository = "matthijsgg/maplestory-classic-tracker";
 
-    /// <summary>The public project page, sent to meowdb.com in the User-Agent as NiaDB requires.</summary>
+    /// <summary>The public project page, sent in the User-Agent so sites can see who is asking.</summary>
     public const string ProjectUrl = "https://github.com/" + Repository;
 
     /// <summary>

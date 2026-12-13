@@ -12,7 +12,6 @@ public static class AllowedHosts
     /// <summary>Each host, with the only path it may be asked for (null: any path on it).</summary>
     private static readonly Dictionary<string, string?> Hosts = new(StringComparer.OrdinalIgnoreCase)
     {
-        ["meowdb.com"] = null,
         // Game data (monsters, maps, items, NPC prices, icons): docs/MAPLESTORY-IO-PLAN.md.
         ["maplestory.io"] = null,
         // Free Market prices, with the player's own API key: CozyMarkets/CozyMarketsClient.cs.

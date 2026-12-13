@@ -205,7 +205,7 @@ public sealed class GoalBook
                 if (c.Level is not { } level)
                 {
                     current = 0;
-                    notes.Add("set your level (Display tab) to follow this goal");
+                    notes.Add("set your level (Settings → Display) to follow this goal");
                     break;
                 }
                 var pct = (double)(s.Exp.CurrentPercent ?? 0);

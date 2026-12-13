@@ -246,6 +246,9 @@ drunk costs 3 × price; two slots with one item count once.
 
 ## Step 7: Narrow meowdb down to Free Market prices
 
+> **Dropped (2026-12-13):** meowdb was never switched on and has been removed from MapleTracker (client, settings,
+> host and tab). Kept for the record only.
+
 The NiaDB request stays open (decided 2026-12-04), because meowdb is still a possible source of Free Market
 prices (step 10). Once steps 2–5 work:
 

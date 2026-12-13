@@ -206,6 +206,11 @@ New actions start unbound so they never steal a key the game or other apps alrea
   status; the action buttons moved to the Overview's action bar. *Arrange panels* is also on *Display*.
 - Tabs: Overview, Maps, History, Goals, Display, Timers, Hotkeys, Game window, Prices, meowdb, Privacy. Save and Revert
   are hidden on the first four unless a settings tab has unsaved changes.
+- **Since 2026-12-13** there are six tabs: Overview, Maps (with the monster list at the bottom), History, Goals,
+  Prices (your prices and Cozy Markets' Free Market prices) and Settings (Display, Timers, Hotkeys, Game window,
+  Game data, Updates and Troubleshooting as sections, with jump buttons). Privacy opens from the footer; a new
+  version shows as *Update to vX* in the header; meowdb is gone. Pages scroll by swiping too, and the tables in
+  them are about as tall as the window, scrolling on into the page at their ends (`Scrolling.cs`).
 - The toggles that are also in the tray menu (*Show stats as*, compact, auto-pause, diagnostics, pickup-log recording)
   apply at once wherever they are, also on *Display* and *Privacy* (new: diagnostics and recording there). So the
   tabs and the tray menu can't show different values. *Reset session* on the Overview asks first; the hotkey doesn't.

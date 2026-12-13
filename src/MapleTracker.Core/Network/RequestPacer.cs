@@ -2,7 +2,7 @@ namespace MapleTracker.Core.Network;
 
 /// <summary>
 /// Runs one request at a time, with at least <c>gap</c> between the end of one request
-/// and the start of the next (meowdb: 10 seconds; maplestory.io: 1 second).
+/// and the start of the next (maplestory.io: 1 second).
 /// </summary>
 internal sealed class RequestPacer(TimeSpan gap, TimeProvider time)
 {

@@ -95,7 +95,7 @@ public class PriceCsvTests
     {
         ItemPrice[] prices =
         [
-            new("Red Potion", 25, 50, 40, PriceSource.MeowDb),
+            new("Red Potion", 25, 50, 40, PriceSource.Manual),
             new("Odd, name", 3, null, null, PriceSource.Manual),
             new("Squishy Liquid", 24, null, null, PriceSource.Manual),
         ];

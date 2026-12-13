@@ -10,7 +10,7 @@ Unofficial and not affiliated with Nexon. **Work in progress:** see [Status](#st
 - It never uploads anything. The only network code is `src/MapleTracker.Core/Network/GatedHttpClient.cs`.
   It can only send GET requests over HTTPS to hosts in `AllowedHosts.cs`: `maplestory.io` (game data, see
   [Data sources](#data-sources); can be switched off), `cozy.markets` (Free Market prices, only with your own API
-  key), `meowdb.com` (off until NiaDB approves) and `api.github.com`, only to ask
+  key) and `api.github.com`, only to ask
   which is this project's newest release ([Updates](#updates)). Only when you choose to update does it download that
   release's own files from `github.com` (which sends them on from `release-assets.githubusercontent.com` or
   `objects.githubusercontent.com`), and nothing else from GitHub.
@@ -86,7 +86,7 @@ Only an installed copy updates itself. A copy from before the installer (a singl
 build says a new version is out and opens its release page: run `MapleTracker-win-Setup.exe` from there once, and delete
 the old exe. Your settings and data carry over.
 
-The main window's **Updates** tab shows the version, switches automatic checks off, and has *Check now*. Draft and
+Main window → *Settings* → *Updates* shows the version, switches automatic checks off, and has *Check now*. Draft and
 pre-releases are never offered.
 
 **Releasing:** push a tag `v0.1.4`. The release workflow downloads the previous release, builds this one with that
@@ -98,29 +98,33 @@ version, the small download for installed copies. Tags must be plain versions (`
   show what is tracked and update live: **Overview** (everything the tray menu does, a dashboard: EXP/h with its
   trend arrow and line, the level bar and time to next level, profit/h, then mesos/h, level/h, cost per EXP, the
   share of time active and what deaths cost, this session's maps, goals and timers), **Maps** (a tier list of your maps), **History** (a bar chart
-  per day or session) and **Goals**. The other pages hold the settings (changes apply when you press *Save*).
+  per day or session; the game data's monsters are at the bottom of Maps) and **Goals**. **Prices** holds your own prices
+  and Cozy Markets' Free Market prices; **Settings** holds everything else in sections (Display, Timers, Hotkeys,
+  Game window, Game data, Updates, Troubleshooting), with buttons at the top to jump to each. Changes apply when you
+  press *Save*, unless they say they apply at once. *Privacy & your data* is in the footer, and when a new version is
+  out the header shows *Update to vX*. Every page scrolls with the wheel, the scroll bar or by swiping.
   **Closing it exits MapleTracker**: minimize it to keep tracking.
 - While MapleTracker runs, a tray icon (orange "M") is there too. Right-click it for everything below;
   double-click it to bring back the main window.
-- **Show stats as** (tray menu or main window → *Display*): *panels over the game*, a *stats window* (a normal window,
+- **Show stats as** (tray menu or main window → *Settings* → *Display*): *panels over the game*, a *stats window* (a normal window,
   e.g. for a second screen, that stays visible when the game is not in front), or *both*. *Show these stats*
   picks which sections (EXP, Mesos, Drops, Profit, Timers, Kills, Map) appear, in both the panels and the window.
 - **Reset session** (**Ctrl+Shift+F9**, the Overview page, the tray menu, or the stats window) saves
   the session to `sessions.jsonl` and starts a new one. With the hotkey, a tray notification confirms it.
   The running session is also saved every 5 minutes, so a crash or shutdown loses little: it is added (marked
   `recovered`) the next time MapleTracker starts. Each session line has what was gained on each map.
-- **Auto-pause** (on by default; the Overview or *Display* page, the tray menu, or a hotkey): when nothing happens in the game for
+- **Auto-pause** (on by default; the Overview, *Settings* → *Display*, the tray menu, or a hotkey): when nothing happens in the game for
   3 minutes (no EXP, pickup or map change; HP/MP regen doesn't count), play time, the /h rates and running timers
   stop, back to the last thing that happened, and the EXP panel says "Idle, paused". The next kill, pickup or map
-  change starts them again. The minutes (1–30) and whether timers pause are on the Display page. Off, AFK time
+  change starts them again. The minutes (1–30) and whether timers pause are in *Settings* → *Display*. Off, AFK time
   counts as play time; time with the game not in front never counts.
 - **Your level** is read from the status bar (the orange boxes next to "LV.") while the game is in front, and
-  sessions are saved with it. If it can't be read, type it on the *Display* page: MapleTracker then adds one at
+  sessions are saved with it. If it can't be read, type it in *Settings* → *Display*: MapleTracker then adds one at
   every level-up it sees, and if the EXP needed for your level doesn't match what it saw before (you levelled while
   it wasn't running), it asks you to check it. *Keep each map's stats per level* (on by default) gives a map a
   separate line for each level played there; off, one line per map per session.
 - **Timers** count EXP, kills, mesos, items and profit only while they run, e.g. one per training spot or buff.
-  There are none at first: add up to five, rename or remove them in main window → *Timers*. Start, pause and
+  There are none at first: add up to five, rename or remove them in main window → *Settings* → *Timers*. Start, pause and
   reset them on the Overview page, in the stats window, the tray menu, or with hotkeys. Resetting the session doesn't reset them.
 - **Mesos picked up** come from the "You have gained mesos" messages. A message missed now and then is filled in
   when you open the inventory: if the meso count rose a little more than the messages since the last look add up to,
@@ -153,12 +157,12 @@ version, the small download for installed copies. Tags must be plain versions (`
   `sessions.jsonl` keeps the EXP per kill for each map (solo and party kills apart, with each stretch of party
   play), the party bonus and your party's kills, so earlier sessions can be named later too. The bonus line's
   wording is a setting (`PickupPatterns.BonusExp`); when a bonus line isn't read, the bar's extra EXP is used.
-- **Ctrl+Shift+F10** (or *Arrange panels* on the Overview or *Display* page) toggles arrange mode. In arrange mode, drag the
+- **Ctrl+Shift+F10** (or *Arrange panels* on the Overview or in *Settings* → *Display*) toggles arrange mode. In arrange mode, drag the
   panels; they then stay put relative to the game window. They snap to the edges of nearby panels and of the
   game window, otherwise to a grid (hold Alt to place freely). A panel dropped just under another one hangs
   under it: it stays right below it however tall it gets, and moves along when you drag the top one. Panels never
   overlap: when one grows during play, the panels below it move down, and come back when it shrinks.
-  Opacity and text size are in main window → *Display*.
+  Opacity and text size are in main window → *Settings* → *Display*.
 - **Compact panels** (tray menu, Overview, *Display*, or a hotkey): each panel becomes one short line with its main
   number (`1.24M/h · Lv 42m`), or with *all in one strip* (*Display*) a single panel. Compact panels keep their own
   places, so arrange them separately; the first time they start where the full panels are.
@@ -174,7 +178,7 @@ version, the small download for installed copies. Tags must be plain versions (`
   `stream.txt` and `stream.html` in the data folder's `stream` folder once a second, for OBS. Use `stream.html` as a
   Browser source (local file; `?row` for one line, `?size=20`, `?bare`) or `stream.txt` as a Text source read from a
   file. The panels can stay hidden from capture.
-- **Hotkeys** (main window → *Hotkeys*): click a box and press a combination, for arranging, resetting the session,
+- **Hotkeys** (main window → *Settings* → *Hotkeys*): click a box and press a combination, for arranging, resetting the session,
   showing/hiding the panels, compact on/off, auto-pause on/off, the stats window, the rate window, and starting/pausing or resetting
   each timer. Only the first two have a key at first. A combination needs Ctrl, Alt, Shift or Win (F1–F12 may go
   without), two actions can't share one, and one another program already has is marked "in use by another program".
@@ -230,10 +234,10 @@ version, the small download for installed copies. Tags must be plain versions (`
   by `|` ("Henesys Market: 50 | Ellinia: 48"), the map as the minimap shows it. A potion's cost is the price at the
   shop where you last restocked it (the quick-slot count went up on that map), or the cheapest shop before that.
   Prices typed in the list above win over this file, and the game data's NPC sell price wins over its `NpcSell`.
-- Main window → *Monsters*: the game data's monsters, for reference. There is nothing to import: kills are named
+- Main window → *Maps*, at the bottom: the game data's monsters, for reference. There is nothing to import: kills are named
   from the monsters that spawn on the map you're on. (The old monster CSV is gone; an old `monsters.json` is left
   alone and no longer read.)
-- Main window → *Game data*: whether it's on, which Classic World build is used and since when, and the cache.
+- Main window → *Settings* → *Game data*: whether it's on, which Classic World build is used and since when, and the cache.
 - Your data (settings, prices, goals, `sessions.jsonl` with one line per session, `current-session.json` for the autosave) lives in
   `%APPDATA%\maplestory-classic-tracker`.
 
@@ -254,16 +258,14 @@ version, the small download for installed copies. Tags must be plain versions (`
 | Potion use (quick slot counts) | Slots named by icon on the 1366×768 sample frames (meat, Lemon). 1920×1080: every slot found and all 64 counts right on 32 stretched frames. Controller button pad: counts read on crops of the 2026-12-05 frames (`PadCountTests`). **Both wait for a live diag session** (`QuickSlots` lines with counts, `QuickSlotsUsed`) |
 | Shop window (buy prices) | **Not built**: waits for frames of a grocer's window (diagnostics now save one, `shop-window`) |
 | Free Market prices (Cozy Markets) | Works against the live API (checked 2026-12-05): Zenith 949 items, Windia 1,664, matched to game data by item id |
-| meowdb (Free Market prices only) | Client done and **locked off until NiaDB approves** |
 
 ## Data sources
 
 | Source | Status |
 |---|---|
-| [maplestory.io](https://maplestory.io) | **On by default** (Main window → *Game data* switches it off). The MapleStory Classic World game files: monsters per map with their EXP, NPC sell prices, item names and categories, potion effects and icons. At every start the newest release build is picked (never a beta). One request at a time, at least 1 s apart, with a User-Agent naming this program and its project page (no email). Every answer is cached on this PC for good, per build (`%LOCALAPPDATA%\maplestory-classic-tracker\cache\maplestory-io`), so a first start sends a handful of requests and a new map, monster or item one each, once. On HTTP 429/403 it stops until the next start. Credited as "Game data: maplestory.io" where it's shown. Icons are only shown in MapleTracker's own windows. See [docs/MAPLESTORY-IO-PLAN.md](docs/MAPLESTORY-IO-PLAN.md). |
-| [Cozy Markets](https://cozy.markets) | Free Market prices ("Prices from Cozy Markets"), worked out from real player shops. **Needs your own API key** (apply at [cozy.markets/developers](https://cozy.markets/developers)), entered in the main window → *FM prices*. The key is stored only in your settings, encrypted for your Windows account (DPAPI), and sent only to cozy.markets; it is never in this repository or in a release. Pick the server there: **Zenith** (default) or Windia, each with its own prices. It downloads one world's whole price file, made every 6 hours, keeps it on this PC (`%LOCALAPPDATA%\maplestory-classic-tracker\cache\cozy-markets`) and asks again only after the next one is due, with its ETag: about four requests a day (their limit is 60 a minute). It stops on HTTP 401/403 until you enter another key, and waits 5 minutes on 429. Prices are used where the Prices tab values a category at FM or Best; a price you type in wins. |
-| [GitHub](https://github.com/matthijsgg/maplestory-classic-tracker/releases) | New versions of MapleTracker ([Updates](#updates)). **On by default** in a release build (main window → *Updates* switches it off). One GET to `api.github.com/repos/matthijsgg/maplestory-classic-tracker/releases/latest` at start and every 12 hours, with a User-Agent naming this program; no key and nothing about you. GitHub allows 60 such requests an hour; on 403/429 it waits an hour. The download only when you choose to update: from `github.com`, which sends it on to `objects.githubusercontent.com` or `release-assets.githubusercontent.com`. The allowlist only lets these through for this project's releases, not the rest of GitHub. |
-| [NiaDB / meowdb.com](https://meowdb.com/msclassic) | Kept for Free Market prices only. **Off by default.** It cannot be switched on until you record NiaDB's approval in Settings ([reuse policy](https://meowdb.com/reuse)). When on, it makes one request at a time, at least 10 s apart, identifies itself in the User-Agent, caches item pages locally for 90 days (*Re-check cached prices* in Settings refreshes them as they are next needed), and stops entirely on HTTP 429/403. Data from NiaDB (meowdb.com) is credited wherever it is shown. |
+| [maplestory.io](https://maplestory.io) | **On by default** (main window → *Settings* → *Game data* switches it off). The MapleStory Classic World game files: monsters per map with their EXP, NPC sell prices, item names and categories, potion effects and icons. At every start the newest release build is picked (never a beta). One request at a time, at least 1 s apart, with a User-Agent naming this program and its project page (no email). Every answer is cached on this PC for good, per build (`%LOCALAPPDATA%\maplestory-classic-tracker\cache\maplestory-io`), so a first start sends a handful of requests and a new map, monster or item one each, once. On HTTP 429/403 it stops until the next start. Credited as "Game data: maplestory.io" where it's shown. Icons are only shown in MapleTracker's own windows. See [docs/MAPLESTORY-IO-PLAN.md](docs/MAPLESTORY-IO-PLAN.md). |
+| [Cozy Markets](https://cozy.markets) | Free Market prices ("Prices from Cozy Markets"), worked out from real player shops. **Needs your own API key** (apply at [cozy.markets/developers](https://cozy.markets/developers)), entered in the main window → *Prices*, under *Free Market prices*. The key is stored only in your settings, encrypted for your Windows account (DPAPI), and sent only to cozy.markets; it is never in this repository or in a release. Pick the server there: **Zenith** (default) or Windia, each with its own prices. It downloads one world's whole price file, made every 6 hours, keeps it on this PC (`%LOCALAPPDATA%\maplestory-classic-tracker\cache\cozy-markets`) and asks again only after the next one is due, with its ETag: about four requests a day (their limit is 60 a minute). It stops on HTTP 401/403 until you enter another key, and waits 5 minutes on 429. Prices are used where the Prices tab values a category at FM or Best; a price you type in wins. |
+| [GitHub](https://github.com/matthijsgg/maplestory-classic-tracker/releases) | New versions of MapleTracker ([Updates](#updates)). **On by default** in a release build (main window → *Settings* → *Updates* switches it off). One GET to `api.github.com/repos/matthijsgg/maplestory-classic-tracker/releases/latest` at start and every 12 hours, with a User-Agent naming this program; no key and nothing about you. GitHub allows 60 such requests an hour; on 403/429 it waits an hour. The download only when you choose to update: from `github.com`, which sends it on to `objects.githubusercontent.com` or `release-assets.githubusercontent.com`. The allowlist only lets these through for this project's releases, not the rest of GitHub. |
 
 ## Development
 

@@ -6,17 +6,17 @@ namespace MapleTracker.Core.Pricing;
 
 public enum PriceSource
 {
-    /// <summary>Typed in by the user.</summary>
-    Manual,
+    // prices.json stores these as numbers: keep each value. 1 was an online source that is no longer used; a price
+    // saved with it is read as Manual (see Load).
 
-    /// <summary>From meowdb (NiaDB), only once access is approved and switched on. Older price lists only.</summary>
-    MeowDb,
+    /// <summary>Typed in by the user.</summary>
+    Manual = 0,
 
     /// <summary>From the imported potion and food list (<see cref="ConsumableCatalog"/>); never saved here.</summary>
-    Catalog,
+    Catalog = 2,
 
     /// <summary>The NPC sell price from maplestory.io's game data (<see cref="GameDataStore"/>); never saved here.</summary>
-    GameData,
+    GameData = 3,
 }
 
 /// <summary>Prices for one item. A Free Market price here was typed in; online ones come from <see cref="FreeMarketPrices"/>.</summary>
@@ -111,7 +111,7 @@ public sealed class PriceBook
         try
         {
             foreach (var p in JsonSerializer.Deserialize<List<ItemPrice>>(File.ReadAllText(path)) ?? [])
-                book.Set(p);
+                book.Set(Enum.IsDefined(p.Source) ? p : p with { Source = PriceSource.Manual });
         }
         catch (JsonException)
         {

@@ -132,7 +132,7 @@ internal sealed partial class SettingsWindow
         stack.Children.Add(_ovMapsCard);
         stack.Children.Add(_ovGoalsCard);
         stack.Children.Add(timers);
-        return new ScrollViewer { Content = stack, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+        return Scrolling.Page(stack);
     }
 
     private void RefreshOverview(LiveView v)
@@ -282,7 +282,7 @@ internal sealed partial class SettingsWindow
             }
         }
         for (var i = 0; i < timers.Count; i++) _ovTimerCards[i].Show(timers[i]);
-        _ovNoTimers.Text = timers.Count == 0 ? "No timers. Add one on the Timers tab." : "";
+        _ovNoTimers.Text = timers.Count == 0 ? "No timers. Add one in Settings → Timers." : "";
         _ovNoTimers.Visibility = timers.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
     }
 

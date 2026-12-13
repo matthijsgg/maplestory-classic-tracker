@@ -95,7 +95,7 @@ internal sealed partial class SettingsWindow
             if (goal.Kind == GoalKind.ReachPercent && amount >= 100) error = "Use \"Finish this level\" for 100%; enter 1 to 99 here.";
             if (goal.Kind == GoalKind.ReachLevel)
             {
-                if (level is null) error = "Set your level first (Display tab): MapleTracker can only count levels from there.";
+                if (level is null) error = "Set your level first (Settings → Display): MapleTracker can only count levels from there.";
                 else if (amount <= level || amount > 250 || amount != Math.Floor(amount)) error = $"Enter a level above your level ({level}).";
             }
         }

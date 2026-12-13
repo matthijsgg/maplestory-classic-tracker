@@ -12,7 +12,6 @@ using MapleTracker.Core;
 using MapleTracker.Core.CozyMarkets;
 using MapleTracker.Core.Diagnostics;
 using MapleTracker.Core.Hotkeys;
-using MapleTracker.Core.MeowDb;
 using MapleTracker.Core.GameData;
 using MapleTracker.Core.Network;
 using MapleTracker.Core.Pricing;
@@ -36,7 +35,6 @@ internal sealed class TrackerApp : Application
     private GameDataStore? _gameData; // once loaded, in the background after start
     private bool _gameDataLoading;
     private ItemIcons _icons = null!;
-    private MeowDbClient _meowDb = null!;
     private CozyMarketsClient _cozy = null!;
     private string? _cozyKey; // decrypted once; only ever sent to cozy.markets, never logged
     private CozyPriceFile? _fmApplied; // the price file now in _prices.FreeMarket
@@ -118,9 +116,7 @@ internal sealed class TrackerApp : Application
         _cozy.Changed += () => Dispatcher.BeginInvoke(FreeMarketChanged); // downloads finish on another thread
         ApplyFreeMarketPrices();
         _gameDataClient.StatusChanged += () => Dispatcher.BeginInvoke(() => _mainWindow.GameDataChanged());
-        _meowDb = new MeowDbClient(_settings.MeowDb, _http,
-            new PageCache(Path.Combine(AppInfo.CacheDirectory, "meowdb"), CacheMaxAge.Default, TimeProvider.System),
-            saveSettings: _ => Save());
+        RemoveOldMeowDbCache();
         _updates = new UpdateClient(_settings.Updates, _http, AppInfo.Version,
             saveSettings: () => Dispatcher.BeginInvoke(Save));
         _updates.Changed += () => Dispatcher.BeginInvoke(() => _mainWindow?.UpdatesChanged()); // checks finish on another thread
@@ -177,7 +173,6 @@ internal sealed class TrackerApp : Application
         // The main window: closing it exits MapleTracker.
         _mainWindow = new SettingsWindow(_settings, new SettingsHost(
             Actions: actions,
-            MeowDb: _meowDb,
             Prices: _prices,
             GameData: () => _gameData,
             GameDataClient: _gameDataClient,
@@ -379,7 +374,7 @@ internal sealed class TrackerApp : Application
 
     /// <summary>
     /// Fills the online Free Market prices from the chosen world's file (none when switched off). Prices typed in on the
-    /// Prices tab still win over these.
+    /// Prices tab ("Your prices") still win over these.
     /// </summary>
     private void ApplyFreeMarketPrices()
     {
@@ -645,6 +640,22 @@ internal sealed class TrackerApp : Application
     /// A session that was running when MapleTracker last stopped without exiting (crash, shutdown) is in
     /// current-session.json: add it to sessions.jsonl.
     /// </summary>
+    /// <summary>
+    /// meowdb lookups were removed (they were never switched on): its cache folder, if an older version made one, goes.
+    /// </summary>
+    private static void RemoveOldMeowDbCache()
+    {
+        try
+        {
+            var folder = Path.Combine(AppInfo.CacheDirectory, "meowdb");
+            if (Directory.Exists(folder)) Directory.Delete(folder, recursive: true);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            // Left for the next start.
+        }
+    }
+
     private static void RecoverSession()
     {
         try
