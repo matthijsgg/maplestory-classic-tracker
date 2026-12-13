@@ -11,7 +11,9 @@ Unofficial and not affiliated with Nexon. **Work in progress:** see [Status](#st
   It can only send GET requests over HTTPS to hosts in `AllowedHosts.cs`: `maplestory.io` (game data, see
   [Data sources](#data-sources); can be switched off), `cozy.markets` (Free Market prices, only with your own API
   key), `meowdb.com` (off until NiaDB approves) and `api.github.com`, only to ask
-  which is this project's newest release ([Updates](#updates)). It never downloads or installs a program.
+  which is this project's newest release ([Updates](#updates)). Only when you choose to update does it download that
+  release's own files from `github.com` (which sends them on from `release-assets.githubusercontent.com` or
+  `objects.githubusercontent.com`), and nothing else from GitHub.
 
 Two tests enforce this on every build:
 - `NetworkIsolationTests` fails if any other file uses networking APIs.
@@ -66,15 +68,23 @@ for .NET programs.
 
 ## Updates
 
-A release's `MapleTracker.exe` asks GitHub which is the newest release 15 seconds after it starts and every 12 hours
-while it runs. When a newer one is out, it tells you: **Open release page**, **Not now** (asks again next start) or
-**Skip this version** (asks again when a newer one is out). It doesn't take the focus from the game when it asks.
+A release asks GitHub which is the newest release 15 seconds after it starts and every 12 hours while it runs. When a
+newer one is out, it asks (without taking the focus from the game):
 
-MapleTracker never downloads or installs anything itself. To update: exit MapleTracker, then download
-`MapleTracker-win-Setup.exe` from the release page and run it; it installs the new version over the old one. Settings
-and data are in the data folder, not next to the program, so they are kept. (Earlier versions downloaded and swapped in
-the new exe themselves; virus scanners flag a program that does that.) Coming from a version before the installer (a
-single `MapleTracker.exe`)? Run the installer once and delete the old exe: your settings and data carry over.
+- **Update now**: downloads the update, closes MapleTracker and opens the new version a few seconds later. The session
+  is saved to History first, as on any exit.
+- **When I close MapleTracker**: downloads it now and installs it when you exit; the next start is the new version.
+- **Not now** (asks again next start) or **Skip this version** (asks again when a newer one is out).
+
+Nothing is downloaded until you choose to update, and then only that release's files on GitHub, through the same
+network gate as everything else. The download is usually a small *delta* (only what changed since your version); when
+you skipped versions, it's the full package (about 80 MB). [Velopack](https://velopack.io), the installer, checks each
+package's size and SHA-256 against the release's list before it installs anything; if the download fails or is
+cancelled, nothing changes. Settings and data are in the data folder, not next to the program, so they are kept.
+
+Only an installed copy updates itself. A copy from before the installer (a single `MapleTracker.exe`) or a development
+build says a new version is out and opens its release page: run `MapleTracker-win-Setup.exe` from there once, and delete
+the old exe. Your settings and data carry over.
 
 The main window's **Updates** tab shows the version, switches automatic checks off, and has *Check now*. Draft and
 pre-releases are never offered.

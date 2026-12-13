@@ -4,10 +4,18 @@ namespace MapleTracker.Core.Updates;
 
 /// <summary>
 /// A release on GitHub, as <c>GET /repos/{repo}/releases/latest</c> describes it: its version (from the tag), its
-/// page and its notes. MapleTracker only tells the player about it; the player downloads it from the page.
+/// page, its notes, and its files.
 /// </summary>
-public sealed record ReleaseInfo(AppVersion Version, string Tag, Uri Page, string Notes)
+/// <param name="Files">
+/// The release's files by name, each with its download link: only links to this project's own release files on
+/// github.com. An installed MapleTracker updates itself from the installer's files (<see cref="UpdateClient.FeedFile"/>
+/// and the packages it lists).
+/// </param>
+public sealed record ReleaseInfo(AppVersion Version, string Tag, Uri Page, string Notes, IReadOnlyDictionary<string, Uri> Files)
 {
+    /// <summary>This release was made by the installer workflow: an installed MapleTracker can update itself to it.</summary>
+    public bool CanInstall => Files.ContainsKey(UpdateClient.FeedFile);
+
     /// <summary>The release, or null when it isn't one to tell the player about (a draft, a pre-release, a tag that isn't a version).</summary>
     public static ReleaseInfo? Parse(string json)
     {
@@ -23,12 +31,32 @@ public sealed record ReleaseInfo(AppVersion Version, string Tag, Uri Page, strin
             // Only ever opened in the player's browser: it must be this project's page on github.com.
             if (page.Scheme != Uri.UriSchemeHttps || !page.Host.Equals("github.com", StringComparison.OrdinalIgnoreCase)
                 || !page.AbsolutePath.StartsWith($"/{AppInfo.Repository}/releases/", StringComparison.Ordinal)) return null;
-            return new ReleaseInfo(version, tag!, page, Text(root, "body") ?? "");
+            return new ReleaseInfo(version, tag!, page, Text(root, "body") ?? "", FilesOf(root, tag!));
         }
         catch (JsonException)
         {
             return null;
         }
+    }
+
+    /// <summary>Each file's name and link, where the link is this release's own download on github.com.</summary>
+    private static Dictionary<string, Uri> FilesOf(JsonElement root, string tag)
+    {
+        var files = new Dictionary<string, Uri>(StringComparer.Ordinal);
+        if (!root.TryGetProperty("assets", out var assets) || assets.ValueKind != JsonValueKind.Array) return files;
+        var prefix = $"/{AppInfo.Repository}/releases/download/{Uri.EscapeDataString(tag)}/";
+        foreach (var asset in assets.EnumerateArray())
+        {
+            if (asset.ValueKind != JsonValueKind.Object) continue;
+            var name = Text(asset, "name");
+            if (string.IsNullOrEmpty(name) || name.Contains('/') || name.Contains('\\')) continue;
+            if (!Uri.TryCreate(Text(asset, "browser_download_url"), UriKind.Absolute, out var url)) continue;
+            if (url.Scheme != Uri.UriSchemeHttps || !url.Host.Equals("github.com", StringComparison.OrdinalIgnoreCase)
+                || !url.IsDefaultPort || !string.IsNullOrEmpty(url.Query)
+                || url.AbsolutePath != prefix + Uri.EscapeDataString(name)) continue;
+            files[name] = url;
+        }
+        return files;
     }
 
     private static string? Text(JsonElement e, string name) =>

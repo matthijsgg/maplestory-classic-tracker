@@ -17,7 +17,7 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <!-- The installer and its uninstaller (build.ps1 packs releases with Velopack's vpk). -->
+    <!-- The installer, its uninstaller and updates (build.ps1 packs releases with Velopack's vpk). -->
     <PackageReference Include="Velopack" Version="1.2.161" />
   </ItemGroup>
 
