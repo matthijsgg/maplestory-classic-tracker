@@ -511,6 +511,7 @@ public class PartyKillTests
         var kills = s.Snapshot().Kills!;
         Assert.Equal((1L, 0L, 0L, 17L), (kills.Seen, kills.EstimatedMissed, kills.OtherExp, kills.Exp));
         Assert.Equal((1L, 2L), (kills.PartnerKills, kills.PartyBonusExp));
+        Assert.Equal(0, s.Snapshot().ByMap!.Sum(m => m.Kills)); // the map tier list's kills/h is of your own kills
         Assert.Equal("Exp 15+2 shared partner", s.DescribeRecentKills(1).Single());
     }
 

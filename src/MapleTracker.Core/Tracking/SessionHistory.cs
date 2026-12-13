@@ -65,7 +65,7 @@ public sealed class SessionHistory(string path)
                 ExpGained = r.ExpGained,
                 MesosPickedUp = r.MesosPickedUp,
                 ItemsNpcValue = Math.Max(0, r.Profit - r.MesosPickedUp),
-                Kills = r.Kills is { } k ? k.Seen : 0,
+                Kills = r.Kills is { } k ? k.Seen - (k.PartnerKills ?? 0) : 0,
                 Approximate = true,
             },
         ],
