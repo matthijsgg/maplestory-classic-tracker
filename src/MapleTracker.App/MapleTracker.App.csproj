@@ -11,7 +11,7 @@
     <AssemblyName>MapleTracker</AssemblyName>
     <RootNamespace>MapleTracker.App</RootNamespace>
     <ApplicationManifest>app.manifest</ApplicationManifest>
-    <!-- MapleTracker.exe's icon in Explorer, the taskbar and shortcuts (made by tools/make-icon.py). -->
+    <!-- MapleTracker.exe's icon in Explorer, the taskbar and shortcuts. -->
     <ApplicationIcon>MapleTracker.ico</ApplicationIcon>
     <StartupObject>MapleTracker.App.Program</StartupObject>
     <!-- WFO0003 is a WinForms-only suggestion; this is a WPF app that declares per-monitor DPI in its manifest. -->

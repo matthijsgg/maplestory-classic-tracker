@@ -9,3 +9,6 @@ samples/
 
 # Ready-to-run builds (dotnet publish)
 publish/
+
+# Local helper that made src/MapleTracker.App/MapleTracker.ico: kept out of the repository
+tools/make-icon.py
