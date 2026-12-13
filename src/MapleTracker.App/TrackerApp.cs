@@ -309,7 +309,11 @@ internal sealed class TrackerApp : Application
         _engine = engine;
         engine.Suspended = _overlay.EditMode;
         engine.SlotIcons = new Vision.Readers.SlotIconSource(() => _gameData);
-        engine.ItemNames = () => _gameData?.DropNamesByTab;
+        // Only names that can drop where the character is: an item named after a monster that isn't on this map is
+        // no candidate (DropVocabulary).
+        engine.ItemNames = () => _gameData is { } data
+            ? data.Vocabulary.ByTab(_session?.MapName is { } map ? data.MobsOnMap(map) : null)
+            : null;
         engine.PickupRecordingStopped += r => Dispatcher.BeginInvoke(() => RecordingStopped(r));
         SetDiagnostics(_diagnostics);
 
@@ -737,7 +741,7 @@ internal sealed class TrackerApp : Application
         var mapMobs = StatsContent.MapMobs(mobs, _gameData is not null, snapshot.MapName is not null);
         var trends = _settings.Overlay.ShowTrends;
         var compactLines = StatsContent.CompactLines(snapshot, timers, extras);
-        _overlay.Refresh(StatsContent.Build(snapshot, mapMobs, _lastStatus, timers, maxLines: 8, extras, trends && !_settings.Overlay.Compact),
+        _overlay.Refresh(StatsContent.Build(snapshot, mapMobs, _lastStatus, timers, maxLines: 4, extras, trends && !_settings.Overlay.Compact),
             StatsContent.MarkInaccurate(compactLines, accuracy));
         WriteStream(compactLines, snapshot.At);
         if (_statsWindow is { IsVisible: true } w)

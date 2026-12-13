@@ -123,6 +123,48 @@ public sealed record KillStats(
 
     /// <summary><see cref="OwnKills"/>, or all kills for stats made without it.</summary>
     public long Own => OwnKills >= 0 ? OwnKills : Total;
+
+    /// <summary>
+    /// How many of each monster were killed, yours and the party's, most first: what the Kills panel lists. A named
+    /// monster is one line; without names, a solo EXP amount seen at least <see cref="KillTracker.MinPartyRepeats"/>
+    /// times stands for one monster. Everything else (party shares that can't be named, rare amounts, kills whose
+    /// message was missed, lines past <paramref name="maxLines"/>) is one last "other" line (<see cref="MonsterCount.Other"/>),
+    /// so the lines add up to <see cref="Total"/>.
+    /// </summary>
+    public IReadOnlyList<MonsterCount> ByMonster(int maxLines)
+    {
+        var shown = new List<MonsterCount>();
+        long other = 0;
+        foreach (var l in Lines)
+        {
+            if (l is { Estimated: false, Mob: { } mob })
+                shown.Add(new MonsterCount(mob, null, l.Kills, l.Probable));
+            else if (l is { Estimated: false, Mob: null, ExpEach: { } exp } && l.Regime != KillRegime.Shared && l.Kills >= KillTracker.MinPartyRepeats)
+                shown.Add(new MonsterCount(null, exp, l.Kills, false));
+            else
+                other += l.Kills;
+        }
+        shown = shown.OrderByDescending(m => m.Kills).ToList();
+        // Never more than maxLines lines, "other" included.
+        var room = Math.Max(2, maxLines);
+        if (shown.Count + (other > 0 ? 1 : 0) > room)
+        {
+            other += shown.Skip(room - 1).Sum(m => m.Kills);
+            shown = shown.Take(room - 1).ToList();
+        }
+        if (other > 0) shown.Add(new MonsterCount(null, null, other, false));
+        return shown;
+    }
+}
+
+/// <summary>
+/// One line of <see cref="KillStats.ByMonster"/>: a monster by name, or by the EXP it gives when the game data doesn't
+/// name it, or (both null) the kills that can't be told apart.
+/// </summary>
+/// <param name="Probable">Some of its kills were named from a party share, not an exact amount.</param>
+public sealed record MonsterCount(string? Mob, long? ExpEach, long Kills, bool Probable)
+{
+    public bool Other => Mob is null && ExpEach is null;
 }
 
 /// <summary>

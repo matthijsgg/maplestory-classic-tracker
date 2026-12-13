@@ -12,6 +12,9 @@ namespace MapleTracker.Core.Tracking;
 public sealed record DropLine(string Item, long Count, long? NpcValue, long? FreeMarketValue, bool IsConsumable = false,
     bool Counted = true, long? Value = null, bool AtNpcForLackOfFm = false, string? FreeMarketNote = null)
 {
+    /// <summary>A real item name, not only as read: drops that matched no name aren't shown in the Drops panel.</summary>
+    public bool Known { get; init; } = true;
+
     /// <summary>"NPC" or "FM" when both prices are known; null otherwise.</summary>
     public string? BetterChannel => NpcValue is { } n && FreeMarketValue is { } f ? (f > n ? "FM" : "NPC") : null;
 }
@@ -119,10 +122,36 @@ public sealed class TrackerSession
     private (int? Hp, int? HpMax, int? Mp, int? MpMax) _vitals;
 
     /// <summary>
-    /// The real item name a pickup's reading is of, out of every name the price book, the potion and food list and
-    /// the game data know (<see cref="ItemNameMatcher"/>); null when none fits clearly.
+    /// The real item name a pickup's reading is of (<see cref="ItemNameMatcher"/>); null when none fits clearly. An
+    /// uncertain reading goes to what is likely here before anything else: an exact name first, then, loosely, the
+    /// items named after this map's monsters and the items already picked up this session, then any name the price
+    /// book, the potion and food list and the game data know, less items named after a monster that isn't on this
+    /// map (<see cref="DropVocabulary"/>: those can't drop here).
     /// </summary>
-    private string? ItemName(string reading) => ItemNameMatcher.Snap(reading, _prices.Names);
+    private string? ItemName(string reading)
+    {
+        var names = _prices.Names;
+        var trimmed = reading.Trim();
+        if (names.FirstOrDefault(n => string.Equals(n.Trim(), trimmed, StringComparison.OrdinalIgnoreCase)) is { } exact) return exact.Trim();
+        var vocabulary = _prices.GameData?.Vocabulary;
+        var mobs = MapName is { } map ? MobsForMap?.Invoke(map) : null;
+        var likely = (vocabulary?.OwnDrops(mobs) ?? []).Concat(Drops.Entries.Where(e => e.Known).Select(e => e.Item))
+            .Where(n => vocabulary is null || vocabulary.Fits(n, mobs));
+        if (ItemNameMatcher.SnapAmong(reading, likely) is { } near) return near;
+        return ItemNameMatcher.Snap(reading, vocabulary?.Fitting(names, mobs) ?? names);
+    }
+
+    // Readings that matched nothing, tried again once per map and game data (it may have loaded since).
+    private readonly HashSet<string> _retried = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Gives drops still listed as read a real name when one fits now (best effort: unmatched drops aren't shown).</summary>
+    private void RetryUnmatched()
+    {
+        var state = $"{MapName}|{_prices.GameData is not null}|{(MapName is { } m ? MobsForMap?.Invoke(m)?.Count : null)}";
+        string? Retry(string reading) => _retried.Add(state + "|" + reading) ? ItemName(reading) : null;
+        var renamed = Drops.Resolve(Retry);
+        if (renamed.Count > 0) CurrentMap.Drops.Resolve(renamed.GetValueOrDefault);
+    }
 
     public void FeedStatus(long? exp, decimal? percent, int? hp, int? hpMax, int? mp, int? mpMax)
     {
@@ -379,6 +408,7 @@ public sealed class TrackerSession
         lock (_lock)
         {
             UpdateIdle();
+            RetryUnmatched();
             var exp = Exp.Stats();
             var mesos = Mesos.Stats(Exp.PlayTime);
 
@@ -391,7 +421,7 @@ public sealed class TrackerSession
                 var (npc, fm) = (price?.NpcSellPrice * d.Count, price?.FreeMarketPrice * d.Count);
                 var value = ItemValuation.Value(npc, fm, ChoiceFor(d.Item));
                 return new DropLine(d.Item, d.Count, npc, fm, consumable, Counted: !(consumable && leaveOut),
-                    value.Amount, value.AtNpcForLackOfFm, fm is null ? null : _prices.FreeMarketNote(d.Item, now));
+                    value.Amount, value.AtNpcForLackOfFm, fm is null ? null : _prices.FreeMarketNote(d.Item, now)) { Known = d.Known };
             }).ToList();
 
             var potions = Potions.Used.Select(kv =>
