@@ -12,6 +12,12 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- Made by tools/DropTable/generate.py from HeavenMS's v83 data, matched to Classic World by name. -->
+    <EmbeddedResource Include="GameData\Data\drops.json" LogicalName="MapleTracker.Core.GameData.drops.json" />
+    <EmbeddedResource Include="GameData\Data\shop-prices.json" LogicalName="MapleTracker.Core.GameData.shop-prices.json" />
+  </ItemGroup>
+
+  <ItemGroup>
     <InternalsVisibleTo Include="MapleTracker.Core.Tests" />
   </ItemGroup>
 

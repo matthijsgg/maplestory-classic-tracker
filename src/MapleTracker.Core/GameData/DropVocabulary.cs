@@ -4,26 +4,41 @@ using MapleTracker.Core.Tracking;
 namespace MapleTracker.Core.GameData;
 
 /// <summary>
-/// Which item names fit a map, for snapping uncertain pickup readings. The game data has no drop tables, but most
-/// monster drops are named after their monster ("Wild Boar Tooth", "Cerebes' Tooth", "Jr. Necki Skin"). Such an item
-/// only drops where its monster lives: on a map whose monsters are known, an item named after a monster that isn't
-/// there is not a possible reading (2026-12-13: a misread "Wild Boar Tooth" snapped to "Cerebes' Tooth"). Items named
-/// after no monster (potions, ores, "Firewood", equipment) fit anywhere.
+/// Which item names can drop on a map, for snapping uncertain pickup readings (a reading that matches a name exactly is
+/// taken wherever it is). 2026-12-13: on a Wild Boar map, a misread "Wild Boar Tooth" snapped to "Cerebes' Tooth" and
+/// "Firewood" to an item no monster there drops.
+/// <list type="number">
+/// <item>The drop table (<see cref="DropTable"/>): what the map's monsters drop fits.</item>
+/// <item>An Etc item named after one of the map's monsters ("Wild Boar Tooth") fits, also when the table misses it.</item>
+/// <item>When the table knows every monster on the map, nothing else fits.</item>
+/// <item>Otherwise (a Classic-only monster the table doesn't have), anything fits except an item named after a monster
+/// that isn't there ("Cerebes' Tooth").</item>
+/// </list>
+/// Names the game data doesn't have (typed into the price book) always fit, and so does anything while the map's
+/// monsters aren't known.
 /// </summary>
 public sealed class DropVocabulary
 {
     private readonly HashSet<string> _mobs;
     private readonly Dictionary<string, string> _ownerOf; // Etc item name → the monster it is named after (key form)
+    private readonly HashSet<string> _items = new(StringComparer.OrdinalIgnoreCase); // every item that can drop
     private readonly IReadOnlyDictionary<string, IReadOnlyCollection<string>> _byTab;
-    private readonly ConcurrentDictionary<string, (IReadOnlyList<string> Own,
-        IReadOnlyDictionary<string, IReadOnlyCollection<string>> ByTab)> _forMap = new(StringComparer.OrdinalIgnoreCase);
+    private readonly DropTable _table;
+    private readonly ConcurrentDictionary<string, Here> _forMap = new(StringComparer.Ordinal);
+
+    /// <summary>What can drop on one map (one set of monsters).</summary>
+    private sealed record Here(HashSet<string> Mobs, HashSet<string> Drops, bool AllInTable, IReadOnlyList<string> Own,
+        IReadOnlyDictionary<string, IReadOnlyCollection<string>> ByTab);
 
     /// <param name="mobNames">Every monster's name.</param>
-    /// <param name="items">Every item that can drop.</param>
-    public DropVocabulary(IEnumerable<string> mobNames, IEnumerable<GameItem> items)
+    /// <param name="items">Every item.</param>
+    /// <param name="table">What monsters drop; null: <see cref="DropTable.BuiltIn"/>.</param>
+    public DropVocabulary(IEnumerable<string> mobNames, IEnumerable<GameItem> items, DropTable? table = null)
     {
+        _table = table ?? DropTable.BuiltIn;
         _mobs = mobNames.Select(Key).Where(k => k.Length > 0).ToHashSet();
         var drops = items.Where(i => i.CanDrop).ToList();
+        foreach (var i in drops) _items.Add(i.Name.Trim());
         _ownerOf = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         foreach (var item in drops.Where(i => i.Category == "Etc"))
             if (OwnerKey(item.Name) is { } owner) _ownerOf.TryAdd(item.Name.Trim(), owner);
@@ -43,42 +58,57 @@ public sealed class DropVocabulary
         return null;
     }
 
-    /// <summary>Whether an Etc item is named after a monster (any monster).</summary>
+    /// <summary>The monster (in <see cref="Key"/> form) an Etc item is named after, if any.</summary>
     public string? NamedAfter(string item) => _ownerOf.GetValueOrDefault(item.Trim());
 
-    /// <summary>
-    /// Whether an item can drop where these monsters live: it is named after one of them, or after none. With no
-    /// monsters known, anything can.
-    /// </summary>
-    public bool Fits(string item, IReadOnlyCollection<MobInfo>? mobsHere)
+    /// <summary>Whether an item can drop where these monsters live (see the class summary).</summary>
+    public bool Fits(string item, IReadOnlyCollection<MobInfo>? mobsHere) =>
+        mobsHere is not { Count: > 0 } || Fits(item.Trim(), ForMap(mobsHere));
+
+    private bool Fits(string item, Here here)
     {
-        if (mobsHere is not { Count: > 0 } || NamedAfter(item) is not { } owner) return true;
-        return mobsHere.Any(m => Key(m.Name) == owner);
+        if (!_items.Contains(item) || here.Drops.Contains(item)) return true;
+        var owner = NamedAfter(item);
+        if (owner is not null && here.Mobs.Contains(owner)) return true;
+        if (here.AllInTable) return false;
+        return owner is null;
     }
 
-    /// <summary>The items named after these monsters: the likeliest drops here. Empty with none known.</summary>
-    public IReadOnlyList<string> OwnDrops(IReadOnlyCollection<MobInfo>? mobsHere) => ForMap(mobsHere).Own;
+    /// <summary>
+    /// The likeliest drops here: what the drop table says these monsters drop, and the items named after them. Empty
+    /// with none known.
+    /// </summary>
+    public IReadOnlyList<string> OwnDrops(IReadOnlyCollection<MobInfo>? mobsHere) => mobsHere is { Count: > 0 } ? ForMap(mobsHere).Own : [];
 
-    /// <summary>Every name that <see cref="Fits"/> here, as a filter over <paramref name="names"/> (which may hold names the game data lacks).</summary>
-    public IEnumerable<string> Fitting(IEnumerable<string> names, IReadOnlyCollection<MobInfo>? mobsHere) =>
-        mobsHere is { Count: > 0 } ? names.Where(n => Fits(n, mobsHere)) : names;
+    /// <summary>The names of <paramref name="names"/> that <see cref="Fits"/> here (which may hold names the game data lacks).</summary>
+    public IEnumerable<string> Fitting(IEnumerable<string> names, IReadOnlyCollection<MobInfo>? mobsHere)
+    {
+        if (mobsHere is not { Count: > 0 }) return names;
+        var here = ForMap(mobsHere);
+        return names.Where(n => Fits(n.Trim(), here));
+    }
 
     /// <summary>The drop names by inventory tab, without those that can't drop here.</summary>
     public IReadOnlyDictionary<string, IReadOnlyCollection<string>> ByTab(IReadOnlyCollection<MobInfo>? mobsHere) =>
         mobsHere is { Count: > 0 } ? ForMap(mobsHere).ByTab : _byTab;
 
-    private (IReadOnlyList<string> Own, IReadOnlyDictionary<string, IReadOnlyCollection<string>> ByTab)
-        ForMap(IReadOnlyCollection<MobInfo>? mobsHere)
+    /// <summary>Whether the drop table knows every one of these monsters (else the looser rule applies).</summary>
+    public bool AllInTable(IReadOnlyCollection<MobInfo> mobsHere) => mobsHere.Count > 0 && ForMap(mobsHere).AllInTable;
+
+    private Here ForMap(IReadOnlyCollection<MobInfo> mobsHere)
     {
-        if (mobsHere is not { Count: > 0 }) return ([], _byTab);
-        var key = string.Join('|', mobsHere.Select(m => Key(m.Name)).Distinct().Order());
-        return _forMap.GetOrAdd(key, _ =>
+        var names = mobsHere.Select(m => m.Name).DistinctBy(Key).OrderBy(Key).ToList();
+        return _forMap.GetOrAdd(string.Join('|', names.Select(Key)), _ =>
         {
-            var here = key.Split('|').ToHashSet();
-            var own = _ownerOf.Where(kv => here.Contains(kv.Value)).Select(kv => kv.Key).ToList();
+            var mobs = names.Select(Key).ToHashSet();
+            var lists = names.Select(n => _table.DropsOf(n)).ToList();
+            var drops = new HashSet<string>(lists.Where(l => l is not null).SelectMany(l => l!), StringComparer.OrdinalIgnoreCase);
+            var partial = new Here(mobs, drops, lists.All(l => l is not null), [], _byTab);
+            var own = drops.Concat(_ownerOf.Where(kv => mobs.Contains(kv.Value)).Select(kv => kv.Key))
+                .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
             var byTab = _byTab.ToDictionary(kv => kv.Key,
-                kv => (IReadOnlyCollection<string>)kv.Value.Where(n => NamedAfter(n) is not { } o || here.Contains(o)).ToList());
-            return (own, byTab);
+                kv => (IReadOnlyCollection<string>)kv.Value.Where(n => Fits(n.Trim(), partial)).ToList());
+            return partial with { Own = own, ByTab = byTab };
         });
     }
 

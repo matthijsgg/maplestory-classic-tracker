@@ -49,9 +49,9 @@ public sealed class DropVocabularyTests : IDisposable
     }
 
     [Fact]
-    public void An_item_named_after_a_monster_that_isnt_on_the_map_cant_drop_there()
+    public void Without_a_drop_table_only_items_named_after_another_monster_are_ruled_out()
     {
-        var v = Store().Vocabulary;
+        var v = new DropVocabulary(Mobs.Select(m => m.Name), Items, new DropTable(new Dictionary<string, IReadOnlyList<string>>()));
         Assert.True(v.Fits("Wild Boar Tooth", [.. BoarMap]));
         Assert.True(v.Fits("Firewood", [.. BoarMap]));
         Assert.False(v.Fits("Cerebes' Tooth", [.. BoarMap]));
@@ -61,6 +61,64 @@ public sealed class DropVocabularyTests : IDisposable
         Assert.Contains("Firewood", v.ByTab([.. BoarMap])["Etc"]);
     }
 
+    private static DropTable Table() => new(new Dictionary<string, IReadOnlyList<string>>
+    {
+        ["Wild Boar"] = ["Wild Boar Tooth", "Red Potion"],
+        ["Fire Boar"] = ["Fire Boar's Nose"],
+        ["Axe Stump"] = ["Firewood"],
+    });
+
+    [Fact]
+    public void When_the_table_knows_every_monster_on_the_map_only_their_drops_fit()
+    {
+        var v = new DropVocabulary(Mobs.Select(m => m.Name), Items, Table());
+        Assert.True(v.AllInTable([.. BoarMap]));
+        Assert.True(v.Fits("Wild Boar Tooth", [.. BoarMap]));
+        Assert.True(v.Fits("Red Potion", [.. BoarMap]));
+        Assert.False(v.Fits("Firewood", [.. BoarMap]));
+        Assert.False(v.Fits("Flaming Feather", [.. BoarMap]));
+        Assert.False(v.Fits("Cerebes' Tooth", [.. BoarMap]));
+        Assert.True(v.Fits("Firewood", [.. BoarMap, new MobInfo("Axe Stump", 10)]));
+        Assert.True(v.Fits("My Own Item", [.. BoarMap])); // a name the game data doesn't have
+        Assert.Equal(["Fire Boar's Nose", "Red Potion", "Wild Boar Tooth"], v.OwnDrops([.. BoarMap]).Order());
+        Assert.DoesNotContain("Firewood", v.ByTab([.. BoarMap])["Etc"]);
+    }
+
+    [Fact]
+    public void A_monster_the_table_doesnt_have_lets_more_fit()
+    {
+        var v = new DropVocabulary(Mobs.Select(m => m.Name), Items, Table());
+        IReadOnlyList<MobInfo> map = [.. BoarMap, new MobInfo("Jr. Necki", 21)];
+        Assert.False(v.AllInTable([.. map]));
+        Assert.True(v.Fits("Firewood", [.. map]));
+        Assert.True(v.Fits("Jr. Necki Skin", [.. map])); // named after it
+        Assert.False(v.Fits("Cerebes' Tooth", [.. map]));
+    }
+
+    [Fact]
+    public void The_built_in_table_has_classic_worlds_boars()
+    {
+        var wild = DropTable.BuiltIn.DropsOf("Wild Boar");
+        Assert.NotNull(wild);
+        Assert.Contains("Wild Boar Tooth", wild);
+        Assert.DoesNotContain("Firewood", wild);
+        Assert.Contains("Firewood", DropTable.BuiltIn.DropsOf("Axe Stump")!);
+        Assert.Null(DropTable.BuiltIn.DropsOf("Glowshroom")); // Classic-only: not in the v83 data
+    }
+
+    [Fact]
+    public void Potions_cost_their_median_shop_price_when_nothing_else_prices_them()
+    {
+        Assert.Equal(50, ShopPrices.Get("Red Potion"));
+        Assert.Equal(160, ShopPrices.Get("orange potion"));
+        Assert.Null(ShopPrices.Get("Wild Boar Tooth"));
+        var prices = new Pricing.PriceBook { GameData = Store() };
+        Assert.Equal(50, prices.Get("Red Potion")!.NpcBuyPrice);
+        prices.Set(new Pricing.ItemPrice("Red Potion", null, 45, null, Pricing.PriceSource.Manual));
+        Assert.Equal(45, prices.Get("Red Potion")!.NpcBuyPrice); // a typed-in price wins
+    }
+
+    // The built-in drop table knows Wild Boar and Fire Boar.
     private TrackerSession Session(GameDataStore? store, IReadOnlyList<MobInfo>? mobs = null)
     {
         var s = new TrackerSession(new Pricing.PriceBook { GameData = store }) { MobsForMap = _ => mobs ?? BoarMap };
@@ -99,6 +157,14 @@ public sealed class DropVocabularyTests : IDisposable
         var there = Session(Store(), [new MobInfo("Cerebes", 300)]);
         Read(there, "Cereb?s' Tooth x1 earned. (Etc)");
         Assert.Equal("Cerebes' Tooth", Assert.Single(there.Snapshot().Drops).Item);
+    }
+
+    [Fact]
+    public void A_poor_reading_of_an_item_no_monster_here_drops_stays_unmatched()
+    {
+        var s = Session(Store());
+        Read(s, "Fi?ewoo? x1 earned. (Etc)");
+        Assert.False(Assert.Single(s.Snapshot().Drops).Known);
     }
 
     [Fact]

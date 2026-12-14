@@ -12,3 +12,6 @@ publish/
 
 # Local helper that made src/MapleTracker.App/MapleTracker.ico: kept out of the repository
 tools/make-icon.py
+
+# maplestory.io answers cached by tools/DropTable/generate.py
+tools/DropTable/.cache/

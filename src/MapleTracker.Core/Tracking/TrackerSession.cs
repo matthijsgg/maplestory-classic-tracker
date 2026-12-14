@@ -123,10 +123,9 @@ public sealed class TrackerSession
 
     /// <summary>
     /// The real item name a pickup's reading is of (<see cref="ItemNameMatcher"/>); null when none fits clearly. An
-    /// uncertain reading goes to what is likely here before anything else: an exact name first, then, loosely, the
-    /// items named after this map's monsters and the items already picked up this session, then any name the price
-    /// book, the potion and food list and the game data know, less items named after a monster that isn't on this
-    /// map (<see cref="DropVocabulary"/>: those can't drop here).
+    /// uncertain reading goes to what is likely here before anything else: an exact name first, then, loosely, what
+    /// this map's monsters drop and the items already picked up this session, then any name the price book, the potion
+    /// and food list and the game data know that can drop on this map (<see cref="DropVocabulary"/>).
     /// </summary>
     private string? ItemName(string reading)
     {
@@ -135,8 +134,8 @@ public sealed class TrackerSession
         if (names.FirstOrDefault(n => string.Equals(n.Trim(), trimmed, StringComparison.OrdinalIgnoreCase)) is { } exact) return exact.Trim();
         var vocabulary = _prices.GameData?.Vocabulary;
         var mobs = MapName is { } map ? MobsForMap?.Invoke(map) : null;
-        var likely = (vocabulary?.OwnDrops(mobs) ?? []).Concat(Drops.Entries.Where(e => e.Known).Select(e => e.Item))
-            .Where(n => vocabulary is null || vocabulary.Fits(n, mobs));
+        // Items picked up this session were seen here, whatever the drop table says.
+        var likely = (vocabulary?.OwnDrops(mobs) ?? []).Concat(Drops.Entries.Where(e => e.Known).Select(e => e.Item));
         if (ItemNameMatcher.SnapAmong(reading, likely) is { } near) return near;
         return ItemNameMatcher.Snap(reading, vocabulary?.Fitting(names, mobs) ?? names);
     }
