@@ -106,18 +106,6 @@ public sealed class DropVocabularyTests : IDisposable
         Assert.Null(DropTable.BuiltIn.DropsOf("Glowshroom")); // Classic-only: not in the v83 data
     }
 
-    [Fact]
-    public void Potions_cost_their_median_shop_price_when_nothing_else_prices_them()
-    {
-        Assert.Equal(50, ShopPrices.Get("Red Potion"));
-        Assert.Equal(160, ShopPrices.Get("orange potion"));
-        Assert.Null(ShopPrices.Get("Wild Boar Tooth"));
-        var prices = new Pricing.PriceBook { GameData = Store() };
-        Assert.Equal(50, prices.Get("Red Potion")!.NpcBuyPrice);
-        prices.Set(new Pricing.ItemPrice("Red Potion", null, 45, null, Pricing.PriceSource.Manual));
-        Assert.Equal(45, prices.Get("Red Potion")!.NpcBuyPrice); // a typed-in price wins
-    }
-
     // The built-in drop table knows Wild Boar and Fire Boar.
     private TrackerSession Session(GameDataStore? store, IReadOnlyList<MobInfo>? mobs = null)
     {

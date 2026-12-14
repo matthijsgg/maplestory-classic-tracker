@@ -17,9 +17,6 @@ public enum PriceSource
 
     /// <summary>The NPC sell price from maplestory.io's game data (<see cref="GameDataStore"/>); never saved here.</summary>
     GameData,
-
-    /// <summary>Only the shop price of a potion or food item, from the built-in shop list (<see cref="ShopPrices"/>); never saved here.</summary>
-    Shop,
 }
 
 /// <summary>Prices for one item. A Free Market price here was typed in; online ones come from <see cref="FreeMarketPrices"/>.</summary>
@@ -73,8 +70,7 @@ public sealed class PriceBook
     /// <summary>
     /// The prices for an item. A price in the book wins. What it leaves empty: the NPC sell price from the game data
     /// (<see cref="PriceSource.GameData"/>), else the potion and food list; the buy price from the potion and food list,
-    /// at the shop you last restocked from (see <see cref="ConsumableCatalog"/>), else the built-in median shop price of
-    /// a potion or food item (<see cref="ShopPrices"/>).
+    /// at the shop you last restocked from (see <see cref="ConsumableCatalog"/>).
     /// A name read imperfectly ("Pig's Ribb?n") gets the price of the one item in the book it can be a reading of
     /// (<see cref="FuzzyText.SameName"/>); none when it fits two.
     /// </summary>
@@ -84,13 +80,11 @@ public sealed class PriceBook
         var known = Consumables?.Get(item);
         var game = own?.NpcSellPrice is null ? GameData?.NpcSellPrice(item) : null;
         var sell = own?.NpcSellPrice ?? game ?? known?.NpcSellPrice;
-        var shop = own?.NpcBuyPrice is null && known is null && IsConsumable(item) ? ShopPrices.Get(GameData?.Item(item)?.Name ?? item) : null;
-        var buy = own?.NpcBuyPrice ?? (known is null ? shop : Consumables!.BuyPrice(known.Name) ?? ShopPrices.Get(known.Name));
+        var buy = own?.NpcBuyPrice ?? (known is null ? null : Consumables!.BuyPrice(known.Name));
         var fm = own?.FreeMarketPrice ?? OnlineFm(item)?.Price;
         if (own is not null) return own with { NpcSellPrice = sell, NpcBuyPrice = buy, FreeMarketPrice = fm };
-        if (known is null && game is null && fm is null && shop is null) return null;
-        return new ItemPrice(item.Trim(), sell, buy, fm,
-            game is not null ? PriceSource.GameData : known is not null ? PriceSource.Catalog : PriceSource.Shop);
+        if (known is null && game is null && fm is null) return null;
+        return new ItemPrice(item.Trim(), sell, buy, fm, game is not null ? PriceSource.GameData : PriceSource.Catalog);
     }
 
     private ItemPrice? Own(string item)

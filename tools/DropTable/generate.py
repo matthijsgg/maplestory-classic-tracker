@@ -1,5 +1,5 @@
 """
-Builds the tracker's drop table and shop prices for MapleStory Classic World (MCW) from HeavenMS's data.
+Builds the tracker's drop table for MapleStory Classic World (MCW) from HeavenMS's data.
 
 HeavenMS (https://github.com/ronancpl/HeavenMS, AGPL-3.0) is a v83 server: its monster and item IDs are GMS's, which
 differ from Classic World's, so everything is matched by NAME through HeavenMS's String.wz files and maplestory.io's
@@ -8,8 +8,6 @@ MCW lists. Output (embedded in MapleTracker.Core, src/MapleTracker.Core/GameData
 - drops.json: { "<MCW monster name>": ["<MCW item name>", ...] } for every MCW monster that HeavenMS has drops for.
   Only items that exist in the MCW item list. HeavenMS's global drops (drop_data_global: NX cards, Chaos Scrolls,
   Flaming Feathers on every monster) are that server's own setting, not the game's, and are left out.
-- shop-prices.json: { "<MCW item name>": price } for potions and food: the median price over every NPC shop that
-  sells it after db_database.sql (db_shopupdate.sql, HeavenMS's own extra shops, is not run).
 
 HeavenMS's db_drops.sql is a script (it fills a temporary table, deletes and copies rows, then builds drop_data), so
 it is run in MariaDB/MySQL rather than read as text, and the final tables are exported:
@@ -18,12 +16,11 @@ it is run in MariaDB/MySQL rather than read as text, and the final tables are ex
     mysql heavenms < <heavenms>/sql/db_database.sql
     mysql heavenms < <heavenms>/sql/db_drops.sql
     mysql -B heavenms -e "SELECT dropperid, itemid FROM drop_data WHERE itemid > 0" > drop_data.tsv
-    mysql -B heavenms -e "SELECT shopid, itemid, price FROM shopitems" > shopitems.tsv
 
 Then (needs network for maplestory.io; a HeavenMS checkout with wz/String.wz/):
     python3 tools/DropTable/generate.py <heavenms-dir> <dir with the .tsv files> [<maplestory.io cache dir>]
 """
-import collections, json, os, re, statistics, sys, time, urllib.request
+import collections, json, os, re, sys, time, urllib.request
 
 
 HEAVEN = sys.argv[1]
@@ -114,27 +111,10 @@ for m in sorted(mcw_mobs, key=lambda m: m["id"]):
         missing.append(m["name"])
 
 
-def consumable(i):
-    t = i.get("typeInfo") or {}
-    return t.get("overallCategory") == "Use" and t.get("category") == "Consumable" and \
-        t.get("subCategory") in ("Potion", "Food and Drink", "Status Cure", "Consumable")
-
-
-prices = collections.defaultdict(list)
-for r in tsv("shopitems.tsv"):
-    price = int(r["price"])
-    mcw = item_by_key.get(key(gms_item.get(int(r["itemid"]), "")))
-    if price > 0 and mcw and consumable(mcw):
-        prices[mcw["name"]].append(price)
-shop = {name: round(statistics.median(p)) for name, p in sorted(prices.items())}
-
 os.makedirs(OUT, exist_ok=True)
 with open(os.path.join(OUT, "drops.json"), "w", encoding="utf-8") as f:
     json.dump(drops, f, ensure_ascii=False, indent=0, sort_keys=True)
-with open(os.path.join(OUT, "shop-prices.json"), "w", encoding="utf-8") as f:
-    json.dump(shop, f, ensure_ascii=False, indent=0, sort_keys=True)
 
 print(f"MCW monsters: {len({m['name'] for m in mcw_mobs})} names; with drops: {len(drops)}")
 print("Without drops in HeavenMS:", ", ".join(sorted(set(missing) - set(drops))))
 print(f"Drop entries: {sum(len(v) for v in drops.values())}; HeavenMS drops not in MCW's item list: {len(unnamed)}")
-print(f"Shop prices: {len(shop)} potions and food")

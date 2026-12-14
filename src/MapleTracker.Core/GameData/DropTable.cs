@@ -4,8 +4,7 @@ using System.Text.Json;
 namespace MapleTracker.Core.GameData;
 
 /// <summary>
-/// What each monster drops, and what NPC shops charge for potions and food: maplestory.io has neither. Both come from
-/// HeavenMS's v83 data (a server emulator's database, close to but not exactly Classic World's), matched to Classic
+/// What each monster drops: maplestory.io doesn't say. It comes from HeavenMS's v83 data (a server emulator's database, close to but not exactly Classic World's), matched to Classic
 /// World's monster and item names by tools/DropTable/generate.py, and are built into the app.
 /// </summary>
 public sealed class DropTable
@@ -54,19 +53,4 @@ public sealed class DropTable
             return null;
         }
     }
-}
-
-/// <summary>
-/// What NPC shops charge for a potion or food item: the median over the shops that sell it (HeavenMS's shop data,
-/// see <see cref="DropTable"/>). Used when nothing better (a typed-in price, the imported potion and food list) has one.
-/// </summary>
-public static class ShopPrices
-{
-    private static readonly Lazy<Dictionary<string, long>> _prices = new(() =>
-        new Dictionary<string, long>(DropTable.Resource<Dictionary<string, long>>("shop-prices.json") ?? [], StringComparer.OrdinalIgnoreCase));
-
-    /// <summary>What one costs in an NPC shop; null when no shop sells it.</summary>
-    public static long? Get(string item) => _prices.Value.TryGetValue(item.Trim(), out var price) ? price : null;
-
-    public static int Count => _prices.Value.Count;
 }
