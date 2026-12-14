@@ -184,6 +184,9 @@ user uses a potion.
 
 ## Step 5: meowdb integration (needs the user first)
 
+> **Dropped (2026-12-13):** meowdb was never switched on and has been removed from MapleTracker (client, settings,
+> host and tab). Kept for the record only.
+
 > **Replaced (2026-12-04)** by [MAPLESTORY-IO-PLAN](MAPLESTORY-IO-PLAN.md): monsters, maps, NPC prices, item names,
 > potion data and icons now come from maplestory.io's game data, and potion tracking (5c) is its step 6. 5b–5d below
 > won't be built from meowdb. meowdb stays only as a possible Free Market price source, once NiaDB approves.

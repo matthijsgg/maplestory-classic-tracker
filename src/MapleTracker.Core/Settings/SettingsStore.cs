@@ -1,12 +1,10 @@
 using System.Text.Json;
-using MapleTracker.Core.MeowDb;
 using MapleTracker.Core.Parsing;
 
 namespace MapleTracker.Core.Settings;
 
 public sealed class AppSettings
 {
-    public MeowDbSettings MeowDb { get; set; } = new();
 
     /// <summary>Game data from maplestory.io (monsters, maps, NPC prices, item names and icons).</summary>
     public GameData.GameDataSettings GameData { get; set; } = new();

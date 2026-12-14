@@ -13,7 +13,7 @@ It must:
 
 | Project | Target | Contents |
 |---|---|---|
-| `MapleTracker.Core` | net10.0 | Pure logic: text parsing, trackers, EXP math, prices, settings, meowdb client, network gate |
+| `MapleTracker.Core` | net10.0 | Pure logic: text parsing, trackers, EXP math, prices, settings, game data and Free Market price clients, network gate |
 | `MapleTracker.Vision` | net10.0-windows | Pixels to readings: window locator, screen capture, landmark finder (Windows OCR), digit reader (glyph matching), readers |
 | `MapleTracker.App` | net10.0-windows (WPF) | Main window (status and settings; closing it exits), tray icon, overlay panels, stats window, edit mode |
 | `tools/MapleTracker.Calibrate` | net10.0-windows | Builds digit templates from screenshots; prints what the readers see in a screenshot |
@@ -54,15 +54,13 @@ It must:
 | Mesos: net | Inventory meso count, when the inventory is open | Exact |
 | Mesos: gross pickups | Pickup log | Best effort (can miss lines while looting heavily) |
 | Drops per item | Pickup log | Best effort |
-| Profit | Net mesos + NPC value of drops − potion cost | Prices are typed in by you, or come from meowdb once approved |
+| Profit | Net mesos + NPC value of drops − potion cost | NPC prices from the game data (maplestory.io), Free Market prices from Cozy Markets with your key, or typed in by you |
 | Consumables | Potion counts on quick slots | Needs controller-mode screenshots |
-| Map / mob info, NPC vs Free Market price | meowdb | Needs NiaDB approval |
+| Map / mob info, NPC prices | Game data (maplestory.io) | Cached on this PC per build |
 
-NPC prices come from meowdb item pages, looked up the first time an item is looted and then kept on this PC for
-90 days (monster and map pages: 7 days). A one-time download of every item was considered and not done: meowdb's
-reuse policy treats copying a whole catalog as a separate permission, and it would take about 5.5 hours at one
-request per 10 s. If NiaDB offers an export, that can replace the lookups. Free Market prices change much faster
-and will need their own, shorter refresh once NiaDB says which data to use.
+NPC prices, monsters and maps come from maplestory.io's game data ([MAPLESTORY-IO-PLAN](MAPLESTORY-IO-PLAN.md)).
+Free Market prices come from Cozy Markets, with the player's own API key. (meowdb was planned as a source and never
+switched on; it was removed on 2026-12-13.)
 
 ## Overlay
 
@@ -70,7 +68,7 @@ and will need their own, shorter refresh once NiaDB says which data to use.
 - Panels are positioned relative to the game window and move with it. They are hidden when the game is not in front.
 - Edit mode (tray icon, or Ctrl+Shift+F10): panels get a border and can be dragged, and you can show or hide each one.
   Leaving edit mode saves the layout.
-- The settings window has meowdb access (locked until approval is confirmed), the game window match and prices.
+- The main window's tabs: Overview, Maps, History, Goals, Prices and Settings (see ROADMAP, step 5).
 
 ## Findings from the screenshots so far
 

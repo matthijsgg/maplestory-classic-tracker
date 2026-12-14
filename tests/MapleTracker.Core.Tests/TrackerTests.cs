@@ -473,4 +473,21 @@ public class MesoAndProfitTests
             File.Delete(path);
         }
     }
+
+    [Fact]
+    public void Price_book_reads_a_price_from_the_old_online_source_as_typed()
+    {
+        var path = Path.Combine(Path.GetTempPath(), "mct-tests", Guid.NewGuid() + ".json");
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            File.WriteAllText(path, """[{"Item":"Red Potion","NpcSellPrice":25,"NpcBuyPrice":50,"FreeMarketPrice":40,"Source":1}]""");
+            var price = PriceBook.Load(path).All.Single();
+            Assert.Equal(("Red Potion", 40L, PriceSource.Manual), (price.Item, price.FreeMarketPrice!.Value, price.Source));
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
 }

@@ -92,7 +92,7 @@ internal sealed partial class SettingsWindow
         _mapLevelPrompt.Child = CardContent("What level are you?",
             "Raw EXP/h of different levels can't be compared, so this list keeps only data from around your level. " +
             "MapleTracker reads your level from the status bar (the orange boxes next to \"LV.\") once the game is in " +
-            "front; until then you can type it here or on the Display tab.", levelRow, levelError);
+            "front; until then you can type it here or in Settings → Display.", levelRow, levelError);
         StyleCard(_mapLevelPrompt);
         _mapLevelPrompt.BorderBrush = Palette.Accent;
 
@@ -118,9 +118,11 @@ internal sealed partial class SettingsWindow
             _mapTable.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(w) });
         var list = Card(null, null, _mapTable, new Border { Height = 8 }, _mapNotes);
 
-        return Page("Maps", "Your maps from best to worst, by EXP or mesos gained there per hour played. Tiers are relative " +
-                            "to your own best map: S at 90% of it or more, then A 70%, B 50%, C 30%, D below.",
-            _mapLevelPrompt, choices, list);
+        var page = Page("Maps", "Your maps from best to worst, by EXP or mesos gained there per hour played. Tiers are relative " +
+                                "to your own best map: S at 90% of it or more, then A 70%, B 50%, C 30%, D below.",
+            _mapLevelPrompt, choices, list, MonstersCard());
+        Scrolling.Nest(page, _monsterGrid, reserve: 150);
+        return page;
     }
 
     private static UIElement Row(string label, UIElement control)

@@ -43,7 +43,7 @@ public sealed class GatedHttpClient : IDisposable
         };
     }
 
-    /// <param name="accept">The media type asked for: "text/html" (meowdb pages) or "application/json" (maplestory.io).</param>
+    /// <param name="accept">The media type asked for: e.g. "application/json" (maplestory.io, cozy.markets).</param>
     /// <param name="bearerToken">An API key, sent as <c>Authorization: Bearer</c> to <paramref name="uri"/>'s host only.</param>
     /// <param name="ifNoneMatch">The ETag of the copy already here: the server answers 304 while it hasn't changed.</param>
     public async Task<GatedResponse> GetAsync(Uri uri, string userAgent, CancellationToken ct = default, string accept = "text/html",

@@ -148,7 +148,7 @@ public class GoalTests
 
         var noLevel = new GoalBook();
         noLevel.Add(new Goal { Kind = GoalKind.ReachLevel, Target = 40 }, Make(), Context(SessionA));
-        Assert.Contains("set your level (Display tab) to follow this goal", noLevel.Update(Make(), Context(SessionA)).Single().Notes);
+        Assert.Contains("set your level (Settings → Display) to follow this goal", noLevel.Update(Make(), Context(SessionA)).Single().Notes);
     }
 
     [Fact]

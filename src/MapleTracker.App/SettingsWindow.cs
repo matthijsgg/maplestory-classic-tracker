@@ -14,7 +14,6 @@ using MapleTracker.App.Overlay;
 using MapleTracker.Core;
 using MapleTracker.Core.CozyMarkets;
 using MapleTracker.Core.Hotkeys;
-using MapleTracker.Core.MeowDb;
 using MapleTracker.Core.GameData;
 using MapleTracker.Core.Pricing;
 using MapleTracker.Core.Settings;
@@ -50,7 +49,6 @@ public sealed class PriceRow
 /// <param name="RefreshFreeMarket">Download Cozy Markets' prices if due (true: now).</param>
 internal sealed record SettingsHost(
     AppActions Actions,
-    MeowDbClient MeowDb,
     PriceBook Prices,
     Func<GameDataStore?> GameData,
     GameDataClient GameDataClient,
@@ -85,8 +83,10 @@ internal sealed record LiveView(
     IReadOnlyList<GoalProgress> Goals);
 
 /// <summary>
-/// The main window: opens when MapleTracker starts and shows whether the game is being read. The first tabs
-/// (Overview, Maps, History, Goals) show what is tracked and update live; the others hold the settings. Closing it
+/// The main window: opens when MapleTracker starts and shows whether the game is being read. Six tabs: Overview, Maps,
+/// History and Goals show what is tracked and update live; Prices holds your prices and Cozy Markets' Free Market
+/// prices; Settings holds everything else, in sections (<see cref="SettingsSections"/>). Privacy opens from the footer,
+/// and a new version shows as a button in the header. Closing it
 /// exits MapleTracker (the tray icon stays while it runs). Settings apply when saved, and closing with unsaved
 /// changes asks first; the toggles that are also in the tray menu (where to show the stats, compact panels,
 /// auto-pause, diagnostics) apply at once, like there.
@@ -106,6 +106,7 @@ internal sealed partial class SettingsWindow : Window
     private readonly TextBlock _footerText = new() { Foreground = Palette.TextMuted, VerticalAlignment = VerticalAlignment.Center };
     private readonly Button _saveButton = new() { Content = "Save", MinWidth = 96, IsDefault = true };
     private readonly Button _revertButton = new() { Content = "Revert", MinWidth = 86, Margin = new Thickness(0, 0, 8, 0) };
+    private readonly Button _updateBadge = new() { Visibility = Visibility.Collapsed, VerticalAlignment = VerticalAlignment.Center };
 
     // Display.
     private readonly RadioButton _showPanels = new();
@@ -162,14 +163,13 @@ internal sealed partial class SettingsWindow : Window
     private readonly DataGrid _monsterGrid = new();
     private readonly TextBlock _monsterStatus = new() { Foreground = Palette.TextDim, TextWrapping = TextWrapping.Wrap };
 
-    // meowdb.
-    private readonly TextBlock _meowStatus = new() { FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap };
-    private readonly TextBox _contact = new();
-    private readonly TextBlock _contactError = new() { Foreground = Palette.Bad, Margin = new Thickness(0, -4, 0, 8), TextWrapping = TextWrapping.Wrap };
-    private readonly CheckBox _approved = new() { Content = "NiaDB has approved my permission request (I have their reply)" };
-    private readonly CheckBox _enabled = new() { Content = "Use meowdb lookups" };
+    private readonly TextBox _monsterFilter = new();
 
-    // Privacy: diagnostics, applied at once like the tray menu.
+    // Settings: the sections' headings, to jump to.
+    private readonly Dictionary<string, FrameworkElement> _sections = new();
+    private ScrollViewer _settingsPage = null!;
+
+    // Troubleshooting: diagnostics, applied at once like the tray menu.
     private readonly CheckBox _diag = new() { Content = "Diagnostics: save a log and screenshots (applies at once)", Margin = new Thickness(0, 4, 0, 6) };
     private readonly CheckBox _record = new() { Content = "Record the pickup log for 3 minutes (applies at once)", Margin = new Thickness(0, 6, 0, 6) };
 
@@ -203,17 +203,11 @@ internal sealed partial class SettingsWindow : Window
         _tabs.Items.Add(new TabItem { Header = "Maps", Content = MapsPage() });
         _tabs.Items.Add(new TabItem { Header = "History", Content = HistoryPage() });
         _tabs.Items.Add(new TabItem { Header = "Goals", Content = GoalsPage() });
-        _tabs.Items.Add(new TabItem { Header = "Display", Content = DisplayPage() });
-        _tabs.Items.Add(new TabItem { Header = "Timers", Content = TimersPage() });
-        _tabs.Items.Add(new TabItem { Header = "Hotkeys", Content = HotkeysPage() });
-        _tabs.Items.Add(new TabItem { Header = "Game window", Content = GamePage() });
         _tabs.Items.Add(new TabItem { Header = "Prices", Content = PricesPage() });
-        _tabs.Items.Add(new TabItem { Header = "FM prices", Content = FreeMarketPage() });
-        _tabs.Items.Add(new TabItem { Header = "Monsters", Content = MonstersPage() });
-        _tabs.Items.Add(new TabItem { Header = "Game data", Content = GameDataPage() });
-        _tabs.Items.Add(new TabItem { Header = "meowdb", Content = MeowPage() });
-        _tabs.Items.Add(new TabItem { Header = "Updates", Content = UpdatesPage() });
-        _tabs.Items.Add(new TabItem { Header = "Privacy", Content = PrivacyPage() });
+        _tabs.Items.Add(new TabItem { Header = "Settings", Content = SettingsPage() });
+        // Not in the menu: opened from the footer.
+        _tabs.Items.Add(new TabItem { Header = "Privacy", Content = PrivacyPage(), Visibility = Visibility.Collapsed });
+        Scrolling.EnableSwipe(this);
 
         var root = new DockPanel();
         var header = Header();
@@ -252,8 +246,7 @@ internal sealed partial class SettingsWindow : Window
     {
         if (!IsVisible) Show();
         if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
-        if (tab is not null && _tabs.Items.OfType<TabItem>().FirstOrDefault(t => (string)t.Header == tab) is { } item)
-            _tabs.SelectedItem = item;
+        if (tab is not null) SelectTab(tab);
         Activate();
     }
 
@@ -273,7 +266,7 @@ internal sealed partial class SettingsWindow : Window
         _statusText.Text = text;
         _statusText.Foreground = brush == Palette.TextMuted ? Palette.TextDim : Palette.Text;
         _statusPill.Background = Palette.Input;
-        _statusPill.ToolTip = status is { Window: { } w } ? $"{w.Window.ProcessName} — {w.Window.Title}" : "Pick the game's window in Game window if it isn't found.";
+        _statusPill.ToolTip = status is { Window: { } w } ? $"{w.Window.ProcessName} — {w.Window.Title}" : "Pick the game's window in Settings → Game window if it isn't found.";
         SyncState();
     }
 
@@ -344,9 +337,27 @@ internal sealed partial class SettingsWindow : Window
 
     private string SelectedTab => (_tabs.SelectedItem as TabItem)?.Header as string ?? "";
 
+    /// <summary>
+    /// Open a tab, or a section of the Settings tab ("Timers", "Hotkeys", …). The old tab names still work: "FM prices"
+    /// opens Prices, "Monsters" opens Maps, "Game data" and "Updates" open their sections in Settings.
+    /// </summary>
     private void SelectTab(string header)
     {
-        if (_tabs.Items.OfType<TabItem>().FirstOrDefault(t => (string)t.Header == header) is { } item) _tabs.SelectedItem = item;
+        header = header switch
+        {
+            "FM prices" => "Prices",
+            "Monsters" => "Maps",
+            _ => header,
+        };
+        if (_tabs.Items.OfType<TabItem>().FirstOrDefault(t => (string)t.Header == header) is { } item)
+        {
+            _tabs.SelectedItem = item;
+            return;
+        }
+        if (!_sections.ContainsKey(header)) return;
+        SelectTab("Settings");
+        // After the tab's page is laid out, so the section's place is known.
+        Dispatcher.InvokeAsync(() => JumpTo(header), DispatcherPriority.Loaded);
     }
 
     protected override void OnClosing(CancelEventArgs e)
@@ -377,9 +388,14 @@ internal sealed partial class SettingsWindow : Window
         pill.Children.Add(_statusText);
         _statusPill.Child = pill;
 
+        _updateBadge.Style = Theme.Style("AccentButton");
+        _updateBadge.Click += (_, _) => _host.OfferUpdate();
+
         var row = new DockPanel();
         DockPanel.SetDock(brand, Dock.Left);
+        DockPanel.SetDock(_updateBadge, Dock.Right);
         row.Children.Add(brand);
+        row.Children.Add(_updateBadge);
         row.Children.Add(new ContentControl { Content = _statusPill, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center });
         return new Border
         {
@@ -409,10 +425,14 @@ internal sealed partial class SettingsWindow : Window
         var buttons = new StackPanel { Orientation = Orientation.Horizontal };
         buttons.Children.Add(_revertButton);
         buttons.Children.Add(_saveButton);
+        var privacy = new Button { Content = "Privacy & your data", Style = Theme.Style("QuietButton"), Margin = new Thickness(0, 0, 12, 0) };
+        privacy.Click += (_, _) => SelectTab("Privacy");
 
         var row = new DockPanel();
         DockPanel.SetDock(buttons, Dock.Right);
+        DockPanel.SetDock(privacy, Dock.Left);
         row.Children.Add(buttons);
+        row.Children.Add(privacy);
         row.Children.Add(_footerText);
         return new Border
         {
@@ -424,8 +444,8 @@ internal sealed partial class SettingsWindow : Window
         };
     }
 
-    /// <summary>The tabs that show data rather than settings: no Save there, unless another tab has unsaved changes.</summary>
-    private static readonly HashSet<string> LiveTabs = ["Overview", "Maps", "History", "Goals"];
+    /// <summary>The tabs that hold no settings: no Save there, unless another tab has unsaved changes.</summary>
+    private static readonly HashSet<string> LiveTabs = ["Overview", "Maps", "History", "Goals", "Privacy"];
 
     private void UpdateFooter()
     {
@@ -442,7 +462,7 @@ internal sealed partial class SettingsWindow : Window
         }
         else if (dirty)
         {
-            _footerText.Text = LiveTabs.Contains(SelectedTab) ? "You have unsaved changes on a settings tab." : "You have unsaved changes.";
+            _footerText.Text = LiveTabs.Contains(SelectedTab) ? "You have unsaved changes on the Prices or Settings tab." : "You have unsaved changes.";
             _footerText.Foreground = Palette.Warn;
         }
         else if (DateTime.UtcNow < _savedFlashUntil)
@@ -457,7 +477,7 @@ internal sealed partial class SettingsWindow : Window
         }
     }
 
-    private UIElement DisplayPage()
+    private UIElement[] DisplayCards()
     {
         RadioOption(_showPanels, "Panels over the game", "Small panels on top of the game window, shown only while the game is in front.");
         RadioOption(_showWindow, "Stats window", "A normal window you can put on a second screen. It stays visible when the game isn't in front.");
@@ -557,10 +577,10 @@ internal sealed partial class SettingsWindow : Window
             Hint("On: a level-up starts a new line for the map you're on, so each line is one level. Off: one line per " +
                  "map per session, at the level you had when you got there."));
 
-        return Page("Display", "How and where MapleTracker shows what it tracks.", where, shown, look, stream, autoPause, character);
+        return [where, shown, look, stream, autoPause, character];
     }
 
-    private UIElement TimersPage()
+    private UIElement TimersCard()
     {
         _addTimer.Click += (_, _) =>
         {
@@ -575,13 +595,13 @@ internal sealed partial class SettingsWindow : Window
         var card = Card("Your timers",
             "Each timer counts EXP, kills, mesos, items and profit only while it runs: time a training spot, a buff or a " +
             "party quest separately from the session. Start, pause and reset them on the Overview tab, in the stats window, " +
-            "in the tray menu or with hotkeys (Hotkeys tab). " +
-            "Resetting the session doesn't reset them.",
+            "in the tray menu or with hotkeys (see Hotkeys below). " +
+            $"Resetting the session doesn't reset them. Up to {StatTimers.Max}; there are none until you add one.",
             _timerRows, add);
-        return Page("Timers", $"Up to {StatTimers.Max} timers. There are none until you add one.", card);
+        return card;
     }
 
-    private UIElement GamePage()
+    private UIElement[] GameWindowCards()
     {
         var match = Card("Recognise the game by",
             "The tracker reads only the window that matches, and only while it is in front. Steam and Nexon Launcher " +
@@ -606,7 +626,7 @@ internal sealed partial class SettingsWindow : Window
         row.Children.Add(use);
         var pick = Card("Pick from open windows", "Select the game and press \"Use this window\", then Save.", _windows, row);
         RefreshWindows();
-        return Page("Game window", null, match, pick);
+        return [match, pick];
     }
 
     private UIElement PricesPage()
@@ -632,28 +652,31 @@ internal sealed partial class SettingsWindow : Window
         _priceGrid.Columns.Add(new DataGridTextColumn { Header = "NPC buy", Binding = new Binding(nameof(PriceRow.NpcBuyPrice)) { TargetNullValue = "" }, Width = 100, EditingElementStyle = edit });
         _priceGrid.Columns.Add(new DataGridTextColumn { Header = "Free Market", Binding = new Binding(nameof(PriceRow.FreeMarketPrice)) { TargetNullValue = "" }, Width = 110, EditingElementStyle = edit });
 
-        var top = new StackPanel { Margin = new Thickness(0, 0, 0, 12) };
-        top.Children.Add(Hint("NPC sell prices come from the game data; one typed here wins. NPC buy prices of potions give what they cost. " +
-                              "A Free Market price typed here wins over Cozy Markets' (FM prices tab). Select a row and press Delete to remove it. " +
-                              "Import CSV adds items from a file (columns Name, NpcSell, NpcBuy, FmPrice; all but Name optional) or updates the ones already here; " +
-                              "Export CSV saves the list in the same format. " +
-                              "The potion & food CSV (columns Name, Type, HP, MP, Buffs, Minutes, NpcSell, Shops) fills in what this list " +
-                              "leaves empty; it's saved right away. An item sold in several shops costs what the shop you last restocked at asks."));
-        top.Children.Add(add);
-        top.Children.Add(CsvImportExport());
-        top.Children.Add(ConsumablesImportExport());
-        top.Children.Add(LeaveOutConsumables());
-        top.Children.Add(ValueChoices());
+        var yours = Card("Your prices",
+            "A price typed here wins: an NPC sell price over the game data's, a Free Market price over Cozy Markets'. " +
+            "NPC buy prices of potions give what they cost. Select a row and press Delete to remove it.",
+            add, new Border { Height = 8 }, _priceGrid);
 
-        // The grid scrolls itself, so this page fills the window instead of scrolling.
-        var body = new DockPanel { Margin = new Thickness(28, 22, 28, 22) };
-        var title = PageTitle("Prices");
-        DockPanel.SetDock(title, Dock.Top);
-        DockPanel.SetDock(top, Dock.Top);
-        body.Children.Add(title);
-        body.Children.Add(top);
-        body.Children.Add(_priceGrid);
-        return body;
+        var valued = Card("How items are valued", null, ValueChoices(), LeaveOutConsumables());
+
+        var files = Card("Import and export", null,
+            CsvImportExport(),
+            Hint("Import CSV adds items from a file (columns Name, NpcSell, NpcBuy, FmPrice; all but Name optional) or " +
+                 "updates the ones already here; Export CSV saves the list in the same format."),
+            ConsumablesImportExport(),
+            Hint("The potion & food CSV (columns Name, Type, HP, MP, Buffs, Minutes, NpcSell, Shops) fills in what this " +
+                 "list leaves empty; it's saved right away. An item sold in several shops costs what the shop you last " +
+                 "restocked at asks."));
+
+        var cozy = SectionHeading("Free Market prices (Cozy Markets)");
+        var cozyIntro = Hint("What items usually sell for, worked out from real player shops. Everything here applies at once.");
+
+        // The page scrolls; each table is about as tall as the window, so on a small screen it still shows a
+        // screenful of rows (Scrolling.Nest).
+        var page = Page("Prices", null, [yours, valued, files, cozy, cozyIntro, .. FreeMarketCards()]);
+        Scrolling.Nest(page, _priceGrid, reserve: 90);
+        Scrolling.Nest(page, _fmGrid, reserve: 150);
+        return page;
     }
 
     /// <summary>
@@ -904,10 +927,11 @@ internal sealed partial class SettingsWindow : Window
     }
 
     /// <summary>
-    /// The monsters in the game data (<see cref="GameDataStore"/>), to look up. Kills are named from the monsters that
-    /// spawn on the map you're on; nothing to import. EXP shows for monsters whose details are on this PC already.
+    /// The monsters in the game data (<see cref="GameDataStore"/>), to look up, at the bottom of the Maps tab. Kills are
+    /// named from the monsters that spawn on the map you're on; nothing to import. EXP shows for monsters whose details
+    /// are on this PC already.
     /// </summary>
-    private UIElement MonstersPage()
+    private UIElement MonstersCard()
     {
         _monsterGrid.AutoGenerateColumns = false;
         _monsterGrid.IsReadOnly = true;
@@ -916,25 +940,17 @@ internal sealed partial class SettingsWindow : Window
         _monsterGrid.Columns.Add(new DataGridTextColumn { Header = "Monster", Binding = new Binding(nameof(MonsterRow.Name)), Width = new DataGridLength(1, DataGridLengthUnitType.Star) });
         _monsterGrid.Columns.Add(new DataGridTextColumn { Header = "Level", Binding = new Binding(nameof(MonsterRow.Level)), Width = 70 });
         _monsterGrid.Columns.Add(new DataGridTextColumn { Header = "EXP", Binding = new Binding(nameof(MonsterRow.Exp)) { TargetNullValue = "" }, Width = 80 });
-
-        var top = new StackPanel { Margin = new Thickness(0, 0, 0, 12) };
-        top.Children.Add(Hint("Kills are named from the monsters that spawn on the map you're on, with the EXP each gives a solo " +
-                              "player. These come from the game data (see the Game data tab); there is nothing to import. " +
-                              "EXP shows here for the monsters of maps you have visited."));
-        top.Children.Add(_monsterStatus);
+        _monsterFilter.TextChanged += (_, _) => ShowMonsters();
+        _monsterStatus.Margin = new Thickness(0, 0, 0, 8);
         ShowMonsters();
-
-        var body = new DockPanel { Margin = new Thickness(28, 22, 28, 22) };
-        var title = PageTitle("Monsters");
-        DockPanel.SetDock(title, Dock.Top);
-        DockPanel.SetDock(top, Dock.Top);
-        body.Children.Add(title);
-        body.Children.Add(top);
-        body.Children.Add(_monsterGrid);
-        return body;
+        return Card("Monsters",
+            "Kills are named from the monsters that spawn on the map you're on, with the EXP each gives a solo player. " +
+            "They come from the game data (Settings → Game data); there is nothing to import. EXP shows here for the " +
+            "monsters of maps you have visited.",
+            Field("Find a monster", _monsterFilter), _monsterStatus, _monsterGrid);
     }
 
-    /// <summary>A line of the Monsters tab.</summary>
+    /// <summary>A line of the monster list.</summary>
     public sealed record MonsterRow(string Name, int Level, long? Exp);
 
     private void ShowMonsters()
@@ -945,7 +961,9 @@ internal sealed partial class SettingsWindow : Window
             _monsterStatus.Text = "No game data loaded yet.";
             return;
         }
+        var find = _monsterFilter.Text.Trim();
         _monsterGrid.ItemsSource = data.Mobs
+            .Where(m => find.Length == 0 || m.Name.Contains(find, StringComparison.OrdinalIgnoreCase))
             .Select(m => new MonsterRow(m.Name, m.Level, data.KnownMob(m.Id)?.Exp))
             .OrderBy(m => m.Level).ThenBy(m => m.Name, StringComparer.OrdinalIgnoreCase).ToList();
         _monsterStatus.Text = $"{data.Mobs.Count} monsters in Classic World {data.Version}. {GameDataClient.Attribution}";
@@ -962,7 +980,7 @@ internal sealed partial class SettingsWindow : Window
     /// maplestory.io: the switch (applies at once, nothing is sent while off), which build is used and since when, and
     /// what happens on the network.
     /// </summary>
-    private UIElement GameDataPage()
+    private UIElement[] GameDataCards()
     {
         _gameDataOn.Checked += (_, _) => SetGameData(true);
         _gameDataOn.Unchecked += (_, _) => SetGameData(false);
@@ -986,7 +1004,7 @@ internal sealed partial class SettingsWindow : Window
         var cache = Card("Cache", "Each build has its own folder; an older build's is removed once a newer one has loaded.",
             new TextBox { Text = GameDataClient.DefaultCacheRoot, IsReadOnly = true }, open);
         UpdateGameDataControls();
-        return Page("Game data", null, status, network, cache, Hint($"{GameDataClient.Attribution} — {GameDataClient.AttributionUrl}"));
+        return [status, Details("What is sent, and the cache", network, cache), Hint($"{GameDataClient.Attribution} — {GameDataClient.AttributionUrl}")];
     }
 
     private void SetGameData(bool on)
@@ -1019,39 +1037,54 @@ internal sealed partial class SettingsWindow : Window
         _syncing = was;
     }
 
-    private UIElement MeowPage()
+    /// <summary>The Settings tab's sections, in order: each is also a place the tray menu and SelectTab can open.</summary>
+    private static readonly string[] SettingsSections =
+        ["Display", "Timers", "Hotkeys", "Game window", "Game data", "Updates", "Troubleshooting"];
+
+    /// <summary>
+    /// Everything that is set once, on one page: the sections that used to be tabs of their own. A row of buttons at
+    /// the top jumps to each.
+    /// </summary>
+    private UIElement SettingsPage()
     {
-        _approved.Checked += (_, _) => UpdateMeowControls();
-        _approved.Unchecked += (_, _) => UpdateMeowControls();
-        _contact.TextChanged += (_, _) => UpdateMeowControls();
-        _enabled.Margin = new Thickness(0, 8, 0, 0);
+        var parts = new Dictionary<string, (string? Intro, UIElement[] Cards)>
+        {
+            ["Display"] = ("How and where MapleTracker shows what it tracks.", DisplayCards()),
+            ["Timers"] = (null, new[] { TimersCard() }),
+            ["Hotkeys"] = ("Click a box and press the combination you want, then Save.", HotkeysCards()),
+            ["Game window"] = ("Only needed when the game isn't found.", GameWindowCards()),
+            ["Game data"] = (null, GameDataCards()),
+            ["Updates"] = (null, UpdatesCards()),
+            ["Troubleshooting"] = (null, new[] { DiagnosticsCard() }),
+        };
 
-        var status = Card(null, null, _meowStatus, Hint(
-            "meowdb is kept for one thing: Free Market prices, should NiaDB approve. Monsters, maps, NPC prices and " +
-            "item names come from the game data (Game data tab). " +
-            "meowdb.com (NiaDB) only allows automated lookups with their permission. Until you have their approval, " +
-            "this program never contacts meowdb. When switched on, it makes at most one request every 10 seconds, " +
-            "identifies itself with the details below, caches pages on this PC, and stops by itself if meowdb answers " +
-            "429 or 403. Data shown from meowdb is credited to NiaDB."));
-        var details = Card("Your details", null,
-            Field("Your email address (required; sent only to meowdb.com, in the User-Agent, as NiaDB requires)", _contact),
-            _contactError,
-            Field("Project URL (sent with it; fixed)", new TextBox { Text = AppInfo.ProjectUrl, IsReadOnly = true, Foreground = Palette.TextDim }));
-        var permission = Card("Permission", null, _approved, _enabled);
+        var jump = new WrapPanel { Margin = new Thickness(0, 0, 0, 4) };
+        var children = new List<UIElement> { jump };
+        foreach (var name in SettingsSections)
+        {
+            var button = new Button { Content = name, Style = Theme.Style("QuietButton"), Margin = new Thickness(0, 0, 6, 6) };
+            button.Click += (_, _) => JumpTo(name);
+            jump.Children.Add(button);
 
-        var clear = new Button { Content = "Clear 429/403 block", Margin = new Thickness(0, 0, 8, 0) };
-        clear.Click += (_, _) => { _host.MeowDb.ClearBlock(); UpdateMeowControls(); };
-        var recheck = new Button { Content = "Re-check cached prices" };
-        recheck.Click += (_, _) => _host.MeowDb.RefreshCachedPages();
-        var buttons = new StackPanel { Orientation = Orientation.Horizontal };
-        buttons.Children.Add(clear);
-        buttons.Children.Add(recheck);
-        var cache = Card("Cache",
-            "Item pages are kept on this PC for 90 days. \"Re-check\" " +
-            "fetches nothing now: each page is looked up again the next time it is needed.", buttons);
+            var heading = SectionHeading(name);
+            _sections[name] = heading;
+            children.Add(heading);
+            var (intro, cards) = parts[name];
+            if (intro is not null) children.Add(Hint(intro));
+            children.AddRange(cards);
+        }
 
-        return Page("meowdb", null, status, details, permission, cache,
-            Hint($"{MeowDbClient.Attribution} — {MeowDbClient.AttributionUrl}"));
+        _settingsPage = Page("Settings", "Changes apply when you press Save, unless they say they apply at once.", children.ToArray());
+        Scrolling.Nest(_settingsPage, _windows);
+        return _settingsPage;
+    }
+
+    /// <summary>Scroll the Settings tab so a section's heading is at the top.</summary>
+    private void JumpTo(string section)
+    {
+        if (!_sections.TryGetValue(section, out var heading) || _settingsPage.Content is not UIElement content) return;
+        var y = heading.TranslatePoint(new Point(), content).Y;
+        _settingsPage.ScrollToVerticalOffset(Math.Max(0, y - 8));
     }
 
     private UIElement PrivacyPage()
@@ -1059,9 +1092,9 @@ internal sealed partial class SettingsWindow : Window
         var never = Card("What MapleTracker never does", null, Bullets(
             "read or change game memory or files, or inject anything into the game",
             "send keystrokes, clicks or any other input to the game",
-            "upload anything: it only downloads game data from maplestory.io (Game data tab; can be switched off), " +
-            "Free Market prices from cozy.markets with your own key (FM prices tab), new versions of itself from " +
-            "GitHub (Updates tab; only when you choose to update) and, once NiaDB approves and you switch it on, looks up meowdb"));
+            "upload anything: it only downloads game data from maplestory.io (Settings → Game data; can be switched off), " +
+            "Free Market prices from cozy.markets with your own key (Prices tab), and new versions of itself from " +
+            "GitHub (Settings → Updates; only when you choose to update)"));
         var does = Card("What it does", null, Hint(
             "It copies the game window's pixels from the screen about once a second while the game is in front, and " +
             "reads text from them with Windows' built-in OCR, on this PC."));
@@ -1069,6 +1102,14 @@ internal sealed partial class SettingsWindow : Window
         open.Click += (_, _) => _host.Actions.OpenDataFolder();
         var data = Card("Your data", "Settings, prices, goals and the session log stay on this PC, in:",
             new TextBox { Text = AppInfo.SettingsDirectory, IsReadOnly = true }, open);
+        var back = new Button { Content = "Diagnostics are in Settings → Troubleshooting", Style = Theme.Style("QuietButton"), HorizontalAlignment = HorizontalAlignment.Left };
+        back.Click += (_, _) => SelectTab("Troubleshooting");
+        return Page("Privacy", "What MapleTracker does and doesn't do on your PC and on the network.", never, does, data, back);
+    }
+
+    /// <summary>Diagnostics, for Settings → Troubleshooting. Applies at once, like the tray menu.</summary>
+    private UIElement DiagnosticsCard()
+    {
         _diag.Checked += (_, _) => { if (!_syncing) _host.Actions.SetDiagnostics(true); };
         _diag.Unchecked += (_, _) => { if (!_syncing) _host.Actions.SetDiagnostics(false); };
         _record.Checked += (_, _) => { if (!_syncing) _host.Actions.SetRecording(true); };
@@ -1082,7 +1123,7 @@ internal sealed partial class SettingsWindow : Window
             _record,
             Hint("Saves every read of the pickup log (the picture and what was read) in the 'recordings' folder, to " +
                  "measure and improve reading. Stops by itself after 3 minutes."));
-        return Page("Privacy", null, never, does, data, diagnostics);
+        return diagnostics;
     }
 
     // ── Values ─────────────────────────────────────────────────────────────────────────────────────────────
@@ -1117,11 +1158,6 @@ internal sealed partial class SettingsWindow : Window
 
         _processNames.Text = string.Join(", ", _settings.GameWindow.ProcessNames);
         _titlePrefixes.Text = string.Join(", ", _settings.GameWindow.TitlePrefixes);
-        var m = _settings.MeowDb;
-        _contact.Text = m.Contact;
-        _approved.IsChecked = m.PermissionGranted;
-        _enabled.IsChecked = m.Enabled && m.PermissionGranted;
-        UpdateMeowControls();
         _saved = Fingerprint();
     }
 
@@ -1161,13 +1197,6 @@ internal sealed partial class SettingsWindow : Window
         _settings.GameWindow.ProcessNames = Split(_processNames.Text).ToList();
         _settings.GameWindow.TitlePrefixes = Split(_titlePrefixes.Text).ToList();
 
-        var meow = _host.MeowDb;
-        if (_approved.IsChecked == true)
-            meow.ConfirmPermission(_contact.Text);
-        else
-            meow.RevokePermission();
-        meow.TrySetEnabled(_enabled.IsChecked == true);
-
         var prices = _host.Prices;
         foreach (var existing in prices.All.ToList()) prices.Remove(existing.Item);
         foreach (var row in _priceRows.Where(r => !string.IsNullOrWhiteSpace(r.Item)))
@@ -1192,8 +1221,7 @@ internal sealed partial class SettingsWindow : Window
             string.Join(",", _sectionBoxes.Select(b => b.Box.IsChecked)),
             _streamOn.IsChecked, string.Join(",", _streamBoxes.Select(b => b.Box.IsChecked)),
             string.Join("\u001e", _timerSlots.Select(s => $"{s.From}:{s.Name.Text}")),
-            _processNames.Text, _titlePrefixes.Text, _contact.Text,
-            _approved.IsChecked, _enabled.IsChecked,
+            _processNames.Text, _titlePrefixes.Text,
             string.Join("\u001e", _priceRows.Select(r => $"{r.Item}|{r.NpcSellPrice}|{r.NpcBuyPrice}|{r.FreeMarketPrice}")),
         });
 
@@ -1292,27 +1320,6 @@ internal sealed partial class SettingsWindow : Window
         _timerCount.Text = _timerSlots.Count == 0 ? "No timers yet." : $"{_timerSlots.Count} of {StatTimers.Max}";
     }
 
-    private void UpdateMeowControls()
-    {
-        var approved = _approved.IsChecked == true;
-        var email = MeowDbStatusRules.IsEmail(_contact.Text);
-        _enabled.IsEnabled = approved && email;
-        _contactError.Text = email ? "" : _contact.Text.Trim().Length == 0
-            ? "An email address is required before meowdb lookups can be switched on."
-            : "This doesn't look like an email address.";
-        _contactError.Visibility = email ? Visibility.Collapsed : Visibility.Visible;
-        if (!_enabled.IsEnabled) _enabled.IsChecked = false;
-        _meowStatus.Text = "Status: " + _host.MeowDb.Status switch
-        {
-            MeowDbStatus.NotApproved => "off — waiting for NiaDB's approval",
-            MeowDbStatus.MissingContactDetails => "approved, but your email address is missing",
-            MeowDbStatus.Blocked => $"paused — meowdb answered {_settings.MeowDb.BlockedStatusCode}",
-            MeowDbStatus.Off => "approved, switched off",
-            MeowDbStatus.On => "on",
-            _ => "",
-        };
-    }
-
     private void RefreshWindows()
     {
         _windows.Items.Clear();
@@ -1333,14 +1340,44 @@ internal sealed partial class SettingsWindow : Window
     private static TextBlock PageTitle(string title) =>
         new() { Text = title, FontSize = 22, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 0, 4) };
 
-    private static UIElement Page(string title, string? intro, params UIElement[] children)
+    /// <summary>A tab's page: it scrolls (also by swiping).</summary>
+    private static ScrollViewer Page(string title, string? intro, params UIElement[] children)
     {
         var stack = new StackPanel { Margin = new Thickness(28, 22, 28, 28), MaxWidth = 760, HorizontalAlignment = HorizontalAlignment.Left };
         stack.Children.Add(PageTitle(title));
         if (intro is not null) stack.Children.Add(Hint(intro));
         stack.Children.Add(new Border { Height = 10 });
         foreach (var c in children) stack.Children.Add(c);
-        return new ScrollViewer { Content = stack, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+        return Scrolling.Page(stack);
+    }
+
+    /// <summary>The heading of a part of a page (a section of Settings, Free Market prices on Prices).</summary>
+    private static TextBlock SectionHeading(string text) =>
+        new() { Text = text, FontSize = 17, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 16, 0, 8) };
+
+    /// <summary>
+    /// What most people never need to read (what is sent, how a thing works): hidden behind a button that shows it.
+    /// </summary>
+    private static UIElement Details(string label, params UIElement[] children)
+    {
+        var body = new StackPanel { Visibility = Visibility.Collapsed, Margin = new Thickness(0, 6, 0, 0) };
+        foreach (var c in children) body.Children.Add(c);
+        var toggle = new Button
+        {
+            Content = "▸  " + label,
+            Style = Theme.Style("QuietButton"),
+            HorizontalAlignment = HorizontalAlignment.Left,
+        };
+        toggle.Click += (_, _) =>
+        {
+            var open = body.Visibility != Visibility.Visible;
+            body.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
+            toggle.Content = (open ? "▾  " : "▸  ") + label;
+        };
+        var panel = new StackPanel { Margin = new Thickness(0, 0, 0, 14) };
+        panel.Children.Add(toggle);
+        panel.Children.Add(body);
+        return panel;
     }
 
     private static Border Card(string? heading, string? description, params UIElement[] children)

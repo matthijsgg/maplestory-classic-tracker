@@ -13,8 +13,8 @@ using MapleTracker.Core.CozyMarkets;
 namespace MapleTracker.App;
 
 /// <summary>
-/// The FM prices tab: Free Market prices from Cozy Markets. Which server (world) they come from, the player's API
-/// key, and the prices themselves. Everything here applies at once, like the Game data tab.
+/// The Free Market part of the Prices tab: prices from Cozy Markets. Which server (world) they come from, the player's
+/// API key, and the prices themselves. Everything here applies at once, like Settings → Game data.
 /// </summary>
 internal sealed partial class SettingsWindow
 {
@@ -28,13 +28,13 @@ internal sealed partial class SettingsWindow
     private readonly Button _fmRemoveKey = new() { Content = "Remove key" };
     private readonly TextBox _fmFilter = new();
     private readonly TextBlock _fmCount = new() { Foreground = Palette.TextDim, Margin = new Thickness(0, 0, 0, 8) };
-    private readonly DataGrid _fmGrid = new() { Height = 360 };
+    private readonly DataGrid _fmGrid = new();
     private CozyPriceFile? _fmShown;
 
     /// <summary>A line of the price list.</summary>
     public sealed record FmRow(string Item, long Price, string BasedOn, int Sales, int Listings, string? Url);
 
-    private UIElement FreeMarketPage()
+    private UIElement[] FreeMarketCards()
     {
         foreach (var (id, name) in CozyWorlds.All)
             _fmWorld.Items.Add(new ComboBoxItem { Content = name, Tag = id });
@@ -97,8 +97,8 @@ internal sealed partial class SettingsWindow
             Field("Find an item", _fmFilter), _fmCount, _fmGrid);
 
         var use = Card("How they're used", null, Hint(
-            "Drops are valued at these prices wherever the Prices tab's \"How items are valued\" says FM or Best (equipment " +
-            "and scrolls by default), in profit, the map list and goals. A Free Market price you type on the Prices tab wins " +
+            "Drops are valued at these prices wherever \"How items are valued\" above says FM or Best (equipment " +
+            "and scrolls by default), in profit, the map list and goals. A Free Market price you type under \"Your prices\" wins " +
             "over these. Hover a drop to see where its price came from. Prices older than 14 days aren't used."));
 
         var network = Card("What is sent", null, Bullets(
@@ -115,9 +115,7 @@ internal sealed partial class SettingsWindow
 
         UpdateFreeMarketControls();
         ShowFreeMarketPrices(force: true);
-        return Page("FM prices",
-            "Free Market prices from Cozy Markets: what items usually sell for, worked out from real player shops.",
-            source, key, prices, use, network, credit);
+        return [source, key, prices, Details("How they're used, and what is sent", use, network), credit];
     }
 
     /// <summary>The prices, world or status changed (from <see cref="TrackerApp"/>).</summary>
