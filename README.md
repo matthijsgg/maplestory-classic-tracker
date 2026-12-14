@@ -203,8 +203,9 @@ version, the small download for installed copies. Tags must be plain versions (`
 - **Goals** (kept in `goals.json`): gain *X* EXP, finish this level, reach *X*% of it, reach level *N*, or a meso
   "worth" (mesos + items looted at NPC, FM or the better price − potions; items can be left out). They add up over
   sessions and restarts unless *Count only this session*, show progress and an ETA (paused while idle) on the
-  Overview, the panels and compact lines, and the panels flash once when one is reached. *Reach level N* weighs
-  each level by the EXP it takes (NiaDB's EXP table, levels 1–100), so its bar and ETA follow raw EXP.
+  Overview, the panels and compact lines, and the panels flash once when one is reached. Reached goals stay listed
+  until MapleTracker next starts, which removes them. *Reach level N* weighs each level by the EXP it takes (NiaDB's
+  EXP table, levels 1–100), so its bar and ETA follow raw EXP.
 - The panels are click-through, never take focus, hide when the game is not in front, and stay out of
   screenshots and recordings. *HideFromCapture* in settings.json turns that last part off for streaming.
 - Main window → *Game window*: if the game isn't found, pick its window from the list. The Steam and Nexon
@@ -266,6 +267,7 @@ version, the small download for installed copies. Tags must be plain versions (`
 | [maplestory.io](https://maplestory.io) | **On by default** (main window → *Settings* → *Game data* switches it off). The MapleStory Classic World game files: monsters per map with their EXP, NPC sell prices, item names and categories, potion effects and icons. At every start the newest release build is picked (never a beta). One request at a time, at least 1 s apart, with a User-Agent naming this program and its project page (no email). Every answer is cached on this PC for good, per build (`%LOCALAPPDATA%\maplestory-classic-tracker\cache\maplestory-io`), so a first start sends a handful of requests and a new map, monster or item one each, once. On HTTP 429/403 it stops until the next start. Credited as "Game data: maplestory.io" where it's shown. Icons are only shown in MapleTracker's own windows. See [docs/MAPLESTORY-IO-PLAN.md](docs/MAPLESTORY-IO-PLAN.md). |
 | [Cozy Markets](https://cozy.markets) | Free Market prices ("Prices from Cozy Markets"), worked out from real player shops. **Needs your own API key** (apply at [cozy.markets/developers](https://cozy.markets/developers)), entered in the main window → *Prices*, under *Free Market prices*. The key is stored only in your settings, encrypted for your Windows account (DPAPI), and sent only to cozy.markets; it is never in this repository or in a release. Pick the server there: **Zenith** (default) or Windia, each with its own prices. It downloads one world's whole price file, made every 6 hours, keeps it on this PC (`%LOCALAPPDATA%\maplestory-classic-tracker\cache\cozy-markets`) and asks again only after the next one is due, with its ETag: about four requests a day (their limit is 60 a minute). It stops on HTTP 401/403 until you enter another key, and waits 5 minutes on 429. Prices are used where the Prices tab values a category at FM or Best; a price you type in wins. |
 | [GitHub](https://github.com/matthijsgg/maplestory-classic-tracker/releases) | New versions of MapleTracker ([Updates](#updates)). **On by default** in a release build (main window → *Settings* → *Updates* switches it off). One GET to `api.github.com/repos/matthijsgg/maplestory-classic-tracker/releases/latest` at start and every 12 hours, with a User-Agent naming this program; no key and nothing about you. GitHub allows 60 such requests an hour; on 403/429 it waits an hour. The download only when you choose to update: from `github.com`, which sends it on to `objects.githubusercontent.com` or `release-assets.githubusercontent.com`. The allowlist only lets these through for this project's releases, not the rest of GitHub. |
+| [HeavenMS](https://github.com/ronancpl/HeavenMS) (AGPL-3.0) | **Built in; nothing is downloaded.** What monsters drop, from this v83 server emulator's database: maplestory.io doesn't say. Matched to Classic World's monster and item names by `tools/DropTable/generate.py` (70 of Classic World's 98 monster names; Classic-only monsters such as Glowshroom aren't in it). They only decide which item names a misread pickup may snap to on a map. The game's tables may differ from v83's. |
 
 ## Development
 
@@ -283,6 +285,8 @@ dotnet test
     templates), of the known lines in `pickup-font.manifest.json` at 1366×768 and stretched as in the 1920×1080
     mode, and the messages of every recording with a `truth.json`. `--margin` tries another minimum margin
     for the pickup font: a glyph about as close to two characters reads as `?`, not as either (off by default: 0.03 made the recordings worse). `--diff <m>` lists the diag-frames lines that read differently with margin `<m>`.
+- `tools/DropTable/generate.py` rebuilds `src/MapleTracker.Core/GameData/Data/drops.json` from a
+  HeavenMS checkout and maplestory.io's lists; its header says how.
 - `tools/FakeGame` shows screenshots in a window titled "MapleStory", for end-to-end runs without the game.
 - **Diagnostics** (tray menu → *Diagnostics: save log and screenshots*, remembered between restarts; or start
   with `--diag`): every 5 s the app writes what it reads, including the raw text, to `diag.log`. Each start of

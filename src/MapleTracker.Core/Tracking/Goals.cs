@@ -153,6 +153,9 @@ public sealed class GoalBook
 
     public void Remove(Guid id) => Goals.RemoveAll(g => g.Id == id);
 
+    /// <summary>Drops the goals already reached (at startup: they were seen being reached last time). Returns how many.</summary>
+    public int RemoveDone() => Goals.RemoveAll(g => g.Done is not null);
+
     /// <summary>Brings every goal up to date with the session (about once a second) and says where each stands.</summary>
     public IReadOnlyList<GoalProgress> Update(SessionSnapshot s, GoalContext c) =>
         Goals.Select(g => Update(g, s, c)).ToList();

@@ -86,6 +86,12 @@ public class GoalTests
             Assert.True(done[0].JustDone);
             Assert.Equal(T0.AddHours(4), loaded.Goals[0].Done);
             Assert.False(loaded.Update(Make(exp: 900), Context(SessionB))[0].JustDone); // flashes once
+
+            // The next start drops the reached goal and keeps the open one.
+            loaded.Save(path);
+            var restarted = GoalBook.Load(path);
+            Assert.Equal(1, restarted.RemoveDone());
+            Assert.Equal(only.Id, Assert.Single(restarted.Goals).Id);
         }
         finally
         {

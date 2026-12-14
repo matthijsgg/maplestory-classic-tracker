@@ -21,7 +21,7 @@ public sealed record DropGridLayout(int Columns, int Rows, double CellSize, int 
     public const int FullRows = 4, SmallRows = 5;
 
     /// <summary>
-    /// The width inside an overlay panel at the default font size: the panel's least width (15 × font size) less its
+    /// The width inside an overlay panel at the default font size: the panel's fixed width (15 × font size, PanelWindow.FullWidthEm) less its
     /// padding (2 × font size).
     /// </summary>
     public const double PanelWidth = 156;

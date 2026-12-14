@@ -127,6 +127,7 @@ internal sealed class TrackerApp : Application
         _timers = new StatTimers(_settings.Overlay.TimerNames);
 
         _goals = GoalBook.Load(GoalBook.DefaultPath);
+        if (_goals.RemoveDone() > 0) SaveGoals();
 
         _overlay = new OverlayManager(_settings, Save);
         _hotkeys = new HotkeyManager(HotkeyAction);
@@ -304,7 +305,11 @@ internal sealed class TrackerApp : Application
         _engine = engine;
         engine.Suspended = _overlay.EditMode;
         engine.SlotIcons = new Vision.Readers.SlotIconSource(() => _gameData);
-        engine.ItemNames = () => _gameData?.DropNamesByTab;
+        // Only names that can drop where the character is: an item named after a monster that isn't on this map is
+        // no candidate (DropVocabulary).
+        engine.ItemNames = () => _gameData is { } data
+            ? data.Vocabulary.ByTab(_session?.MapName is { } map ? data.MobsOnMap(map) : null)
+            : null;
         engine.PickupRecordingStopped += r => Dispatcher.BeginInvoke(() => RecordingStopped(r));
         SetDiagnostics(_diagnostics);
 
@@ -354,7 +359,7 @@ internal sealed class TrackerApp : Application
         }
     }
 
-    /// <summary>A new key from the FM prices tab (null: removed). Stored encrypted; a new key is tried at once.</summary>
+    /// <summary>A new key from the Prices tab's Free Market part (null: removed). Stored encrypted; a new key is tried at once.</summary>
     private void SetCozyKey(string? key)
     {
         key = string.IsNullOrWhiteSpace(key) ? null : key.Trim();
@@ -748,7 +753,7 @@ internal sealed class TrackerApp : Application
         var mapMobs = StatsContent.MapMobs(mobs, _gameData is not null, snapshot.MapName is not null);
         var trends = _settings.Overlay.ShowTrends;
         var compactLines = StatsContent.CompactLines(snapshot, timers, extras);
-        _overlay.Refresh(StatsContent.Build(snapshot, mapMobs, _lastStatus, timers, maxLines: 8, extras, trends && !_settings.Overlay.Compact),
+        _overlay.Refresh(StatsContent.Build(snapshot, mapMobs, _lastStatus, timers, maxLines: 4, extras, trends && !_settings.Overlay.Compact),
             StatsContent.MarkInaccurate(compactLines, accuracy));
         WriteStream(compactLines, snapshot.At);
         if (_statsWindow is { IsVisible: true } w)
