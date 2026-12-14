@@ -131,6 +131,7 @@ internal sealed class TrackerApp : Application
         _timers = new StatTimers(_settings.Overlay.TimerNames);
 
         _goals = GoalBook.Load(GoalBook.DefaultPath);
+        if (_goals.RemoveDone() > 0) SaveGoals();
 
         _overlay = new OverlayManager(_settings, Save);
         _hotkeys = new HotkeyManager(HotkeyAction);
