@@ -37,6 +37,9 @@ internal sealed class OverlayManager
     private bool _showPanels = true;
     private bool _hidden;
 
+    // Sections with nothing to show (no timer used): their full panels are hidden, so they cover no game.
+    private HashSet<string> _empty = new();
+
     // The panel being dragged, the panels hanging under it (they move along), and where it would land.
     private string? _dragging;
     private HashSet<string> _dragGroup = new();
@@ -113,6 +116,7 @@ internal sealed class OverlayManager
         foreach (var p in _panels.Values) p.SetEditMode(on);
         if (!on) _save();
         UpdateVisibility();
+        Arrange(); // empty panels show while arranging, and close up after
     }
 
     /// <summary>Compact mode or the strip was switched in the settings.</summary>
@@ -145,6 +149,13 @@ internal sealed class OverlayManager
     /// <param name="compactLines">Each section's compact line, by id (<see cref="StatsContent.CompactLines"/>).</param>
     public void Refresh(IReadOnlyList<StatsSection> sections, IReadOnlyDictionary<string, string> compactLines)
     {
+        var empty = sections.Where(x => x.Empty).Select(x => x.Id).ToHashSet();
+        if (!empty.SetEquals(_empty))
+        {
+            _empty = empty;
+            UpdateVisibility();
+            Arrange();
+        }
         if (!Compact)
         {
             foreach (var section in sections)
@@ -157,7 +168,7 @@ internal sealed class OverlayManager
             if (!compactLines.TryGetValue(id, out var line)) continue;
             var segment = ((Brush)Palette.SectionAccent(id), line);
             _panels[id].SetSegments([segment]);
-            if (IsVisible(id)) segments.Add(segment);
+            if (IsVisible(id) && !_empty.Contains(id)) segments.Add(segment);
         }
         _panels[StripId].SetSegments(segments.Count > 0 ? segments : [(Palette.Accent, "no sections shown")]);
     }
@@ -223,7 +234,7 @@ internal sealed class OverlayManager
         var slots = ActiveIds.Select(id =>
         {
             var layout = Layout(id);
-            var shown = _showPanels && (id == StripId || IsVisible(id));
+            var shown = Shows(id);
             if (id == _dragging) layout = new PanelLayout { OffsetX = _dragBox.X, OffsetY = _dragBox.Y, Visible = layout.Visible };
             var (w, h) = _panels[id].PixelSize;
             return new PanelSlot(id, shown, w, h, layout);
@@ -285,14 +296,17 @@ internal sealed class OverlayManager
         Arrange();
     }
 
+    /// <summary>Whether a panel of the current mode is shown at all (not hidden, and not empty unless arranging).</summary>
+    private bool Shows(string id) =>
+        _showPanels && (id == StripId || IsVisible(id) && (_editMode || !_empty.Contains(id)));
+
     private void UpdateVisibility()
     {
         var gameShown = _status is { Window: not null, State: EngineState.Reading or EngineState.Searching };
         var active = ActiveIds.ToHashSet();
         foreach (var (id, panel) in _panels)
         {
-            var show = _showPanels && active.Contains(id) && (id == StripId || IsVisible(id)) &&
-                       (_editMode || (gameShown && !_hidden));
+            var show = active.Contains(id) && Shows(id) && (_editMode || (gameShown && !_hidden));
             if (show && !panel.IsVisible)
             {
                 panel.Show();

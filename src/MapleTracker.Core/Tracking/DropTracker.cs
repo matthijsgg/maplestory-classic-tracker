@@ -52,6 +52,35 @@ public sealed class DropTracker(TimeProvider? time = null)
         };
     }
 
+    /// <summary>
+    /// Gives items still listed as read (not <see cref="DropEntry.Known"/>) the real name <paramref name="realName"/>
+    /// finds for them, joining the item of that name if there is one. Returns what was renamed: reading → real name.
+    /// </summary>
+    public IReadOnlyDictionary<string, string> Resolve(Func<string, string?> realName)
+    {
+        var renamed = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        for (var i = _drops.Count - 1; i >= 0; i--)
+        {
+            var e = _drops[i];
+            if (e.Known || realName(e.Item) is not { } real) continue;
+            renamed[e.Item] = real;
+            _drops.RemoveAt(i);
+            var j = _drops.FindIndex(x => string.Equals(x.Item, real, StringComparison.OrdinalIgnoreCase));
+            if (j < 0)
+            {
+                _drops.Add(e with { Item = real, Known = true });
+                continue;
+            }
+            var into = _drops[j];
+            _drops[j] = into with
+            {
+                Known = true, Count = into.Count + e.Count, LastSeen = into.LastSeen > e.LastSeen ? into.LastSeen : e.LastSeen,
+                Tab = into.Tab ?? e.Tab,
+            };
+        }
+        return renamed;
+    }
+
     public IReadOnlyList<DropEntry> Entries =>
         _drops.OrderByDescending(e => e.LastSeen).ToList();
 }

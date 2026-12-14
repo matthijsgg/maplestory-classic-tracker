@@ -117,6 +117,9 @@ internal sealed class PanelWindow : Window
 
     public string Id { get; }
 
+    /// <summary>A full panel's width, in multiples of the text size.</summary>
+    public const double FullWidthEm = 15;
+
     public event Action<PanelWindow>? DragStarted;
 
     /// <summary>While dragging: where the panel should go for a wanted top-left (screen pixels), and whether Alt is held.</summary>
@@ -206,8 +209,10 @@ internal sealed class PanelWindow : Window
         _border.Padding = _compact
             ? new Thickness(_fontSize * 0.7, _fontSize * 0.35, _fontSize * 0.8, _fontSize * 0.4)
             : new Thickness(_fontSize * 0.95, _fontSize * 0.65, _fontSize * 1.05, _fontSize * 0.75);
-        _border.MinWidth = _compact ? 0 : _fontSize * 15;
-        _border.MaxWidth = _compact ? _fontSize * 90 : _fontSize * 28;
+        // Full panels all have one fixed width (the Drops grid's, DropGridLayout.PanelWidth), so they line up in a
+        // column and don't grow over the game; long text wraps or is cut. Compact lines are as long as their text.
+        _border.Width = _compact ? double.NaN : _fontSize * FullWidthEm;
+        _border.MaxWidth = _compact ? _fontSize * 90 : double.PositiveInfinity;
         if (_hwnd != IntPtr.Zero) OverlayWindows.SetOpacity(_hwnd, _opacity);
         SetRows(_lastRows);
         SetSegments(_lastSegments);

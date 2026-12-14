@@ -47,6 +47,7 @@ public sealed class GameDataStore
         _mapsByKey = maps.GroupBy(m => MapNames.Key(m.Name)).ToDictionary(g => g.Key, g => g.ToList());
         DropNames = items.Where(i => i.CanDrop).Select(i => i.Name).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         DropNamesByTab = DropNamesByTabOf(items);
+        Vocabulary = new DropVocabulary(mobs.Select(m => m.Name), items);
     }
 
     /// <summary>The names of the items that can drop, by the inventory tab they go to ("Equip", "Use", "Etc", "Setup").</summary>
@@ -89,6 +90,9 @@ public sealed class GameDataStore
 
     /// <summary><see cref="DropNames"/> by inventory tab: the names the pickup log's item lines are read as.</summary>
     public IReadOnlyDictionary<string, IReadOnlyCollection<string>> DropNamesByTab { get; }
+
+    /// <summary>Which drop names fit a map: items named after a monster drop only where it lives.</summary>
+    public DropVocabulary Vocabulary { get; }
 
     /// <summary>A detail asked for earlier has arrived. Raised on a background thread.</summary>
     public event Action? Updated;
