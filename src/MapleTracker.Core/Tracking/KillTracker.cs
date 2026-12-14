@@ -3,7 +3,18 @@ using MapleTracker.Core.Parsing;
 namespace MapleTracker.Core.Tracking;
 
 /// <summary>A monster that lives on a map, with the EXP it gives a solo player (from the game data).</summary>
-public sealed record MobInfo(string Name, long Exp);
+public sealed record MobInfo(string Name, long Exp)
+{
+    /// <summary>
+    /// The ids of the maps it lives on, of those a minimap reading may be. A reading can fit several maps of one name;
+    /// the kills then tell which (<see cref="KillTracker"/>). Empty when not known. Not part of equality.
+    /// </summary>
+    public IReadOnlyList<int> Maps { get; init; } = [];
+
+    public bool Equals(MobInfo? other) => other is not null && Name == other.Name && Exp == other.Exp;
+
+    public override int GetHashCode() => HashCode.Combine(Name, Exp);
+}
 
 /// <summary>
 /// Whether a kill's EXP was shared with the party (docs/PARTY-EXP-PLAN.md, 3.1). It never changes whether a kill
@@ -94,6 +105,12 @@ public sealed record KillStats(
     public IReadOnlyDictionary<string, IReadOnlyDictionary<long, long>>? PartyAmountsByMap { get; init; }
     public IReadOnlyList<PartyEpisode>? Episodes { get; init; }
     public PartyStatus? Party { get; init; }
+
+    /// <summary>
+    /// Maps whose mobs (by the game data) give none of the solo kills' EXP there: most likely misread. Their kills
+    /// aren't named.
+    /// </summary>
+    public IReadOnlyList<string> MobsDoNotFit { get; init; } = [];
 
     /// <summary>Party bonus EXP the bar showed without a bonus line read for it (reader gaps).</summary>
     public long BonusUnread { get; init; }
@@ -411,8 +428,8 @@ public sealed class KillTracker(TimeProvider? time = null)
         foreach (var m in _maps.Values)
         {
             Classify(m);
-            var mobs = mobsForMap?.Invoke(m.Name);
-            var names = mobs is { Count: > 0 } ? PartyNaming.Identify(m.Kills, mobs).Names : null;
+            var mobs = MobsFor(m, mobsForMap?.Invoke(m.Name), out _);
+            var names = mobs is not null ? PartyNaming.Identify(m.Kills, mobs).Names : null;
             for (var i = 0; i < m.Kills.Count; i++)
             {
                 var k = m.Kills[i];
@@ -433,11 +450,13 @@ public sealed class KillTracker(TimeProvider? time = null)
         var anyData = false;
         long missed = 0, missedExp = 0;
         var episodes = new List<PartyEpisode>();
+        var misfits = new List<string>();
         foreach (var m in _maps.Values)
         {
             Classify(m);
-            var mobs = m.Name == UnknownMap ? null : mobsForMap?.Invoke(m.Name);
-            if (mobs is { Count: > 0 })
+            var mobs = MobsFor(m, m.Name == UnknownMap ? null : mobsForMap?.Invoke(m.Name), out var misfit);
+            if (misfit) misfits.Add(m.Name);
+            if (mobs is not null)
             {
                 anyData = true;
                 var (names, k) = PartyNaming.Identify(m.Kills, mobs);
@@ -485,8 +504,48 @@ public sealed class KillTracker(TimeProvider? time = null)
             PartnerKills = partnerKills,
             OwnKills = own,
             PartyKillsPerHour = PerHour(total - own),
+            MobsDoNotFit = misfits,
         };
     }
+
+    /// <summary>
+    /// The mobs to name a map's kills by, of those the game data gives for its name (<paramref name="mobs"/>).
+    /// <list type="bullet">
+    /// <item>A name that fits several maps: the map whose mobs give the most solo kills' amounts exactly, once it
+    /// clearly does (<see cref="MinExactToPickMap"/> kills, more than any other map); until then all their mobs.</item>
+    /// <item>Solo, a mob always gives the same EXP. When <see cref="MisfitAfter"/> solo kills gave none of the mobs'
+    /// EXP (under any multiplier), the map was misread: null, and <paramref name="misfit"/>, so kills aren't named from
+    /// the wrong map's mobs.</item>
+    /// </list>
+    /// </summary>
+    private static IReadOnlyList<MobInfo>? MobsFor(MapKills m, IReadOnlyList<MobInfo>? mobs, out bool misfit)
+    {
+        misfit = false;
+        if (mobs is not { Count: > 0 }) return null;
+        var solo = m.Kills.Where(k => k.Regime == KillRegime.Solo).GroupBy(k => k.Amount)
+            .ToDictionary(g => g.Key, g => g.Count());
+        var maps = mobs.SelectMany(x => x.Maps).Distinct().ToList();
+        if (maps.Count > 1)
+        {
+            var scored = maps
+                .Select(id => mobs.Where(x => x.Maps.Contains(id)).ToList())
+                .Select(onMap => (Mobs: onMap, PartyNaming.BestMultiplier(solo, onMap).Exact))
+                .OrderByDescending(x => x.Exact).ToList();
+            if (scored[0].Exact >= MinExactToPickMap && scored[0].Exact > scored[1].Exact) mobs = scored[0].Mobs;
+        }
+        if (solo.Values.Sum() >= MisfitAfter && PartyNaming.BestMultiplier(solo, mobs).Exact == 0)
+        {
+            misfit = true;
+            return null;
+        }
+        return mobs;
+    }
+
+    /// <summary>Solo kills that give a mob's EXP exactly needed to pick one map of several with the same name.</summary>
+    public const int MinExactToPickMap = 3;
+
+    /// <summary>After this many solo kills, none of which gives a map's mobs' EXP, the map was misread.</summary>
+    public const int MisfitAfter = 6;
 
     private static KillLine LineFor(KillRecord kill, string? mob, bool probable) =>
         new(mob, kill.Amount, 1, kill.Total, probable) { Regime = kill.Regime, Min = kill.Total, Max = kill.Total };

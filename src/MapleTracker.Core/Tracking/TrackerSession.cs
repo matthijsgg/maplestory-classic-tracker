@@ -379,6 +379,12 @@ public sealed class TrackerSession
     /// The map name as read, spelled as the game data spells it when it knows the map. Another reading of the same map
     /// ("Groundl" for "Ground I") keeps the better spelling.
     /// </summary>
+    /// <summary>
+    /// A minimap reading's key to confirm it by (<see cref="MapNames.Confirmed"/>): of the map the game data says it
+    /// is (<see cref="CorrectMapName"/>), else of the reading itself.
+    /// </summary>
+    public string MapReadingKey(string read) => MapNames.Key(CorrectMapName?.Invoke(read.Trim()) ?? read);
+
     public void FeedMapName(string? name)
     {
         if (string.IsNullOrWhiteSpace(name)) return;

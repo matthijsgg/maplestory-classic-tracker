@@ -23,6 +23,15 @@ public class AccuracyWatchTests
     }
 
     [Fact]
+    public void A_map_whose_monsters_dont_fit_the_kills_raises_an_alert_on_the_kills()
+    {
+        _watch.Observe(_now, _c);
+        var alert = _watch.Observe(_now + TimeSpan.FromSeconds(1), _c, "Dungeon: Sleepywood");
+        Assert.Equal("kills", Assert.Single(alert!.Issues).Section);
+        Assert.Contains("Sleepywood", alert.Describe());
+    }
+
+    [Fact]
     public void A_few_missed_kills_are_normal()
     {
         _watch.Observe(_now, _c);

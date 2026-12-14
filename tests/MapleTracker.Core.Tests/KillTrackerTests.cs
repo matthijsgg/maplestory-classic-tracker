@@ -1,3 +1,4 @@
+using MapleTracker.Core.Parsing;
 using MapleTracker.Core.Pricing;
 using MapleTracker.Core.Tracking;
 using Microsoft.Extensions.Time.Testing;
@@ -145,6 +146,65 @@ public class KillTrackerTests
         var s = k.Stats(TimeSpan.FromMinutes(5), _ => [new MobInfo("Eleven", 11), new MobInfo("Twelve", 12)]);
         Assert.Equal(1.5, s.Multiplier);
         Assert.Contains(s.Lines, l => l is { Mob: "Eleven", ExpEach: 17, Probable: false });
+    }
+
+    [Fact]
+    public void A_name_of_several_maps_is_the_map_whose_mobs_give_the_solo_kills_exp()
+    {
+        IReadOnlyList<MobInfo> town = [new("Ten", 10) { Maps = [1] }, new("Seventeen", 17) { Maps = [2] }];
+        var k = new KillTracker(_time);
+        SeenKill(k, 17);
+        SeenKill(k, 10);
+        SeenKill(k, 17);
+        Assert.Contains(k.Stats(TimeSpan.FromMinutes(5), _ => town).Lines, l => l.Mob == "Ten"); // 2 against 1: not yet
+
+        SeenKill(k, 17);
+        var s = k.Stats(TimeSpan.FromMinutes(5), _ => town);
+        Assert.Contains(s.Lines, l => l is { Mob: "Seventeen", Kills: 4, Probable: true });
+        // Map 2 has no "Ten": its 10 is a Seventeen lowered by someone else, not a Ten.
+        Assert.DoesNotContain(s.Lines, l => l.Mob == "Ten");
+        Assert.Empty(s.MobsDoNotFit);
+    }
+
+    [Fact]
+    public void Solo_kills_that_fit_none_of_the_maps_mobs_mean_the_map_was_misread()
+    {
+        var k = new KillTracker(_time);
+        for (var i = 0; i < KillTracker.MisfitAfter - 1; i++) SeenKill(k, 14); // no mob's EXP, under any multiplier
+        var s = k.Stats(TimeSpan.FromMinutes(5), _ => RainMobs);
+        Assert.Empty(s.MobsDoNotFit); // too few to tell
+        Assert.Contains(s.Lines, l => l.Mob is not null); // named "≈" from the map's mobs meanwhile
+
+        SeenKill(k, 14);
+        s = k.Stats(TimeSpan.FromMinutes(5), _ => RainMobs);
+        Assert.Equal([Rain], s.MobsDoNotFit);
+        Assert.All(s.Lines, l => Assert.Null(l.Mob)); // not named from the wrong map's mobs
+    }
+
+    [Fact]
+    public void A_map_with_one_exact_kill_fits()
+    {
+        var k = new KillTracker(_time);
+        for (var i = 0; i < KillTracker.MisfitAfter; i++) SeenKill(k, 14); // lowered by someone else
+        SeenKill(k, 19);
+        Assert.Empty(k.Stats(TimeSpan.FromMinutes(5), _ => RainMobs).MobsDoNotFit);
+    }
+
+    [Fact]
+    public void Differently_garbled_readings_of_one_map_confirm_it()
+    {
+        // Sleepywood read three ways: compared raw, no two readings were the same, and the map never changed.
+        var s = new TrackerSession(new PriceBook(), time: _time)
+        {
+            CorrectMapName = read => read.StartsWith("D") ? "Dungeon: Sleepywood" : null,
+        };
+        var keys = new List<string>();
+        Assert.False(MapNames.Confirmed(keys, s.MapReadingKey("Dunoeon: Sleepywoorl")));
+        Assert.True(MapNames.Confirmed(keys, s.MapReadingKey("Dungeon: Sleepywoot")));
+        Assert.True(MapNames.Confirmed(keys, s.MapReadingKey("Dungeon Sleepyw0od")));
+        // Readings the game data can't place are still compared by themselves, I/l/1 alike.
+        Assert.False(MapNames.Confirmed(keys, s.MapReadingKey("Ant Tunnel I")));
+        Assert.True(MapNames.Confirmed(keys, s.MapReadingKey("Ant Tunnel l")));
     }
 
     [Fact]

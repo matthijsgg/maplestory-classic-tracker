@@ -46,17 +46,7 @@ internal static class PartyNaming
     {
         var notShared = kills.Where(k => k.Regime != KillRegime.Shared).GroupBy(k => k.Amount)
             .ToDictionary(g => g.Key, g => g.Count());
-        var best = 1.0;
-        long bestExact = 0;
-        foreach (var x in Multipliers)
-        {
-            var exact = notShared.Where(a => ExactMob(a.Key, mobs, x) is not null).Sum(a => (long)a.Value);
-            if (exact > bestExact)
-            {
-                best = x;
-                bestExact = exact;
-            }
-        }
+        var (best, _) = BestMultiplier(notShared, mobs);
 
         var names = new (string? Mob, bool Probable)[kills.Count];
         for (var i = 0; i < kills.Count; i++)
@@ -92,6 +82,26 @@ internal static class PartyNaming
             }
         }
         return (names.ToList(), best);
+    }
+
+    /// <summary>
+    /// The multiplier (EXP event) under which the most of these kills (amount → count) give a mob's EXP exactly, and
+    /// how many do. 1 and 0 when none does.
+    /// </summary>
+    public static (double Multiplier, long Exact) BestMultiplier(IReadOnlyDictionary<long, int> amounts, IReadOnlyList<MobInfo> mobs)
+    {
+        var best = 1.0;
+        long bestExact = 0;
+        foreach (var x in Multipliers)
+        {
+            var exact = amounts.Where(a => ExactMob(a.Key, mobs, x) is not null).Sum(a => (long)a.Value);
+            if (exact > bestExact)
+            {
+                best = x;
+                bestExact = exact;
+            }
+        }
+        return (best, bestExact);
     }
 
     /// <summary>One mob: its name. Two: "X or Y". Otherwise none. Mobs with the same name count once.</summary>

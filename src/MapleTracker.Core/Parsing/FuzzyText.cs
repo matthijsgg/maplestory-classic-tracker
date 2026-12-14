@@ -140,6 +140,21 @@ public static class MapNames
 
     public static bool Same(string a, string b) => Key(a) == Key(b);
 
+    /// <summary>
+    /// Whether a minimap reading counts: a new map counts once it is read twice out of the last three reads (OCR now
+    /// and then drops an "I", or reads one name two ways by turns: "Sleepywoorl", "Sleepywoot", "Sleepywoorl").
+    /// Readings are compared by <paramref name="key"/>: the <see cref="Key"/> of the reading as the game data spells
+    /// it, so differently garbled readings of one map count together.
+    /// </summary>
+    /// <param name="keys">The last readings' keys, newest last; kept up to date here.</param>
+    public static bool Confirmed(List<string> keys, string key)
+    {
+        var confirmed = keys.Contains(key);
+        keys.Add(key);
+        if (keys.Count > 2) keys.RemoveAt(0);
+        return confirmed;
+    }
+
     /// <summary>Of two readings of one map, the better spelling: OCR loses spaces more often than it adds them.</summary>
     public static string Better(string current, string candidate) =>
         candidate.Count(c => c == ' ') > current.Count(c => c == ' ') ? candidate : current;

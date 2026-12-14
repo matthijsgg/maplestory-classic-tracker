@@ -48,7 +48,9 @@ public readonly record struct AccuracyCounters(
 /// <item>party bonus lines the bar showed but the reader didn't: at least <see cref="MinBonusUnread"/> and
 /// <see cref="BonusUnreadShare"/> of the kills;</item>
 /// <item>mesos whose message was missed, found when the inventory was opened: at least <see cref="FilledInShare"/>
-/// of the mesos picked up.</item>
+/// of the mesos picked up;</item>
+/// <item>the map now: its monsters give none of the solo kills' EXP there (<see cref="KillStats.MobsDoNotFit"/>), so
+/// the minimap was misread.</item>
 /// </list>
 /// A few misses are normal (messages fade fast); these are well above that. The alert stays at least
 /// <see cref="Hold"/> after the last time it applied, so it doesn't flicker.
@@ -72,7 +74,8 @@ public sealed class AccuracyWatch
     public AccuracyAlert? Alert => _alert;
 
     /// <summary>The totals now (once a second or so). Returns the alert, or null while the tracking looks right.</summary>
-    public AccuracyAlert? Observe(DateTimeOffset now, AccuracyCounters counters)
+    /// <param name="misfitMap">The map now, when its monsters don't fit the kills (<see cref="MisfitMap"/>).</param>
+    public AccuracyAlert? Observe(DateTimeOffset now, AccuracyCounters counters, string? misfitMap = null)
     {
         // A new session: its totals start again from zero.
         if (_samples.Last is { } last && counters.AnyBelow(last.Value.Counters)) Reset();
@@ -81,6 +84,7 @@ public sealed class AccuracyWatch
         while (_samples.First?.Next is { } next && next.Value.At <= now - Window) _samples.RemoveFirst();
 
         var issues = Issues(counters - _samples.First!.Value.Counters);
+        if (misfitMap is not null) issues.Add(new("kills", $"the EXP doesn't fit {misfitMap}'s monsters: map misread?"));
         if (issues.Count > 0)
         {
             _lastBad = now;
@@ -92,6 +96,10 @@ public sealed class AccuracyWatch
         }
         return _alert;
     }
+
+    /// <summary>The session's map, when the kills there say its monsters were misread (<see cref="KillStats.MobsDoNotFit"/>).</summary>
+    public static string? MisfitMap(SessionSnapshot s) =>
+        s.MapName is { } map && s.Kills?.MobsDoNotFit.FirstOrDefault(m => Parsing.MapNames.Same(m, map)) is { } misfit ? misfit : null;
 
     public void Reset()
     {
