@@ -88,6 +88,59 @@ public class StretchedQuickSlotTests(ITestOutputHelper output)
         output.WriteLine($"native: {match.Closest} {match.Score:0.0} at {match.At}");
     }
 
+    /// <summary>
+    /// A friend's frames (2026-12-11/12): a window of about 1854×1043 (fitted with the calibrate tool's stretch-fit on
+    /// the HUD), the keyboard layout with key names for labels (Orange Potion on Hm, Lemon on Del). The labels cover
+    /// far more of the icon than one letter, so the icons weren't named and the counts never read. Counts read by eye;
+    /// they only go down, but for one Orange Potion picked up at 22:33.
+    /// </summary>
+    public static TheoryData<string, int, int> FriendFrames => new()
+    {
+        { "20261211-222952-quickslot-unknown-digit", 298, 660 }, { "20261211-223017-potion", 297, 659 },
+        { "20261211-223307-potion", 295, 653 }, { "20261211-223357-quickslot-unknown-digit", 296, 650 },
+        { "20261211-224157-quickslot-unknown-digit", 292, 631 }, { "20261211-230133-potion", 278, 580 },
+        { "20261211-233136-potion", 261, 513 }, { "20261211-235809-quickslot-unknown-digit", 244, 444 },
+        { "20261212-233933-quickslot-unknown-digit", 239, 425 }, { "20261212-234319-potion", 233, 412 },
+        { "20261212-235345-potion", 225, 399 },
+    };
+
+    [Theory]
+    [MemberData(nameof(FriendFrames))]
+    public async Task Names_and_reads_slots_under_key_name_labels(string name, int orange, int lemon)
+    {
+        var path = Sample("samples/friend-matthijs/diag-frames/frame-" + name + ".png");
+        var icons = await Icons();
+        if (path is null || icons.Count == 0) return;
+        var frame = await Frame.LoadAsync(path);
+        var panel = QuickSlotReader.Find(frame, stretched: true);
+        Assert.NotNull(panel);
+        var names = new Dictionary<string, SlotIconMatch>();
+        var reads = QuickSlotReader.Read(frame.Crop(panel.Bounds), panel, new StretchModel(1854.0 / 1366, 1043.0 / 768),
+            r => names[r.Slot.Key] = QuickSlotIconMatcher.Match(r, icons, stretched: true)).ToDictionary(r => r.Slot.Key);
+
+        Assert.Equal(("Orange Potion", orange), (names["r0c2"].Item, reads["r0c2"].Count));
+        Assert.Equal(("Lemon", lemon), (names["r1c1"].Item, reads["r1c1"].Count));
+    }
+
+    [Fact]
+    public async Task Names_and_reads_slots_under_key_name_labels_at_1366x768()
+    {
+        // The one frame of the friend's at the game's own size: the icons fit exactly once the labels are masked.
+        var path = Sample("samples/friend-matthijs/diag-frames/frame-20261212-234412-quickslot-unknown-icon.png");
+        var icons = await Icons();
+        if (path is null || icons.Count == 0) return;
+        var frame = await Frame.LoadAsync(path);
+        var panel = QuickSlotReader.Find(frame);
+        Assert.NotNull(panel);
+        var reads = QuickSlotReader.Read(frame.Crop(panel.Bounds), panel).ToDictionary(r => r.Slot.Key);
+        Assert.Equal(21, QuickSlotReader.LabelRight(frame, 1010, 630)); // "Hm"
+        Assert.Equal(21, QuickSlotReader.LabelRight(frame, 975, 664)); // "Del"
+        Assert.Equal(("Orange Potion", 230), (QuickSlotIconMatcher.Match(reads["r0c2"], icons).Item, reads["r0c2"].Count));
+        Assert.Equal(("Lemon", 408), (QuickSlotIconMatcher.Match(reads["r1c1"], icons).Item, reads["r1c1"].Count));
+        // Pet food (not a potion, so not named): the carton touches the 7, its white pixels joining the 7's fill.
+        Assert.Equal(17, reads["r1c3"].Count);
+    }
+
     internal static async Task<List<SlotIcon>> Icons()
     {
         var dir = Sample("samples/user/maplestory-io/MCW/1.2/item");
