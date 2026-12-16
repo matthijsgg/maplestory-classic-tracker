@@ -9,7 +9,7 @@ namespace MapleTracker.Core.Tracking;
 /// has one line per map and level, so the map tier list can compare maps and filter by level.
 /// <para><see cref="Level"/> is null while the level isn't set; <see cref="ExpRequirement"/> is the EXP needed
 /// for that level when it was learned. With <see cref="CharacterSettings.SplitMapsByLevel"/> off, a line can
-/// cover several levels: <see cref="Level"/> is the first. <see cref="Kills"/> counts the EXP messages read on the map (kills
+/// cover several levels: <see cref="Level"/> is the first. <see cref="Kills"/> counts your own EXP messages read on the map, not your party's (kills
 /// estimated from the status bar are not split by map).</para>
 /// <para><see cref="ItemsNpcValue"/> and <see cref="ItemsFreeMarketValue"/> count every item looted; of that,
 /// <see cref="ConsumablesNpcValue"/> and <see cref="ConsumablesFreeMarketValue"/> is the potions and food, kept apart
