@@ -41,6 +41,10 @@ internal sealed class FakeMapleIo : IDisposable
              "mobs":[{"id":2,"name":"Snail","link":"/mob/2"},{"id":2,"name":"Snail"},{"id":3,"name":"Blue Snail"}],
              "npcs":[{"id":8,"name":"Robin"}]}
             """),
+        ["/api/MCW/1.2/map/10"] = (HttpStatusCode.OK, """{"name":"Mushroom Town","streetName":"Maple Road","id":10,"mobs":[{"id":2,"name":"Snail"}]}"""),
+        ["/api/MCW/1.2/map/20"] = (HttpStatusCode.OK, """{"name":"Mushroom Town","streetName":"Maple Road","id":20,"mobs":[{"id":5,"name":"Shroom"},{"id":2,"name":"Snail"}]}"""),
+        ["/api/MCW/1.2/map/30"] = (HttpStatusCode.OK, """{"name":"Mushroom Town","streetName":"Rainbow Street","id":30,"mobs":[{"id":3,"name":"Blue Snail"}]}"""),
+        ["/api/MCW/1.2/mob/5"] = (HttpStatusCode.OK, """{"id":5,"meta":{"level":2,"maxHP":80,"exp":5},"name":"Shroom","foundAt":[]}"""),
         ["/api/MCW/1.2/mob/2"] = (HttpStatusCode.OK, """{"id":2,"meta":{"level":1,"maxHP":45,"exp":2},"name":"Snail","foundAt":[]}"""),
         ["/api/MCW/1.2/mob/3"] = (HttpStatusCode.OK, """{"id":3,"meta":{"level":2,"maxHP":65,"exp":4},"name":"Blue Snail","foundAt":[]}"""),
         ["/api/MCW/1.2/item/2000000"] = (HttpStatusCode.OK, """
@@ -290,6 +294,29 @@ public sealed class GameDataTests : IDisposable
         Assert.Equal([10, 20], store.FindMaps("Maple Road: Mushroom Town").Select(m => m.Id));
         Assert.Equal([30], store.FindMaps("Rainbow Street: Mushroom Town").Select(m => m.Id));
         Assert.Empty(store.FindMaps("Victoria Road: Henesys"));
+    }
+
+    [Fact]
+    public async Task A_name_of_several_maps_gives_all_their_monsters_each_with_its_maps()
+    {
+        var store = (await GameDataStore.LoadAsync(Client(), "1.2"))!;
+        Assert.Equal([10, 20, 30], store.CandidateMaps("Mushroom Town").Select(m => m.Id)); // no region: the kills tell which
+        Assert.Null(store.MobsOnMap("Mushroom Town"));
+        await store.IdleAsync();
+        Assert.Null(store.MobsOnMap("Mushroom Town"));
+        await store.IdleAsync();
+        var mobs = store.MobsOnMap("Mushroom Town")!;
+        Assert.Equal([new MobInfo("Snail", 2), new MobInfo("Blue Snail", 4), new MobInfo("Shroom", 5)], mobs);
+        Assert.Equal([[10, 20], [30], [20]], mobs.Select(m => m.Maps.ToArray()));
+        // With the region, only that region's maps.
+        Assert.Equal([new MobInfo("Snail", 2), new MobInfo("Shroom", 5)], store.MobsOnMap("Maple Road: Mushroom Town"));
+    }
+
+    [Fact]
+    public async Task A_reading_too_garbled_to_look_up_finds_its_monsters_by_its_corrected_name()
+    {
+        var store = (await GameDataStore.LoadAsync(Client(), "1.2"))!;
+        Assert.Equal([40], store.CandidateMaps("M aple Rnad: Snail Huntinq Groundl").Select(m => m.Id));
     }
 
     [Fact]

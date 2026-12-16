@@ -123,7 +123,7 @@ public sealed class TrackerEngine
     private int? _prevHp, _prevMp;
     private string? _prevMap;
 
-    /// <summary>The last minimap readings, newest last (<see cref="MapConfirmed"/>).</summary>
+    /// <summary>The last minimap readings' keys, newest last (<see cref="MapNames.Confirmed"/>).</summary>
     private readonly List<string> _mapReadings = [];
     private int _prevLevelUps, _prevDeaths;
     private long _prevBonusUnread;
@@ -295,7 +295,7 @@ public sealed class TrackerEngine
                 if (await _minimap.ReadAreaAsync(copy, area, _minimapTitle) is { } map)
                 {
                     mapRead = map.Region == map.Map ? map.Map : $"{map.Region}: {map.Map}";
-                    if (MapConfirmed(_mapReadings, mapRead)) session.FeedMapName(mapRead);
+                    if (MapNames.Confirmed(_mapReadings, session.MapReadingKey(mapRead))) session.FeedMapName(mapRead);
                 }
                 _minimapGate.ReadDone(sw.Elapsed);
             }
@@ -507,17 +507,8 @@ public sealed class TrackerEngine
     }
 
     /// <summary>A rise larger than natural regeneration: a potion (or a heal).</summary>
-    /// <summary>
-    /// Whether a minimap reading counts: a new name counts once it is read twice out of the last three reads (OCR now
-    /// and then drops an "I", or reads one name two ways by turns: "Sleepywoorl", "Sleepywoot", "Sleepywoorl").
-    /// </summary>
-    internal static bool MapConfirmed(List<string> readings, string read)
-    {
-        var confirmed = readings.Contains(read);
-        readings.Add(read);
-        if (readings.Count > 2) readings.RemoveAt(0);
-        return confirmed;
-    }
+    /// <summary><see cref="MapNames.Confirmed"/> on the reading as it is (tests).</summary>
+    internal static bool MapConfirmed(List<string> readings, string read) => MapNames.Confirmed(readings, MapNames.Key(read));
 
     private static bool Jumped(int? before, int? now, int? max) =>
         before is { } b && now is { } n && max is { } m && m > 0 && n - b >= Math.Max(30, m * 0.04);

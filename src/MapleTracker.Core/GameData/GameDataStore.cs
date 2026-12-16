@@ -194,25 +194,46 @@ public sealed class GameDataStore
     /// <summary>
     /// The monsters that spawn on a map, with the EXP each gives a solo player, to name kills by. Null for a map not
     /// in the data, and until its details and its monsters' are loaded (asked for now; a few seconds the first time).
+    /// A reading that fits several maps (<see cref="CandidateMaps"/>) gives all their monsters, each with the maps it
+    /// lives on (<see cref="MobInfo.Maps"/>), for the kills to pick the map by.
     /// </summary>
     public IReadOnlyList<MobInfo>? MobsOnMap(string reading)
     {
         if (_mobsOnMap.TryGetValue(reading, out var known)) return known;
-        var maps = FindMaps(reading);
+        var maps = CandidateMaps(reading);
         if (maps.Count == 0) return null;
-        var details = maps.Select(m => MapDetail(m.Id)).ToList();
-        if (details.Any(d => d is null)) return null;
+        var details = maps.Select(m => (m.Id, Detail: MapDetail(m.Id))).ToList();
+        if (details.Any(d => d.Detail is null)) return null;
         var mobs = new List<MobInfo>();
         var waiting = false;
-        foreach (var id in details.SelectMany(d => d!.MobIds).Distinct())
+        foreach (var group in details.SelectMany(d => d.Detail!.MobIds.Select(mob => (Mob: mob, Map: d.Id))).GroupBy(x => x.Mob))
         {
-            if (Mob(id) is { } mob) mobs.Add(new MobInfo(mob.Name, mob.Exp));
-            else waiting |= !IsMissing($"mob/{id}");
+            if (Mob(group.Key) is { } mob)
+                mobs.Add(new MobInfo(mob.Name, mob.Exp) { Maps = group.Select(x => x.Map).Distinct().ToList() });
+            else waiting |= !IsMissing($"mob/{group.Key}");
         }
         if (waiting) return null;
-        var list = mobs.DistinctBy(m => (m.Name, m.Exp)).OrderBy(m => m.Exp).ThenBy(m => m.Name).ToList();
+        var list = mobs.GroupBy(m => (m.Name, m.Exp))
+            .Select(g => g.First() with { Maps = g.SelectMany(m => m.Maps).Distinct().Order().ToList() })
+            .OrderBy(m => m.Exp).ThenBy(m => m.Name).ToList();
         _mobsOnMap[reading] = list;
         return list;
+    }
+
+    /// <summary>
+    /// The maps a reading may be of, to look up monsters by: <see cref="FindMaps"/>, else that of the reading as the
+    /// game data spells it (<see cref="CorrectMapName"/>), else, for a name without a region, the maps of that name
+    /// when there are no more than <see cref="MaxSameNameMaps"/>: the kills on it tell which it is.
+    /// </summary>
+    public IReadOnlyList<GameMapInfo> CandidateMaps(string reading)
+    {
+        if (FindMaps(reading) is { Count: > 0 } found) return found;
+        var corrected = CorrectMapName(reading);
+        if (corrected is not null && FindMaps(corrected) is { Count: > 0 } fixedUp) return fixedUp;
+        var (region, name) = SplitMapName(corrected ?? reading);
+        if (region is null && _mapsByKey.TryGetValue(MapNames.Key(name), out var named) && named.Count <= MaxSameNameMaps)
+            return named;
+        return [];
     }
 
     // ── Details ────────────────────────────────────────────────────────────────────────────────────────────

@@ -545,7 +545,7 @@ internal sealed class TrackerApp : Application
             mesos = s.Mesos,
             drops = s.Drops,
             kills = s.Kills is { } k
-                ? new { k.Seen, k.EstimatedMissed, k.Exp, k.OtherExp, k.OverCountedExp, k.BonusUnread, k.Party, k.Lines }
+                ? new { k.Seen, k.EstimatedMissed, k.Exp, k.OtherExp, k.OverCountedExp, k.BonusUnread, k.Party, k.MobsDoNotFit, k.Lines }
                 : null,
             map = s.MapName,
             idle = s.Idle,
@@ -769,7 +769,7 @@ internal sealed class TrackerApp : Application
     private AccuracyAlert? ObserveAccuracy(SessionSnapshot s)
     {
         var before = _accuracy.Alert;
-        var alert = _accuracy.Observe(s.At, AccuracyCounters.From(s));
+        var alert = _accuracy.Observe(s.At, AccuracyCounters.From(s), AccuracyWatch.MisfitMap(s));
         if (_diagnostics && (alert is null) != (before is null))
             AppendDiag(new { at = s.At, accuracy = alert?.Describe() ?? "ok again" });
         return alert;
