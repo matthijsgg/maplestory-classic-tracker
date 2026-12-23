@@ -80,7 +80,8 @@ internal sealed record LiveView(
     EngineStatus? Status,
     LevelEta Eta,
     RateHistory Trends,
-    IReadOnlyList<GoalProgress> Goals);
+    IReadOnlyList<GoalProgress> Goals,
+    string? Accuracy = null);
 
 /// <summary>
 /// The main window: opens when MapleTracker starts and shows whether the game is being read. Six tabs: Overview, Maps,
@@ -116,6 +117,13 @@ internal sealed partial class SettingsWindow : Window
     private readonly List<(string Id, CheckBox Box)> _sectionBoxes = new();
     private readonly Slider _opacity = new() { Minimum = 0.2, Maximum = 1, SmallChange = 0.05, LargeChange = 0.1, IsSnapToTickEnabled = true, TickFrequency = 0.05 };
     private readonly Slider _fontSize = new() { Minimum = 10, Maximum = 18, SmallChange = 1, LargeChange = 1, IsSnapToTickEnabled = true, TickFrequency = 1 };
+    private readonly Slider _hudDrops = new()
+    {
+        Minimum = Core.Settings.OverlaySettings.MinHudDrops, Maximum = Core.Settings.OverlaySettings.MaxHudDrops,
+        SmallChange = 1, LargeChange = 1, IsSnapToTickEnabled = true, TickFrequency = 1,
+    };
+    private readonly Segmented<bool> _hudStyle = new((true, "HUD: one card"), (false, "A panel per section"));
+    private readonly Segmented<bool> _hudDropIcons = new((true, "Icons"), (false, "A list with names"));
     private readonly CheckBox _compact = new() { Content = "Compact panels: one short line each, no title", Margin = new Thickness(0, 10, 0, 6) };
     private readonly CheckBox _strip = new() { Content = "…all in one strip", Margin = new Thickness(28, 0, 0, 6) };
     private readonly CheckBox _trends = new() { Content = "Show trend lines (the last hour of EXP/h and mesos/h)", Margin = new Thickness(0, 10, 0, 8) };
@@ -278,11 +286,12 @@ internal sealed partial class SettingsWindow : Window
     {
         var a = _host.Actions;
         _syncing = true;
+        var hud = a.Hud();
         foreach (var button in new[] { _arrangeButton, _ovArrange })
         {
-            button.Content = a.EditMode() ? "Done arranging" : "Arrange panels";
+            button.Content = a.EditMode() ? "Done" : hud ? "Move the HUD" : "Arrange panels";
             button.IsEnabled = a.Display() != StatsDisplay.Window;
-            button.ToolTip = "Drag the panels over the game; they then stay put relative to the game window." +
+            button.ToolTip = (hud ? "Drag the HUD" : "Drag the panels") + " over the game; it then stays put relative to the game window." +
                              (a.HotkeyText(HotkeyActions.Arrange) is { } key ? $" Hotkey: {key}." : "");
             if (a.EditMode()) button.Style = Theme.Style("AccentButton");
             else button.ClearValue(StyleProperty);
@@ -292,8 +301,14 @@ internal sealed partial class SettingsWindow : Window
         _showWindow.IsChecked = display == StatsDisplay.Window;
         _showBoth.IsChecked = display == StatsDisplay.Both;
         _ovDisplay.Value = display;
+        _hudStyle.Value = _ovStyle.Value = hud;
+        _hudStyle.IsEnabled = _ovStyle.IsEnabled = display != StatsDisplay.Window;
         _compact.IsChecked = _ovCompact.IsChecked = a.Compact();
         _compact.IsEnabled = _ovCompact.IsEnabled = display != StatsDisplay.Window;
+        _compact.Content = hud ? "Fold the HUD to one line" : "Compact panels: one short line each, no title";
+        _ovCompact.Content = hud ? "Fold" : "Compact";
+        _ovCompact.ToolTip = hud ? "The HUD as one line: EXP/h, profit/h and drops." : "Each panel as one short line with its main number.";
+        _strip.Visibility = hud ? Visibility.Collapsed : Visibility.Visible;
         _strip.IsEnabled = a.Compact() && display != StatsDisplay.Window;
         _rateWindow.Value = a.RateWindow();
         _autoPause.IsChecked = _ovAutoPause.IsChecked = a.AutoPause();
@@ -505,19 +520,20 @@ internal sealed partial class SettingsWindow : Window
         _arrangeButton.Click += (_, _) => _host.Actions.ToggleEdit();
         _compact.Checked += (_, _) => { if (!_syncing) _host.Actions.SetCompact(true); };
         _compact.Unchecked += (_, _) => { if (!_syncing) _host.Actions.SetCompact(false); };
-        var look = Card("Panels over the game", null,
+        _hudStyle.Changed += on => { if (!_syncing) _host.Actions.SetHud(on); };
+        var look = Card("Over the game", null,
+            Field("Show", _hudStyle),
+            Field("HUD drops as", _hudDropIcons),
+            SliderField("HUD drops", _hudDrops, v => $"{v:0} items"),
+            Hint("The HUD shows EXP/h, profit, mesos and your drops in one card; kills and goals are in the stats window. " +
+                 "Panels show every section, each in its own panel."),
             SliderField("Opacity", _opacity, v => $"{v * 100:0}%"),
             SliderField("Text size", _fontSize, v => $"{v:0} px"),
             _arrangeButton,
-            Hint("To move the panels, press \"Arrange panels\" (also on the Overview tab, in the tray menu, or with its " +
-                 "hotkey), drag them, then press \"Done arranging\". They snap to each other and to a grid (hold Alt to " +
-                 "place freely). A panel dropped under another one stays right below it, and panels move down when one " +
-                 "above them grows."),
+            Hint("Press it, drag, then press Done. Snaps to a grid and other panels; hold Alt to place freely."),
             _compact,
             _strip,
-            Hint("Compact panels show only the main number (\"1.24M/h · Lv 42m\") and keep their own places: arrange " +
-                 "them separately. Compact on/off applies at once (also in the tray menu and on a hotkey); the strip " +
-                 "joins all lines in one panel."),
+            Hint("Applies at once; also in the tray menu and on a hotkey. Compact panels keep their own places."),
             _trends,
             Field("Rates in the panels (EXP/h, mesos/h, profit/h)", _rateWindow),
             Hint("Applies at once (also on a hotkey). Last 5 minutes reacts fast but jumps with one good drop; the last " +
@@ -634,7 +650,7 @@ internal sealed partial class SettingsWindow : Window
         var add = new Button { Content = "Add items from this session", HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 4, 0, 0) };
         add.Click += (_, _) =>
         {
-            foreach (var d in _host.Session().Drops.Entries)
+            foreach (var d in _host.Session().Drops.Entries.Where(d => d.Known))
                 if (!_priceRows.Any(r => string.Equals(r.Item, d.Item, StringComparison.OrdinalIgnoreCase)))
                     _priceRows.Add(new PriceRow { Item = d.Item });
             foreach (var potion in _host.Session().Potions.Used.Keys)
@@ -652,9 +668,10 @@ internal sealed partial class SettingsWindow : Window
         _priceGrid.Columns.Add(new DataGridTextColumn { Header = "NPC buy", Binding = new Binding(nameof(PriceRow.NpcBuyPrice)) { TargetNullValue = "" }, Width = 100, EditingElementStyle = edit });
         _priceGrid.Columns.Add(new DataGridTextColumn { Header = "Free Market", Binding = new Binding(nameof(PriceRow.FreeMarketPrice)) { TargetNullValue = "" }, Width = 110, EditingElementStyle = edit });
 
-        var yours = Card("Your prices",
-            "A price typed here wins: an NPC sell price over the game data's, a Free Market price over Cozy Markets'. " +
-            "NPC buy prices of potions give what they cost. Select a row and press Delete to remove it.",
+        var yours = Card("Your prices", null,
+            Intro("Prices you type win over the game data and Cozy Markets.",
+                "An NPC sell price typed here wins over the game data's, a Free Market price over Cozy Markets'. NPC buy " +
+                "prices of potions give what they cost. Select a row and press Delete to remove it."),
             add, new Border { Height = 8 }, _priceGrid);
 
         var valued = Card("How items are valued", null, ValueChoices(), LeaveOutConsumables());
@@ -673,7 +690,7 @@ internal sealed partial class SettingsWindow : Window
 
         // The page scrolls; each table is about as tall as the window, so on a small screen it still shows a
         // screenful of rows (Scrolling.Nest).
-        var page = Page("Prices", null, [yours, valued, files, cozy, cozyIntro, .. FreeMarketCards()]);
+        var page = Page("Prices", (UIElement?)null, [yours, valued, files, cozy, cozyIntro, .. FreeMarketCards()]);
         Scrolling.Nest(page, _priceGrid, reserve: 90);
         Scrolling.Nest(page, _fmGrid, reserve: 150);
         return page;
@@ -1135,6 +1152,8 @@ internal sealed partial class SettingsWindow : Window
         foreach (var (id, box) in _sectionBoxes) box.IsChecked = _host.Actions.IsVisible(id);
         _opacity.Value = o.Opacity;
         _fontSize.Value = o.FontSize;
+        _hudDrops.Value = o.HudDrops;
+        _hudDropIcons.Value = o.HudDropIcons;
         _strip.IsChecked = o.CompactStrip;
         _trends.IsChecked = o.ShowTrends;
         _etaBasis.Value = o.LevelEta;
@@ -1176,6 +1195,8 @@ internal sealed partial class SettingsWindow : Window
         o.StatsWindow.Topmost = _windowTopmost.IsChecked == true;
         o.Opacity = Math.Round(_opacity.Value, 2);
         o.FontSize = Math.Round(_fontSize.Value);
+        o.HudDrops = (int)Math.Round(_hudDrops.Value);
+        o.HudDropIcons = _hudDropIcons.Value;
         o.CompactStrip = _strip.IsChecked == true;
         o.ShowTrends = _trends.IsChecked == true;
         o.LevelEta = _etaBasis.Value;
@@ -1214,7 +1235,7 @@ internal sealed partial class SettingsWindow : Window
     /// <summary>Everything editable as one string, to tell whether anything changed since the last load or save.</summary>
     private string Fingerprint() => string.Join("\u001f", new object?[]
         {
-            _windowTopmost.IsChecked, Math.Round(_opacity.Value, 2), Math.Round(_fontSize.Value),
+            _windowTopmost.IsChecked, Math.Round(_opacity.Value, 2), Math.Round(_fontSize.Value), Math.Round(_hudDrops.Value), _hudDropIcons.Value,
             _strip.IsChecked, _trends.IsChecked, _etaBasis.Value,
             _level.Text.Trim(), _splitByLevel.IsChecked, _idleMinutes.Text.Trim(), _pauseTimers.IsChecked,
             HotkeysFingerprint(),
@@ -1341,11 +1362,14 @@ internal sealed partial class SettingsWindow : Window
         new() { Text = title, FontSize = 22, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 0, 4) };
 
     /// <summary>A tab's page: it scrolls (also by swiping).</summary>
-    private static ScrollViewer Page(string title, string? intro, params UIElement[] children)
+    private static ScrollViewer Page(string title, string? intro, params UIElement[] children) =>
+        Page(title, intro is null ? null : Hint(intro), children);
+
+    private static ScrollViewer Page(string title, UIElement? intro, params UIElement[] children)
     {
         var stack = new StackPanel { Margin = new Thickness(28, 22, 28, 28), MaxWidth = 760, HorizontalAlignment = HorizontalAlignment.Left };
         stack.Children.Add(PageTitle(title));
-        if (intro is not null) stack.Children.Add(Hint(intro));
+        if (intro is not null) stack.Children.Add(intro);
         stack.Children.Add(new Border { Height = 10 });
         foreach (var c in children) stack.Children.Add(c);
         return Scrolling.Page(stack);
@@ -1398,6 +1422,21 @@ internal sealed partial class SettingsWindow : Window
             Margin = new Thickness(0, 0, 0, 14),
             Child = stack,
         };
+    }
+
+    /// <summary>
+    /// One short line, with the rest behind an ⓘ: hover over the line to read it. Keeps the pages' tops short, since
+    /// the explanation is only needed once.
+    /// </summary>
+    private static TextBlock Intro(string line, string more)
+    {
+        var text = Hint(line);
+        text.Inlines.Add(new System.Windows.Documents.Run("  ⓘ") { Foreground = Palette.TextMuted });
+        text.ToolTip = new TextBlock { Text = more, TextWrapping = TextWrapping.Wrap, MaxWidth = 380 };
+        text.Cursor = System.Windows.Input.Cursors.Help;
+        ToolTipService.SetInitialShowDelay(text, 150);
+        ToolTipService.SetShowDuration(text, 60_000);
+        return text;
     }
 
     private static TextBlock Hint(string text) => new()

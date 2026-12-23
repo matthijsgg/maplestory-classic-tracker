@@ -29,7 +29,7 @@ public static class HotkeyActions
         new(Arrange, "Arrange panels", "Ctrl+Shift+F10"),
         new(ResetSession, "Reset session", "Ctrl+Shift+F9"),
         new(TogglePanels, "Show/hide panels"),
-        new(Compact, "Compact panels on/off"),
+        new(Compact, "Fold the HUD / compact panels"),
         new(AutoPause, "Auto-pause on/off"),
         new(StatsWindow, "Show/hide stats window"),
         new(RateWindow, "Rates over 5 min / 1 h / session"),

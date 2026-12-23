@@ -24,6 +24,13 @@ public sealed record SessionRecord
     public long? MesosNet { get; init; }
     public long Profit { get; init; }
     public Dictionary<string, long>? Drops { get; init; }
+
+    /// <summary>
+    /// Drops whose name wasn't read for certain, by the reading ("Ho?ny Mush"): counted, but not as any item. Null in lines
+    /// from older versions, which listed them among <see cref="Drops"/>, and when there were none.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Dictionary<string, long>? Unidentified { get; init; }
     public Dictionary<string, long>? PotionsUsed { get; init; }
     public SessionKills? Kills { get; init; }
 
@@ -60,7 +67,10 @@ public sealed record SessionRecord
         MesosNet = s.Mesos.NetChange,
         // As counted when saved: with "Remove consumables from profit" as it was then.
         Profit = s.Profit.Profit,
-        Drops = s.Drops.GroupBy(d => d.Item).ToDictionary(g => g.Key, g => g.Sum(d => d.Count)),
+        Drops = s.Drops.Where(d => d.Known).GroupBy(d => d.Item).ToDictionary(g => g.Key, g => g.Sum(d => d.Count)),
+        Unidentified = s.Drops.Any(d => !d.Known)
+            ? s.Drops.Where(d => !d.Known).GroupBy(d => d.Item).ToDictionary(g => g.Key, g => g.Sum(d => d.Count))
+            : null,
         PotionsUsed = new Dictionary<string, long>(s.PotionsUsed),
         Kills = s.Kills is { } k
             ? new SessionKills

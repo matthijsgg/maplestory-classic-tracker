@@ -41,12 +41,21 @@ public static class Palette
     public static readonly SolidColorBrush PanelBack = Make(0x13, 0x15, 0x1C);
     public static readonly SolidColorBrush PanelLine = Make(0x2A, 0x2E, 0x3B);
 
+    /// <summary>The section colours the HUD's XAML uses by name (<see cref="SectionAccent"/> has them all).</summary>
+    public static readonly SolidColorBrush ExpAccent = Make(0x7B, 0xD8, 0x8F);
+    public static readonly SolidColorBrush DropsAccent = Make(0x6C, 0xB6, 0xFF);
+    public static readonly SolidColorBrush MesosAccent = Make(0xF5, 0xC5, 0x42);
+    public static readonly SolidColorBrush ProfitAccent = Make(0x4F, 0xD1, 0xC5);
+
+    /// <summary>The HUD's row of the item just counted.</summary>
+    public static readonly SolidColorBrush HudHighlight = Make(0x22, 0x2B, 0x3A);
+
     private static readonly Dictionary<string, SolidColorBrush> SectionAccents = new()
     {
-        ["exp"] = Make(0x7B, 0xD8, 0x8F),
-        ["mesos"] = Make(0xF5, 0xC5, 0x42),
-        ["drops"] = Make(0x6C, 0xB6, 0xFF),
-        ["profit"] = Make(0x4F, 0xD1, 0xC5),
+        ["exp"] = ExpAccent,
+        ["mesos"] = MesosAccent,
+        ["drops"] = DropsAccent,
+        ["profit"] = ProfitAccent,
         ["timers"] = Make(0xC7, 0x92, 0xEA),
         ["kills"] = Make(0xFF, 0x8A, 0x7A),
         ["map"] = Make(0x9A, 0xA5, 0xBE),
@@ -296,6 +305,7 @@ internal static class StatRowsView
                     Foreground = row.Kind == RowKind.Warn ? Palette.Warn : Palette.TextMuted,
                     TextWrapping = TextWrapping.Wrap,
                     Margin = new Thickness(0, size * 0.3, 0, 0),
+                    ToolTip = row.Detail,
                 });
                 break;
             default:

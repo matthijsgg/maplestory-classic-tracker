@@ -61,7 +61,7 @@ public sealed partial class PickupLogReader(TextFinder ocr, PickupLogParser pars
     /// <summary>
     /// The item names an item line can show (the game data's droppable items) by inventory tab ("Equip", "Use", "Etc", "Setup"),
     /// or null for none known: the letters' reading of a name is replaced by the known name of the line's tab that, drawn, fits
-    /// the line best, when it fits clearly better than the next.
+    /// the line best, when it fits clearly better than the next (more clearly for an item not expected here, <see cref="ExpectedItem"/>).
     /// </summary>
     public Func<IReadOnlyDictionary<string, IReadOnlyCollection<string>>?>? ItemNames { get; set; }
 
@@ -78,8 +78,25 @@ public sealed partial class PickupLogReader(TextFinder ocr, PickupLogParser pars
     /// <summary>A name is looked up only when the letters read at least this many of its letters.</summary>
     public static int MinNameLetters = 4;
 
-    /// <summary>A drawn name is taken when it fits at least this well and beats the next best by <see cref="MinNameMargin"/>.</summary>
+    /// <summary>
+    /// A drawn name expected on the map (<see cref="ExpectedItem"/>) is taken when it fits at least this well and beats the
+    /// next best by <see cref="MinNameMargin"/>.
+    /// </summary>
     public static double MinNameFit = 0.1, MinNameMargin = 0.03;
+
+    /// <summary>
+    /// A drawn name is sure when it fits at least <see cref="SureNameFit"/>, beats the next best by <see cref="SureNameMargin"/>
+    /// and fits at least <see cref="SureNameRatio"/> times as well. Only a sure name is taken for an item not expected on the
+    /// map. On the 2026-12 diag frames right names beat the next by 1.17× at least (Octopus Leg / Echopus Leg, Stiff / Soft
+    /// Feather, Blue / Red Snail Shell).
+    /// </summary>
+    public static double SureNameFit = 0.2, SureNameMargin = 0.05, SureNameRatio = 1.15;
+
+    /// <summary>
+    /// Whether an item is expected to drop where the character is now (<see cref="Core.GameData.DropVocabulary.Expected"/>);
+    /// null: every item is.
+    /// </summary>
+    public Func<string, bool>? ExpectedItem { get; set; }
 
     /// <summary>The rows (in the window) that line tops lie on, mod <see cref="ShadowTextLines.LinePitch"/>; null until learned.</summary>
     public int? GridPhase => _gridPhase;
@@ -151,7 +168,7 @@ public sealed partial class PickupLogReader(TextFinder ocr, PickupLogParser pars
             {
                 // Only faint sentences: the log, as far as can be told, but no place to learn it from.
                 _lastHit = now;
-                return Rows(lines, area, _gridPhase ?? phase);
+                return Rows(lines, crop, area, _gridPhase ?? phase);
             }
         }
         if (hits.Count == 0) return [];
@@ -169,14 +186,21 @@ public sealed partial class PickupLogReader(TextFinder ocr, PickupLogParser pars
                 Math.Max(old.Bottom, learned.Bottom))
             : learned;
 
-        return Rows(lines, area, _gridPhase ?? phase);
+        return Rows(lines, crop, area, _gridPhase ?? phase);
     }
 
-    /// <summary>The lines on the log's grid (lines read slightly off it, under scenery, round to their row).</summary>
-    private static List<PickupLogLine> Rows(List<Line> lines, PixelRect area, int grid) =>
+    /// <summary>
+    /// The lines on the log's grid (lines read slightly off it, under scenery, round to their row), each with how faded it
+    /// is (<see cref="ShadowTextLines.Strength"/>), which tells new lines from old ones.
+    /// </summary>
+    private static List<PickupLogLine> Rows(List<Line> lines, Frame crop, PixelRect area, int grid) =>
         lines.OrderBy(l => l.Box.Y)
-            .Select(l => new PickupLogLine(
-                (int)Math.Round((l.Box.Y + area.Y - grid) / (double)ShadowTextLines.LinePitch), l.Text, l.Yellow, l.Unsure))
+            .Select(l =>
+            {
+                var row = (int)Math.Round((l.Box.Y + area.Y - grid) / (double)ShadowTextLines.LinePitch);
+                var strength = ShadowTextLines.Strength(crop, row * ShadowTextLines.LinePitch + grid - area.Y, l.Yellow);
+                return new PickupLogLine(row, l.Text, l.Yellow, l.Unsure, l.WeakName, l.NameGuess, strength);
+            })
             .ToList();
 
     private List<Line> Read(Frame crop, int gridPhase, bool yellow) =>
@@ -184,12 +208,18 @@ public sealed partial class PickupLogReader(TextFinder ocr, PickupLogParser pars
             .Select(l => new Line(l.Read(_font), l.Box, yellow, l)).Where(l => LooksLikeText(l.Text)).ToList();
 
     /// <summary>A grid row read as a sentence: its text (an item's with the name the letters read), and what the letters read there.</summary>
-    private sealed record Row(int Top, LogSentenceReader.Reading R, string Text, Line? Letters, PickupEvent? LettersEvent);
+    /// <param name="WeakName">An item's name drawn and fitted, but not surely (<see cref="PickupLogLine.WeakName"/>).</param>
+    /// <param name="NameGuess">The drawn name that fit the item line best, taken or not (<see cref="PickupLogLine.NameGuess"/>).</param>
+    private sealed record Row(int Top, LogSentenceReader.Reading R, string Text, Line? Letters, PickupEvent? LettersEvent, bool WeakName = false,
+        string? NameGuess = null);
 
     /// <summary>A line read: its text, where it is in the crop, its colour, and its glyphs when the letters found it.</summary>
     /// <param name="Weak">A sentence that fits only weakly (below <see cref="SureSentenceFit"/>).</param>
     /// <param name="Unsure">A sentence whose number isn't sure (<see cref="MinDigitMargin"/>).</param>
-    private sealed record Line(string Text, PixelRect Box, bool Yellow, GlyphLine? Glyphs, bool Weak = false, bool Unsure = false);
+    /// <param name="WeakName">See <see cref="PickupLogLine.WeakName"/>.</param>
+    /// <param name="NameGuess">See <see cref="PickupLogLine.NameGuess"/>.</param>
+    private sealed record Line(string Text, PixelRect Box, bool Yellow, GlyphLine? Glyphs, bool Weak = false, bool Unsure = false,
+        bool WeakName = false, string? NameGuess = null);
 
     /// <summary>
     /// Every row of the grid read as one of the log's fixed sentences too (<see cref="LogSentenceReader"/>): where one fits
@@ -217,6 +247,8 @@ public sealed partial class PickupLogReader(TextFinder ocr, PickupLogParser pars
             if (_sentences.Read(crop, area.X, area.Y, top) is not { } r) continue;
             var letters = result.FirstOrDefault(l => Math.Abs(l.Box.Y - top) <= 3);
             var text = r.Text;
+            var weakName = false;
+            string? guess = null;
             if (r.IsItemEnd)
             {
                 // The name the letters read before the end; without one there is no item to count.
@@ -236,16 +268,26 @@ public sealed partial class PickupLogReader(TextFinder ocr, PickupLogParser pars
                     var fits = _sentences.FitNames(crop, area.X, area.Y, top, r.Text, candidates, letters?.Box.X, startSeen);
                     if (fits.Count > 0)
                     {
-                        var margin = fits[0].Fit - (fits.Count > 1 ? fits[1].Fit : 0);
-                        var take = fits[0].Fit >= MinNameFit && margin >= MinNameMargin;
+                        var (best, second) = (fits[0], fits.Count > 1 ? fits[1].Fit : 0);
+                        guess = best.Name;
+                        var margin = best.Fit - second;
+                        var sure = best.Fit >= SureNameFit && margin >= SureNameMargin && best.Fit >= second * SureNameRatio;
+                        // Compared with every name, so the pixels say which is closest; an item not expected here needs a sure fit.
+                        var expected = ExpectedItem?.Invoke(best.Name) ?? true;
+                        var take = expected ? best.Fit >= MinNameFit && margin >= MinNameMargin : sure;
                         notes.Add($"{top}: name \"{name}\" -> " + string.Join(", ", fits.Take(3).Select(f => $"{f.Name} {f.Fit:0.000}")) +
-                                  (take ? "" : " (not taken)"));
-                        if (take) name = fits[0].Name;
+                                  (take ? sure ? " (sure)" : " (taken)" : expected ? " (not taken)" : " (not taken: not expected here)"));
+                        if (take)
+                        {
+                            // Letters that spelled this very name, every one recognised, make it sure too.
+                            weakName = !sure && !string.Equals(name, best.Name, StringComparison.OrdinalIgnoreCase);
+                            name = best.Name;
+                        }
                     }
                 }
                 text = name + " " + r.Text;
             }
-            rows.Add(new Row(top, r, text, letters, letters is null ? null : parser.Parse(letters.Text)));
+            rows.Add(new Row(top, r, text, letters, letters is null ? null : parser.Parse(letters.Text), weakName, guess));
         }
 
         // Which sentences count. One that fits well always does. Where the letters read a message without unknown characters,
@@ -275,10 +317,16 @@ public sealed partial class PickupLogReader(TextFinder ocr, PickupLogParser pars
             // The sentence's colour: the letters' white mask often reads yellow lines too.
             var yellow = !x.R.IsItemEnd && x.R.Yellow;
             var line = new Line(x.Text, x.Letters?.Box ?? PixelRect.FromEdges(x.R.Left, x.Top, x.R.Right, x.Top + ShadowTextLines.LineHeight),
-                yellow, x.Letters?.Glyphs, Weak: !Sure(x) && !Confirms(x), Unsure: UnsureDigits(x));
+                yellow, x.Letters?.Glyphs, Weak: !Sure(x) && !Confirms(x), Unsure: UnsureDigits(x), WeakName: x.WeakName,
+                NameGuess: x.NameGuess);
             if (i >= 0) result[i] = line;
             else result.Add(line);
         }
+        // Letters that stand for an item line keep the name drawn there as their guess too.
+        foreach (var x in rows.Where(x => !taken.Contains(x) && x.NameGuess is not null && x.Letters is not null &&
+                                          x.LettersEvent?.Kind == PickupKind.Item))
+            if (result.IndexOf(x.Letters!) is var i and >= 0)
+                result[i] = x.Letters! with { NameGuess = x.NameGuess };
         return result.OrderBy(l => l.Box.Y).ToList();
     }
 

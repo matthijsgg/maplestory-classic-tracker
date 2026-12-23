@@ -79,10 +79,10 @@ internal static class StatsContent
         expRows.Add(StatRow.Stat("Level in", NextLevel(extras.Eta, window)));
         expRows.Add(StatRow.Stat("Gained", Format.Compact(exp.GainedSession) + " · " + Format.Clock(s.PlayTime) +
                                            (exp.LevelUps > 0 ? $" · +{exp.LevelUps} lv" : "") +
-                                           (exp.Deaths > 0 ? $" · {exp.Deaths}✝" : "")));
+                                           (exp.Deaths > 0 ? $" · {exp.Deaths} death{(exp.Deaths == 1 ? "" : "s")}" : "")));
         if (PartyExp(s.Kills, exp.GainedSession, window) is { } partyExp) expRows.Add(StatRow.Stat("Party", partyExp));
-        if (s.Kills?.Multiplier is { } x) expRows.Add(StatRow.Stat("Event", $"×{x:0.##}"));
-        foreach (var g in Goals(extras, expGoals: true)) expRows.Add(StatRow.Stat("Goal", GoalText.Short(g)));
+        if (s.Kills?.Multiplier is { } x) expRows.Add(StatRow.Stat("Event", "×" + Format.Decimal(x, "0.##")));
+        foreach (var g in Goals(extras, expGoals: true)) expRows.Add(StatRow.Stat(GoalText.Label(g.Goal), GoalText.Short(g)));
         if (status is { State: not EngineState.Reading } st) expRows.Add(StatRow.Note(st.Detail));
 
         var m = s.Mesos;
@@ -134,9 +134,9 @@ internal static class StatsContent
         {
             profitRows.Add(StatRow.Note($"{p.UnpricedItems + p.UnpricedPotions} unpriced"));
         }
-        foreach (var g in Goals(extras, expGoals: false)) profitRows.Add(StatRow.Stat("Goal", GoalText.Short(g)));
+        foreach (var g in Goals(extras, expGoals: false)) profitRows.Add(StatRow.Stat(GoalText.Label(g.Goal), GoalText.Short(g)));
 
-        return WithAccuracy(
+        var sections = WithoutEmptyRows(
         [
             new("exp", "EXP", expRows),
             new("mesos", "Mesos", mesoRows),
@@ -145,8 +145,25 @@ internal static class StatsContent
             new("timers", "Timers", TimerRows(timers, window)) { Empty = !timers.Any(Used) },
             new("kills", "Kills", KillRows(s.Kills, maxLines)),
             new("map", "Map", MapRows(s.MapName, mapMobs)),
-        ], extras);
+        ], window);
+        // Over the game, no diagnostics prompt: it is on the Overview tab and in the stats window.
+        return window ? WithAccuracy(sections, extras) : sections;
     }
+
+    /// <summary>The Overview tab's line while the tracking is off: what is off, and how to record it.</summary>
+    public static string? AccuracyText(AccuracyAlert? alert, string? recordHint) =>
+        alert is null ? null
+        : "Tracking looks off: " + string.Join(" · ", alert.Issues.Select(i => i.Text)) +
+          ". Recording the pickup log helps fix it" + (recordHint is { } hint ? $" ({hint})." : ".");
+
+    /// <summary>
+    /// Over the game, a row with nothing to say yet ("Net –", "Potions –") is left out, so it covers no game; the stats
+    /// window keeps them, with what to do to fill them in.
+    /// </summary>
+    private static IReadOnlyList<StatsSection> WithoutEmptyRows(IReadOnlyList<StatsSection> sections, bool window) =>
+        window
+            ? sections
+            : sections.Select(s => s with { Rows = s.Rows.Where(r => r is not { Kind: RowKind.Stat or RowKind.Sub, Value: "–" }).ToList() }).ToList();
 
     /// <summary>
     /// While the tracking is off (<see cref="AccuracyWatch"/>), one quiet amber line at the end of each section it
@@ -162,14 +179,6 @@ internal static class StatsContent
             var text = "⚠ " + string.Join(" · ", issues) + (extras.RecordHint is { } hint ? " · " + hint : "");
             return section with { Rows = [.. section.Rows, StatRow.Warn(text)] };
         }).ToList();
-    }
-
-    /// <summary>The compact lines with a "⚠" after the sections whose tracking is off (overlay only, not the stream view).</summary>
-    public static IReadOnlyDictionary<string, string> MarkInaccurate(IReadOnlyDictionary<string, string> lines, AccuracyAlert? alert)
-    {
-        if (alert is null) return lines;
-        var off = alert.Issues.Select(i => i.Section).ToHashSet();
-        return lines.ToDictionary(l => l.Key, l => off.Contains(l.Key) ? l.Value + " · ⚠" : l.Value);
     }
 
     /// <summary>"5 min 1.2M · 1 h 1.1M · session 1.0M": one rate over all three windows, for the stats window.</summary>
@@ -196,7 +205,7 @@ internal static class StatsContent
         if (k is null) return null;
         var state = PartyText(k.Party);
         if (k.PartyBonusExp <= 0) return state;
-        var bonus = "+" + Format.Compact(k.PartyBonusExp) + (gained > 0 ? $" · {k.PartyBonusExp * 100.0 / gained:0.#}%" : "");
+        var bonus = "+" + Format.Compact(k.PartyBonusExp) + (gained > 0 ? $" · {Format.Decimal(k.PartyBonusExp * 100.0 / gained)}%" : "");
         return window && state is not null ? $"{bonus} · {state}" : bonus;
     }
 
@@ -259,20 +268,76 @@ internal static class StatsContent
         };
     }
 
+    /// <summary>
+    /// What the HUD shows (<see cref="HudView"/>): EXP/h with time to the next level, profit/h with the session's profit,
+    /// mesos picked up with mesos/h, and the drops by count from <paramref name="drops"/>. Kept next to <see cref="Build"/> so they agree.
+    /// </summary>
+    public static HudModel Hud(SessionSnapshot s, EngineStatus? status, StatsExtras extras, HudDrops drops)
+    {
+        var idle = s.Idle is { IsIdle: true };
+        var rate = extras.Rate;
+        var w = extras.Window;
+        string expSub;
+        if (idle) expSub = "Idle, paused";
+        else if (s.PlayTime < ExpTracker.MinRateTime) expSub = "Rates start after a minute of play";
+        else if (extras.Eta is { Time: { } t })
+            expSub = (s.Level is { } lv ? $"Level {lv + 1} in " : "Next level in ") + Format.Spoken(t);
+        else expSub = "";
+        var profit = rate.Profit is { } p && s.PlayTime >= ExpTracker.MinRateTime
+            ? (p < 0 ? "−" : "") + Format.Compact(Math.Abs(p))
+            : "–";
+        var soFar = s.Profit.Profit;
+        var mesoRate = rate.Mesos is > 0 and var mr && s.PlayTime >= ExpTracker.MinRateTime ? Format.Compact(mr) + "/h" : "";
+        var items = drops.Rows.Select(r => new HudItem(r.Item, r.Count, r.Added, extras.Icons?.Invoke(r.Item))).ToList();
+        return new HudModel(
+            ExpLabel: w == RateWindow.Recent ? "EXP / HOUR" : $"EXP / HOUR · {RateSet.Label(w).ToUpperInvariant()}",
+            ExpRate: rate.Exp is > 0 and var e ? Format.Compact(e) : "–",
+            Arrow: ExpInsight.Trend(s.Exp, s.PlayTime, idle),
+            ExpSub: expSub,
+            ProfitRate: profit,
+            ProfitSoFar: soFar == 0 ? "" : (soFar < 0 ? "−" : "") + Format.Compact(Math.Abs(soFar)) + " so far",
+            Mesos: Format.Compact(s.Mesos.PickedUp),
+            MesoRate: mesoRate,
+            Clock: Format.Clock(s.PlayTime),
+            Reading: status is null or { State: EngineState.Reading } && !idle,
+            Idle: idle,
+            Status: status is { State: not EngineState.Reading } st ? st.Detail : null,
+            Drops: drops,
+            Items: items);
+    }
+
     public const string NotCountedTip = "Not counted: Remove consumables from profit is on.";
 
     /// <summary>
     /// The total, then a grid of item icons, the most valuable stack first (count × price, <see cref="DropLine.Value"/>);
     /// unpriced items go last, the most picked up first (<see cref="DropGrid"/>).
     /// </summary>
-    /// <para>Only drops with a real item name: a reading that matched no name isn't shown (the tracker keeps trying).</para>
+    /// <para>
+    /// Only drops with a real item name get a cell. Those whose name wasn't read for certain are one line under the grid,
+    /// their readings on hover: counted, but not guessed at (the tracker keeps trying to name them).
+    /// </para>
     private static List<StatRow> DropRows(IReadOnlyList<DropLine> all, bool window, Func<string, System.Windows.Media.ImageSource?>? icons)
     {
         var drops = all.Where(d => d.Known).ToList();
-        if (drops.Count == 0) return [StatRow.Note("No drops yet")];
-        var cells = drops.OrderByDescending(d => d.Value ?? -1).ThenByDescending(d => d.Count).ThenBy(d => d.Item, StringComparer.OrdinalIgnoreCase)
-            .Select(d => new DropCell(d.Item, d.Count, icons?.Invoke(d.Item), d.Counted, DropDetail(d))).ToList();
-        return [StatRow.Hero(Format.Number(drops.Sum(d => d.Count)), window ? "items picked up" : "items"), StatRow.Grid(cells, window)];
+        var unknown = all.Where(d => !d.Known).OrderByDescending(d => d.Count).ToList();
+        if (drops.Count == 0 && unknown.Count == 0) return [StatRow.Note("No drops yet")];
+        var rows = new List<StatRow> { StatRow.Hero(Format.Number(drops.Sum(d => d.Count)), window ? "items picked up" : "items") };
+        if (drops.Count > 0)
+        {
+            var cells = drops.OrderByDescending(d => d.Value ?? -1).ThenByDescending(d => d.Count).ThenBy(d => d.Item, StringComparer.OrdinalIgnoreCase)
+                .Select(d => new DropCell(d.Item, d.Count, icons?.Invoke(d.Item), d.Counted, DropDetail(d))).ToList();
+            rows.Add(StatRow.Grid(cells, window));
+        }
+        if (unknown.Count > 0)
+        {
+            var n = unknown.Sum(d => d.Count);
+            rows.Add(StatRow.Note($"+ {Format.Number(n)} unidentified") with
+            {
+                Detail = "Picked up, but the name couldn't be read for certain. Read as:\n" +
+                         string.Join("\n", unknown.Take(12).Select(d => $"{d.Count}× {d.Item}")) + (unknown.Count > 12 ? $"\n+{unknown.Count - 12} more" : ""),
+            });
+        }
+        return rows;
     }
 
     /// <summary>

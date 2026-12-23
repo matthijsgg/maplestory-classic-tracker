@@ -145,7 +145,7 @@ internal sealed partial class SettingsWindow
     {
         _goalItems.Children.Clear();
         var book = _host.Goals;
-        var names = v.Snapshot.Drops.Select(d => d.Item)
+        var names = v.Snapshot.Drops.Where(d => d.Known).Select(d => d.Item)
             .Concat(_host.Prices.All.Select(p => p.Item))
             .Concat(book.ExcludedItems)
             .Distinct(StringComparer.OrdinalIgnoreCase)

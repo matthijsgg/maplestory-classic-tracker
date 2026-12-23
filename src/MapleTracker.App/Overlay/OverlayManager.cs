@@ -13,6 +13,8 @@ namespace MapleTracker.App.Overlay;
 /// Owns the panels: places them relative to the game window (so they move with it), shows them only while
 /// the game is in front (or while arranging), and fills them from session snapshots. Panels snap while they
 /// are dragged and never overlap a panel above them; see <see cref="PanelArranger"/>.
+/// <para>The HUD (<see cref="OverlaySettings.Hud"/>, the default) is one card instead: EXP/h, profit and drops
+/// (<see cref="HudView"/>). Compact mode folds it to one line; folded near the right edge, it keeps its right edge.</para>
 /// <para>Compact mode shows each panel as one line, or all of them in one strip panel. Compact panels keep their
 /// own positions (<see cref="OverlaySettings.CompactPanels"/>), since their sizes differ; the first time, they start
 /// from the full positions. Which sections are shown is the same choice in both modes.</para>
@@ -24,6 +26,9 @@ internal sealed class OverlayManager
     /// <summary>The compact strip: every section's line in one panel.</summary>
     public const string StripId = "strip";
 
+    /// <summary>The HUD card.</summary>
+    public const string HudId = "hud";
+
     // Snapping, in screen-independent units (scaled to pixels for the panels' screen).
     private const double GridDip = 8, GapDip = 8, SnapDip = 12;
 
@@ -31,6 +36,7 @@ internal sealed class OverlayManager
     private readonly Action _save;
     private readonly Dictionary<string, PanelWindow> _panels = new();
     private readonly DropHover _dropHover;
+    private readonly HudView _hud = new();
     private EngineStatus? _status;
     private PixelRect? _gameRect;
     private bool _editMode;
@@ -50,7 +56,7 @@ internal sealed class OverlayManager
     {
         _settings = settings;
         _save = save;
-        foreach (var (id, title) in PanelDefs.Append((StripId, "MapleTracker")))
+        foreach (var (id, title) in PanelDefs.Append((StripId, "MapleTracker")).Append((HudId, "MapleTracker")))
         {
             var panel = new PanelWindow(id, title, settings.Overlay.FontSize, settings.Overlay.Opacity,
                 settings.Overlay.HideFromCapture);
@@ -62,6 +68,8 @@ internal sealed class OverlayManager
             panel.SetSegments([(Palette.Accent, "…")]);
             _panels[id] = panel;
         }
+        _hud.SetFontSize(settings.Overlay.FontSize);
+        _panels[HudId].SetBody(_hud);
         // Item names and values on hover, over the full Drops panel's grid (compact shows no grid).
         _dropHover = new DropHover(() => _panels["drops"], () => !_editMode && !Compact, settings.Overlay.FontSize,
             settings.Overlay.HideFromCapture);
@@ -70,11 +78,15 @@ internal sealed class OverlayManager
 
     public bool EditMode => _editMode;
 
+    private bool Hud => _settings.Overlay.Hud;
     private bool Compact => _settings.Overlay.Compact;
-    private bool Strip => Compact && _settings.Overlay.CompactStrip;
+    private bool Strip => !Hud && Compact && _settings.Overlay.CompactStrip;
 
-    /// <summary>The panels of the current mode: the sections, or only the strip.</summary>
-    private IEnumerable<string> ActiveIds => Strip ? [StripId] : PanelDefs.Select(d => d.Id);
+    /// <summary>The HUD folded to one line: compact, except while arranging (placed by its full size).</summary>
+    private bool HudFolded => Compact && !_editMode;
+
+    /// <summary>The panels of the current mode: the HUD, the sections, or only the strip.</summary>
+    private IEnumerable<string> ActiveIds => Hud ? [HudId] : Strip ? [StripId] : PanelDefs.Select(d => d.Id);
 
     /// <summary>False when the stats are shown only in the stats window.</summary>
     public bool ShowPanels
@@ -114,6 +126,7 @@ internal sealed class OverlayManager
     {
         _editMode = on;
         foreach (var p in _panels.Values) p.SetEditMode(on);
+        _hud.SetFolded(HudFolded);
         if (!on) _save();
         UpdateVisibility();
         Arrange(); // empty panels show while arranging, and close up after
@@ -122,7 +135,7 @@ internal sealed class OverlayManager
     /// <summary>Compact mode or the strip was switched in the settings.</summary>
     public void ApplyMode()
     {
-        if (Compact && _settings.Overlay.CompactPanels is null)
+        if (!Hud && Compact && _settings.Overlay.CompactPanels is null)
         {
             // The first time: start from where the full panels are.
             _settings.Overlay.CompactPanels = _settings.Overlay.Panels.ToDictionary(p => p.Key, p => new PanelLayout
@@ -130,7 +143,9 @@ internal sealed class OverlayManager
                 Visible = p.Value.Visible, OffsetX = p.Value.OffsetX, OffsetY = p.Value.OffsetY, Below = p.Value.Below,
             });
         }
-        foreach (var p in _panels.Values) p.SetCompact(Compact);
+        foreach (var (id, p) in _panels)
+            if (id != HudId) p.SetCompact(Compact);
+        _hud.SetFolded(HudFolded);
         UpdateVisibility();
         Arrange();
     }
@@ -147,8 +162,14 @@ internal sealed class OverlayManager
     }
 
     /// <param name="compactLines">Each section's compact line, by id (<see cref="StatsContent.CompactLines"/>).</param>
-    public void Refresh(IReadOnlyList<StatsSection> sections, IReadOnlyDictionary<string, string> compactLines)
+    /// <param name="hud">What the HUD shows (<see cref="StatsContent.Hud"/>).</param>
+    public void Refresh(IReadOnlyList<StatsSection> sections, IReadOnlyDictionary<string, string> compactLines, HudModel hud)
     {
+        if (Hud)
+        {
+            _hud.Show(hud, HudParts);
+            return;
+        }
         var empty = sections.Where(x => x.Empty).Select(x => x.Id).ToHashSet();
         if (!empty.SetEquals(_empty))
         {
@@ -173,6 +194,10 @@ internal sealed class OverlayManager
         _panels[StripId].SetSegments(segments.Count > 0 ? segments : [(Palette.Accent, "no sections shown")]);
     }
 
+    /// <summary>The HUD's parts follow the sections chosen for the stats window.</summary>
+    private HudParts HudParts => new(IsVisible("exp"), IsVisible("profit"), IsVisible("mesos"), IsVisible("drops"),
+        _settings.Overlay.HudDropIcons);
+
     /// <summary>A goal was reached: the shown panels flash once.</summary>
     public void Flash()
     {
@@ -184,6 +209,7 @@ internal sealed class OverlayManager
     public void ApplyAppearance()
     {
         foreach (var p in _panels.Values) p.SetAppearance(_settings.Overlay.FontSize, _settings.Overlay.Opacity);
+        _hud.SetFontSize(_settings.Overlay.FontSize);
         _dropHover.SetFontSize(_settings.Overlay.FontSize);
     }
 
@@ -198,7 +224,8 @@ internal sealed class OverlayManager
 
     /// <summary>Where a panel goes in the current mode.</summary>
     private PanelLayout Layout(string id) =>
-        Compact && _settings.Overlay.CompactPanels is { } compact ? LayoutIn(compact, id) : FullLayout(id);
+        id == HudId ? LayoutIn(_settings.Overlay.Panels, id)
+        : Compact && _settings.Overlay.CompactPanels is { } compact ? LayoutIn(compact, id) : FullLayout(id);
 
     private PanelLayout LayoutIn(Dictionary<string, PanelLayout> layouts, string id)
     {
@@ -207,10 +234,13 @@ internal sealed class OverlayManager
             // Default: one column on the right-hand side, below the quest helper / buff icons, each panel hanging
             // under the one before it. The Map panel starts hidden: it only shows the map name and its monsters.
             // The strip goes where the first panel would.
-            var index = id == StripId ? 0 : Array.FindIndex(PanelDefs, d => d.Id == id);
+            // The HUD: on the right, below the quest helper, clear of the pickup log.
+            var index = id is StripId or HudId ? 0 : Array.FindIndex(PanelDefs, d => d.Id == id);
             var width = _gameRect?.Width ?? 1280;
             var height = _gameRect?.Height ?? 720;
-            layout = index <= 0
+            layout = id == HudId
+                ? new PanelLayout { OffsetX = Math.Max(0, width - Px(_hud.FullWidth + 40)), OffsetY = (int)(height * 0.22) }
+                : index <= 0
                 ? new PanelLayout { OffsetX = Math.Max(0, width - (id == StripId ? 620 : 250)), OffsetY = (int)(height * 0.22) }
                 : new PanelLayout { Below = PanelDefs[index - 1].Id };
             layout.Visible = id != "map";
@@ -241,7 +271,18 @@ internal sealed class OverlayManager
         }).ToList();
         foreach (var (id, box) in PanelArranger.Arrange(slots, Px(GapDip), flow: _dragging is null))
             if (_dragging is null || (id != _dragging && _dragGroup.Contains(id)))
-                _panels[id].MoveTo(origin.X + box.X, origin.Y + box.Y);
+                _panels[id].MoveTo(origin.X + (id == HudId ? HudX(box) : box.X), origin.Y + box.Y);
+    }
+
+    /// <summary>
+    /// The HUD is placed by its unfolded size. Folded on the right half of the game, it keeps its right edge, so it
+    /// doesn't stick out past the edge or jump away from where the card was.
+    /// </summary>
+    private int HudX(PanelBox box)
+    {
+        if (!_hud.Folded || _hud.ActualWidth <= 0) return box.X;
+        var full = box.Width - Px(_hud.ActualWidth) + Px(_hud.FullWidth);
+        return box.X + full / 2 > Origin.Width / 2 ? box.X + full - box.Width : box.X;
     }
 
     private void OnDragStarted(PanelWindow panel)
@@ -298,7 +339,12 @@ internal sealed class OverlayManager
 
     /// <summary>Whether a panel of the current mode is shown at all (not hidden, and not empty unless arranging).</summary>
     private bool Shows(string id) =>
-        _showPanels && (id == StripId || IsVisible(id) && (_editMode || !_empty.Contains(id)));
+        _showPanels && id switch
+        {
+            StripId => true,
+            HudId => _editMode || HudParts is { Exp: true } or { Profit: true } or { Mesos: true } or { Drops: true },
+            _ => IsVisible(id) && (_editMode || !_empty.Contains(id)),
+        };
 
     private void UpdateVisibility()
     {

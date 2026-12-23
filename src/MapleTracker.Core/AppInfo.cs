@@ -21,8 +21,14 @@ public static class AppInfo
     /// <summary>Built as a release (from a tag): only then does it look for updates.</summary>
     public static bool IsReleaseBuild => Updates.AppVersion.TryParse(Version, out var v) && v > Updates.AppVersion.Zero;
 
+    /// <summary>
+    /// The data folder: %APPDATA%\maplestory-classic-tracker, or MAPLETRACKER_DATA_DIR when set (development: run the
+    /// app against FakeGame without touching your own settings and sessions).
+    /// </summary>
     public static string SettingsDirectory =>
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), Name);
+        Environment.GetEnvironmentVariable("MAPLETRACKER_DATA_DIR") is { Length: > 0 } dir
+            ? dir
+            : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), Name);
 
     public static string CacheDirectory =>
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), Name, "cache");

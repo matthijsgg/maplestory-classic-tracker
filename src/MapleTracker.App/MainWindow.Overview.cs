@@ -14,8 +14,8 @@ using MapleTracker.Core.Tracking;
 namespace MapleTracker.App;
 
 /// <summary>
-/// The Overview tab: an action bar with everything the tray menu does, the session's headline numbers with trend
-/// lines, time to next level, goals and the timers. Updates every second while open.
+/// The Overview tab: the session's headline numbers with trend lines and time to next level, then a bar with what the
+/// tray menu does, then this session's maps, goals and the timers. Updates every second while open.
 /// </summary>
 internal sealed partial class SettingsWindow
 {
@@ -28,9 +28,19 @@ internal sealed partial class SettingsWindow
         Visibility = Visibility.Collapsed,
         Child = new TextBlock { Foreground = Palette.Warn, TextWrapping = TextWrapping.Wrap },
     };
+    private readonly Border _ovAccuracy = new()
+    {
+        Background = Palette.AccentSoft,
+        CornerRadius = new CornerRadius(8),
+        Padding = new Thickness(12, 8, 12, 8),
+        Margin = new Thickness(0, 0, 0, 12),
+        Visibility = Visibility.Collapsed,
+        Child = new TextBlock { Foreground = Palette.Warn, TextWrapping = TextWrapping.Wrap },
+    };
     private readonly Button _ovArrange = new() { Margin = new Thickness(0, 0, 8, 8) };
     private readonly Segmented<StatsDisplay> _ovDisplay = new(
         (StatsDisplay.Panels, "Panels"), (StatsDisplay.Window, "Stats window"), (StatsDisplay.Both, "Both"));
+    private readonly Segmented<bool> _ovStyle = new((true, "HUD"), (false, "Panels"));
     private readonly CheckBox _ovCompact = new() { Content = "Compact panels", Margin = new Thickness(0, 0, 18, 8), VerticalAlignment = VerticalAlignment.Center };
     private readonly CheckBox _ovAutoPause = new() { Content = "Auto-pause", Margin = new Thickness(0, 0, 18, 8), VerticalAlignment = VerticalAlignment.Center };
     private readonly Border _ovIdle = new()
@@ -74,9 +84,11 @@ internal sealed partial class SettingsWindow
         _ovDisplay.Changed += mode => a.SetDisplay(mode);
         _ovDisplay.Margin = new Thickness(0, 0, 18, 8);
         _ovDisplay.ToolTip = "Where to show the stats: panels over the game, a stats window (e.g. on a second screen), or both.";
+        _ovStyle.Changed += hud => { if (!_syncing) a.SetHud(hud); };
+        _ovStyle.Margin = new Thickness(0, 0, 18, 8);
+        _ovStyle.ToolTip = "Over the game: one HUD card (EXP/h, profit, drops) or a panel per section.";
         _ovCompact.Checked += (_, _) => { if (!_syncing) a.SetCompact(true); };
         _ovCompact.Unchecked += (_, _) => { if (!_syncing) a.SetCompact(false); };
-        _ovCompact.ToolTip = "Each panel as one short line with its main number.";
         _ovAutoPause.Checked += (_, _) => { if (!_syncing) a.SetAutoPause(true); };
         _ovAutoPause.Unchecked += (_, _) => { if (!_syncing) a.SetAutoPause(false); };
         _ovAutoPause.ToolTip = "Stop counting play time (and the timers) when nothing happens in the game for a few minutes.";
@@ -92,16 +104,15 @@ internal sealed partial class SettingsWindow
         };
 
         var bar = new WrapPanel();
-        foreach (var e in new UIElement[] { _ovArrange, _ovDisplay, _ovCompact, _ovAutoPause, stats, reset, _ovIdle })
+        foreach (var e in new UIElement[] { _ovDisplay, _ovStyle, _ovCompact, _ovArrange, _ovAutoPause, stats, reset })
             bar.Children.Add(e);
+        // Below the numbers, quieter than a card: the controls are set once, the numbers looked at all the time.
         var actions = new Border
         {
-            Background = Palette.Surface,
             BorderBrush = Palette.Line,
-            BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(10),
-            Padding = new Thickness(14, 12, 14, 4),
-            Margin = new Thickness(0, 0, 0, 14),
+            BorderThickness = new Thickness(0, 1, 0, 1),
+            Padding = new Thickness(0, 10, 0, 2),
+            Margin = new Thickness(0, 6, 0, 16),
             Child = bar,
         };
 
@@ -123,12 +134,18 @@ internal sealed partial class SettingsWindow
         var timers = Card("Timers", null, _ovNoTimers, _ovTimers);
 
         var stack = new StackPanel { Margin = new Thickness(28, 22, 28, 28), MaxWidth = 860, HorizontalAlignment = HorizontalAlignment.Left };
-        stack.Children.Add(PageTitle("Overview"));
+        var title = new DockPanel();
+        _ovIdle.Margin = new Thickness(12, 0, 0, 0);
+        DockPanel.SetDock(_ovIdle, Dock.Right);
+        title.Children.Add(_ovIdle);
+        title.Children.Add(PageTitle("Overview"));
+        stack.Children.Add(title);
         stack.Children.Add(new Border { Height = 8 });
         stack.Children.Add(_ovNotReading);
-        stack.Children.Add(actions);
+        stack.Children.Add(_ovAccuracy);
         stack.Children.Add(tiles);
         stack.Children.Add(small);
+        stack.Children.Add(actions);
         stack.Children.Add(_ovMapsCard);
         stack.Children.Add(_ovGoalsCard);
         stack.Children.Add(timers);
@@ -141,6 +158,8 @@ internal sealed partial class SettingsWindow
         var notReading = Format.NotReading(v.Status);
         ((TextBlock)_ovNotReading.Child).Text = notReading ?? "";
         _ovNotReading.Visibility = notReading is null ? Visibility.Collapsed : Visibility.Visible;
+        ((TextBlock)_ovAccuracy.Child).Text = v.Accuracy ?? "";
+        _ovAccuracy.Visibility = v.Accuracy is null ? Visibility.Collapsed : Visibility.Visible;
         var idle = s.Idle is { IsIdle: true };
         _ovIdle.Visibility = idle ? Visibility.Visible : Visibility.Collapsed;
         var trends = _settings.Overlay.ShowTrends;
@@ -171,19 +190,22 @@ internal sealed partial class SettingsWindow
             },
             null, fraction: e.CurrentPercent is { } f ? (double)f / 100 : 0);
 
+        // Per hour only after a minute played, as EXP/h: a 30-second session's +50K/h means nothing. Until 5 minutes, "rough".
+        var rated = s.PlayTime >= ExpTracker.MinRateTime;
+        var rough = rated && s.PlayTime < ExpTracker.RecentWindow ? "rough" : "";
         var p = s.Profit;
-        _profitTile.Show((p.ProfitPerHour >= 0 ? "+" : "") + Format.Compact(p.ProfitPerHour), "",
+        _profitTile.Show(rated ? (p.ProfitPerHour >= 0 ? "+" : "") + Format.Compact(p.ProfitPerHour) : "–", rough,
             $"{Format.Compact(p.Profit)} this session" + (p.PotionCost > 0 ? $" · potions −{Format.Compact(p.PotionCost)}" : "") +
             (p.UnpricedItems > 0 ? $" · {p.UnpricedItems} unpriced" : ""),
             trends ? v.Trends.Profit : null);
 
         var m = s.Mesos;
-        _mesoTile.Show(m.PickedUpPerHour > 0 ? Format.Compact(m.PickedUpPerHour) : "–", "",
+        _mesoTile.Show(rated && m.PickedUpPerHour > 0 ? Format.Compact(m.PickedUpPerHour) : "–", rough,
             $"{Format.Compact(m.PickedUp)} picked up" +
             (m.NetChange is { } net ? $" · net {(net >= 0 ? "+" : "")}{Format.Compact(net)}" : ""), null);
-        _shareTile.Show(ExpInsight.LevelPercentPerHour(e.PerHourRecent, ExpInsight.Requirement(e)) is { } share ? $"{share:0.#}%" : "–", "",
+        _shareTile.Show(ExpInsight.LevelPercentPerHour(e.PerHourRecent, ExpInsight.Requirement(e)) is { } share ? Format.Decimal(share) + "%" : "–", "",
             ExpInsight.LevelPercentPerHour(e.PerHourSession, ExpInsight.Requirement(e)) is { } sessionShare
-                ? $"session {sessionShare:0.#}%/h" : "of a level per hour", null);
+                ? $"session {Format.Decimal(sessionShare)}%/h" : "of a level per hour", null);
         _perExpTile.Show(ExpInsight.CostPerExp(p.PotionCost, e.GainedSession) is { } costPerExp ? Format.Cost(costPerExp) : "–", "",
             "mesos per EXP point", null);
         _activeTile.Show(ExpInsight.ActiveShare(s.PlayTime, s.Idle) is { } active ? Format.Fraction(active) : "–", "",

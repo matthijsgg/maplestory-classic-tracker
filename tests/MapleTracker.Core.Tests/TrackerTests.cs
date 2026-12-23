@@ -146,6 +146,125 @@ public class PickupLogTrackerTests
         Assert.Empty(Read((9, Exp6), (10, "You can't get anymore items.")));
         Assert.Single(Read((8, Exp6), (9, "You can? get anyrnore iterns."), (10, Exp6)));
     }
+
+    /// <summary>One read of the log with, per line, the name the reader's drawn names fit best (<see cref="PickupLogLine.NameGuess"/>).</summary>
+    private List<string> ReadGuessed(bool guesses, params (int Row, string Text, string? Guess)[] lines)
+    {
+        _time.Advance(TimeSpan.FromMilliseconds(250));
+        return _log.Feed(lines.Select(l => new PickupLogLine(l.Row, l.Text, NameGuess: guesses ? l.Guess : null)).ToList())
+            .Where(e => e.Kind == PickupKind.Item).Select(e => e.ItemName!).ToList();
+    }
+
+    /// <summary>
+    /// One Blue Jester counted as three drops (2026-12-23): over white clouds its line read differently each time, texts
+    /// too far apart to be one line. The name the pixels fit best was Blue Jester every time.
+    /// </summary>
+    [Theory]
+    [InlineData(true, 1)]
+    [InlineData(false, 2)] // as it was
+    public void Readings_of_a_line_whose_drawn_name_fits_the_same_are_one_line(bool guesses, int counted)
+    {
+        const string Jester = "Blue Jester";
+        var items = new List<string>();
+        items.AddRange(ReadGuessed(guesses, (10, "Blue Jester x1 earned. (Equip)", Jester)));
+        items.AddRange(ReadGuessed(guesses, (10, "Brlx Jkwqer x1 earned. (Equip)", Jester)));
+        items.AddRange(ReadGuessed(guesses, (10, "Brlx Jkwqer x1 earned. (Equip)", Jester)));
+        items.AddRange(ReadGuessed(guesses, (9, "Brlx Jkwqer x1 earned. (Equip)", Jester), (10, Exp6, null)));
+        Assert.Equal(counted, items.Count);
+    }
+
+    private const string Tooth = "Wild Boar Tooth x1 earned. (Etc)", Opal = "Opal Ore x1 earned. (Etc)";
+
+    /// <summary>
+    /// A counted Wild Boar Tooth read again with its start hidden behind clouds, "oth" or "r Tooth", counted again as
+    /// an item of its own (2026-12-23, three times in four minutes).
+    /// </summary>
+    [Theory]
+    [InlineData("oth x1 earned. (Etc)")]
+    [InlineData("?ooth x1 earned. (Etc)")]
+    [InlineData("r Tooth x1 earned. (Etc)")]
+    public void A_counted_line_read_with_its_start_cut_off_counts_nothing_more(string cut)
+    {
+        Assert.Equal(["Item 1 Wild Boar Tooth"], Read((10, Tooth)));
+        Assert.Empty(Read((10, cut)));
+        Assert.Empty(Read((10, cut)));
+        Assert.Empty(Read((10, Tooth)));
+    }
+
+    [Fact]
+    public void A_line_first_read_with_its_start_cut_off_counts_once()
+    {
+        Assert.Equal(["Item 1 r Tooth"], Read((10, "r Tooth x1 earned. (Etc)")));
+        Assert.Empty(Read((10, Tooth)));
+        Assert.DoesNotContain(Read((9, Tooth), (10, Exp6)), e => e.StartsWith("Item"));
+    }
+
+    /// <summary>
+    /// One Opal Ore counted twice (2026-12-23): unread over clouds for four seconds, it was taken for faded; read again
+    /// four rows up, above lines that came after it, it was taken for a new message.
+    /// </summary>
+    [Fact]
+    public void A_line_unread_for_a_while_and_read_again_above_newer_lines_counts_once()
+    {
+        Assert.Equal(["Item 1 Opal Ore"], Read((10, Opal)));
+        Assert.Equal(["Exp 6"], Read((9, Opal), (10, Exp6)));
+        for (var i = 0; i < 6; i++) Read((10, Exp6));                         // the Opal Ore unread: taken for faded
+        Assert.Equal(["Mesos 14"], Read((9, Exp6), (10, Mesos14)));
+        Assert.Empty(Read((8, Opal), (9, Exp6), (10, Mesos14)));             // back, above the newer lines
+    }
+
+    [Fact]
+    public void A_message_like_one_that_faded_is_new_at_the_bottom()
+    {
+        Assert.Equal(["Item 1 Opal Ore"], Read((10, Opal)));
+        for (var i = 0; i < 6; i++) Read();                                    // faded
+        Assert.Equal(["Item 1 Opal Ore"], Read((10, Opal)));                  // another one
+    }
+
+    /// <summary>One read 250 ms after the previous one, each line with its strength (145 new, 19 less a second).</summary>
+    private List<string> ReadStrong(params (int Row, string Text, int? Strength)[] lines)
+    {
+        _time.Advance(TimeSpan.FromMilliseconds(250));
+        return _log.Feed(lines.Select(l => new PickupLogLine(l.Row, l.Text, Strength: l.Strength)).ToList())
+            .Select(e => $"{e.Kind} {e.Amount}{(e.ItemName is null ? "" : " " + e.ItemName)}").ToList();
+    }
+
+    [Fact]
+    public void A_message_as_strong_as_new_where_a_faded_one_like_it_was_is_new()
+    {
+        Assert.Equal(["Exp 6"], ReadStrong((10, Exp6, 145)));
+        for (var i = 1; i <= 8; i++) Assert.Empty(ReadStrong((10, Exp6, 145 - 5 * i)));   // two seconds: 105
+        Assert.Equal(["Exp 6"], ReadStrong((10, Exp6, 145)));                // the one above it unread
+        Assert.Empty(ReadStrong((10, Exp6, 140)));
+    }
+
+    /// <summary>A new line fades in over its first frame: 107, and 143 a frame later.</summary>
+    [Fact]
+    public void A_line_fading_in_counts_once()
+    {
+        Assert.Equal(["Exp 6"], ReadStrong((10, Exp6, 107)));
+        Assert.Empty(ReadStrong((10, Exp6, 143)));
+        Assert.Empty(ReadStrong((10, Exp6, 138)));
+    }
+
+    [Fact]
+    public void A_line_taken_for_gone_and_read_again_as_faded_as_it_was_counts_once()
+    {
+        Assert.Equal(["Item 1 Opal Ore"], ReadStrong((10, Opal, 145)));
+        Assert.Empty(ReadStrong((10, Opal, 140)));
+        for (var i = 0; i < 6; i++) ReadStrong();                              // unread: taken for gone
+        Assert.Empty(ReadStrong((10, Opal, 110)));                            // 1.9 s on: 145 - 36
+        Assert.Empty(ReadStrong((10, Opal, 105)));
+    }
+
+    [Fact]
+    public void A_message_like_one_taken_for_gone_but_new_again_counts()
+    {
+        Assert.Equal(["Item 1 Opal Ore"], ReadStrong((10, Opal, 145)));
+        Assert.Empty(ReadStrong((10, Opal, 140)));
+        for (var i = 0; i < 6; i++) ReadStrong();
+        Assert.Equal(["Item 1 Opal Ore"], ReadStrong((10, Opal, 145)));
+    }
 }
 
 public class FuzzyTextTests

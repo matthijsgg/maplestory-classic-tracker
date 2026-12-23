@@ -83,8 +83,14 @@ public static class MapTierList
     public static (int From, int To)? DefaultLevels(int? level) =>
         level is { } l ? (Math.Max(1, l - DefaultLevelSpan), l) : null;
 
-    public static MapTierResult Build(IEnumerable<SessionRecord> history, SessionRecord? current, MapTierQuery q, DateTimeOffset now)
+    /// <param name="correctMap">
+    /// The game's name for a saved map name (<c>GameDataStore.CorrectMapName</c>), or null when it can't tell: a misread
+    /// name saved in an older session ("D unoeon: Ant Tunnel I") then counts with its map, not as a map of its own.
+    /// </param>
+    public static MapTierResult Build(IEnumerable<SessionRecord> history, SessionRecord? current, MapTierQuery q, DateTimeOffset now,
+        Func<string, string?>? correctMap = null)
     {
+        string MapOf(SessionMapRecord line) => correctMap?.Invoke(line.Map) ?? line.Map;
         var since = q.Days > 0 ? now.AddDays(-q.Days) : DateTimeOffset.MinValue;
         var lines = new List<(SessionMapRecord Line, bool Current)>();
         var leftOut = TimeSpan.Zero;
@@ -110,14 +116,14 @@ public static class MapTierList
         }
 
         var rows = lines
-            .GroupBy(l => l.Line.Map, MapNames.Comparer)
+            .GroupBy(l => MapOf(l.Line), MapNames.Comparer)
             .Select(g =>
             {
                 var play = TimeSpan.FromMinutes(g.Sum(l => l.Line.PlayMinutes));
                 var hours = play.TotalHours;
                 var exp = hours > 0 ? g.Sum(l => l.Line.ExpGained) / hours : 0;
                 var mesos = hours > 0 ? g.Sum(l => Gain(l.Line, q with { Mesos = true })) / hours : 0;
-                var name = g.Select(l => l.Line.Map).Aggregate(MapNames.Better);
+                var name = g.Select(l => MapOf(l.Line)).Aggregate(MapNames.Better);
                 var levels = g.Select(l => l.Line.Level).OfType<int>().ToList();
                 return new MapTierRow(name, Tier.D, q.Mesos ? mesos : exp, play,
                     hours > 0 ? g.Sum(l => l.Line.Kills) / hours : 0,

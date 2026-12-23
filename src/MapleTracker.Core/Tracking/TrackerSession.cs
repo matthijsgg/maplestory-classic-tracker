@@ -1,3 +1,4 @@
+using MapleTracker.Core.GameData;
 using MapleTracker.Core.Settings;
 using MapleTracker.Core.Parsing;
 using MapleTracker.Core.Pricing;
@@ -122,32 +123,76 @@ public sealed class TrackerSession
     private (int? Hp, int? HpMax, int? Mp, int? MpMax) _vitals;
 
     /// <summary>
-    /// The real item name a pickup's reading is of (<see cref="ItemNameMatcher"/>); null when none fits clearly. An
-    /// uncertain reading goes to what is likely here before anything else: an exact name first, then, loosely, what
-    /// this map's monsters drop and the items already picked up this session, then any name the price book, the potion
-    /// and food list and the game data know that can drop on this map (<see cref="DropVocabulary"/>).
+    /// What this player has seen drop for sure, by map (<see cref="LearnedDrops"/>): sure readings add to it, and it widens
+    /// what uncertain readings may be read as. Null: nothing is learned.
     /// </summary>
-    private string? ItemName(string reading)
+    public LearnedDrops? Learned { get; init; }
+
+    /// <summary>For diagnostics: how each item pickup counted since the last call was named (<see cref="TakeItemNotes"/>).</summary>
+    private readonly List<string> _itemNotes = new();
+
+    /// <summary>
+    /// How the item pickups counted since the last call were named: "'Wil? Boar Toot?' -> Wild Boar Tooth (snapped)",
+    /// "'Firewood' -> Firewood (sure, not expected here)", "'Fi?ewoo?' unidentified".
+    /// </summary>
+    public IReadOnlyList<string> TakeItemNotes()
     {
-        var names = _prices.Names;
-        var trimmed = reading.Trim();
-        if (names.FirstOrDefault(n => string.Equals(n.Trim(), trimmed, StringComparison.OrdinalIgnoreCase)) is { } exact) return exact.Trim();
-        var vocabulary = _prices.GameData?.Vocabulary;
-        var mobs = MapName is { } map ? MobsForMap?.Invoke(map) : null;
-        // Items picked up this session were seen here, whatever the drop table says.
-        var likely = (vocabulary?.OwnDrops(mobs) ?? []).Concat(Drops.Entries.Where(e => e.Known).Select(e => e.Item));
-        if (ItemNameMatcher.SnapAmong(reading, likely) is { } near) return near;
-        return ItemNameMatcher.Snap(reading, vocabulary?.Fitting(names, mobs) ?? names);
+        lock (_lock)
+        {
+            var notes = _itemNotes.ToList();
+            _itemNotes.Clear();
+            return notes;
+        }
     }
 
-    // Readings that matched nothing, tried again once per map and game data (it may have loaded since).
+    /// <summary>
+    /// The real item name a pickup's reading is of, and how it was found; null when none fits for certain: the drop is
+    /// counted as unidentified rather than as a guess (2026-12: guesses gave drops from the wrong monster, and items not in
+    /// the game yet). Rules, in order:
+    /// <list type="number">
+    /// <item>A reading that is a real name, of an item expected on this map (<see cref="DropVocabulary.Expected"/>).</item>
+    /// <item>A sure reading (<see cref="PickupEvent.SureName"/>) that is a real name, expected here or not: learned.</item>
+    /// <item>Loosely, an item already picked up this session or expected here (<see cref="ItemNameMatcher.SnapAmong"/>).</item>
+    /// <item>Strictly, any expected item, or a name the price book or potion list has that the game data lacks
+    /// (<see cref="ItemNameMatcher.Snap"/>).</item>
+    /// <item>Without game data, a sure reading as it is.</item>
+    /// </list>
+    /// </summary>
+    private (string Name, string How)? ItemName(string reading, bool sure)
+    {
+        var trimmed = reading.Trim();
+        var vocabulary = _prices.GameData?.Vocabulary;
+        var mobs = MapName is { } map ? MobsForMap?.Invoke(map) : null;
+        bool Expected(string name) => vocabulary?.Expected(name, MapName, mobs, Learned) ?? true;
+
+        if (_prices.Names.FirstOrDefault(n => string.Equals(n.Trim(), trimmed, StringComparison.OrdinalIgnoreCase)) is { } exact)
+        {
+            var name = exact.Trim();
+            if (Expected(name)) return (name, sure ? "sure" : "exact");
+            if (sure) return (name, "sure, not expected here");
+        }
+
+        var expected = vocabulary?.ExpectedNames(MapName, mobs, Learned) ?? [];
+        // Items picked up this session were seen here, whatever the drop table says.
+        var likely = expected.Concat(Drops.Entries.Where(e => e.Known).Select(e => e.Item));
+        // Every item there is: the likely ones may break a tie, never overrule the letters.
+        bool Closest(string name) => vocabulary is null || ItemNameMatcher.NoneCloser(reading, name, _prices.Names);
+        if (ItemNameMatcher.SnapAmong(reading, likely) is { } near && Closest(near)) return (near, "snapped to a likely item");
+        // Without game data, every name the price book and potion list know; with it, the expected ones and the names it lacks.
+        var names = vocabulary is null ? _prices.Names : expected.Concat(_prices.Names.Where(n => !vocabulary.IsItem(n)));
+        if (ItemNameMatcher.Snap(reading, names) is { } snapped && Closest(snapped)) return (snapped, "snapped");
+        // Without game data there is nothing to check a name against: a sure reading that matched none is the best there is.
+        return vocabulary is null && sure ? (trimmed, "sure, no game data") : null;
+    }
+
+    // Readings that matched nothing, tried again once per map, game data and learned drops (they may have changed since).
     private readonly HashSet<string> _retried = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>Gives drops still listed as read a real name when one fits now (best effort: unmatched drops aren't shown).</summary>
     private void RetryUnmatched()
     {
-        var state = $"{MapName}|{_prices.GameData is not null}|{(MapName is { } m ? MobsForMap?.Invoke(m)?.Count : null)}";
-        string? Retry(string reading) => _retried.Add(state + "|" + reading) ? ItemName(reading) : null;
+        var state = $"{MapName}|{_prices.GameData is not null}|{(MapName is { } m ? MobsForMap?.Invoke(m)?.Count : null)}|{Learned?.KnownOn(MapName).Count}";
+        string? Retry(string reading) => _retried.Add(state + "|" + reading) ? ItemName(reading, sure: false)?.Name : null;
         var renamed = Drops.Resolve(Retry);
         if (renamed.Count > 0) CurrentMap.Drops.Resolve(renamed.GetValueOrDefault);
     }
@@ -221,11 +266,19 @@ public sealed class TrackerSession
                         if (ev.Amount > 0) CurrentMap.Mesos += ev.Amount;
                         break;
                     case PickupKind.Item:
-                        var real = ItemName(ev.ItemName!);
-                        var item = real ?? ev.ItemName!;
+                        var real = ItemName(ev.ItemName!, ev.SureName);
+                        var item = real?.Name ?? ev.ItemName!;
+                        // A sure reading of a real name (as read, not snapped) teaches that it drops here.
+                        if (ev.SureName && real is not null && string.Equals(real.Value.Name, ev.ItemName!.Trim(), StringComparison.OrdinalIgnoreCase) &&
+                            MapName is { } here && _prices.GameData?.Vocabulary.IsItem(item) == true &&
+                            _prices.GameData.CandidateMaps(here).Count > 0) // a map the game has, not a misreading of one
+                            Learned?.Saw(here, item);
                         Drops.Add(item, ev.Amount, ev.Tab, known: real is not null);
                         Picked(item, ev.Amount);
                         CurrentMap.Drops.Add(item, ev.Amount, ev.Tab, known: real is not null);
+                        if (_itemNotes.Count < 200)
+                            _itemNotes.Add(real is { } r ? $"'{ev.ItemName}' -> {r.Name} ({r.How})"
+                                : $"'{ev.ItemName}' unidentified" + (ev.Guess is { } g ? $" (probably {g})" : ""));
                         break;
                     case PickupKind.Exp:
                         // One message per kill. The EXP total itself comes from the status bar, which is exact.
@@ -403,6 +456,11 @@ public sealed class TrackerSession
                 MapName = read;
                 return;
             }
+            // A reading of no map the game has doesn't replace one it has: the minimap's name misread the same way again
+            // and again ("Hidden Street: Lujj'" for Land of Wild Boar, 2026-12-23) left kills unnamed and drops unchecked.
+            if (MapName is { } known && _prices.GameData is { Maps.Count: > 0 } data &&
+                data.CandidateMaps(read).Count == 0 && data.CandidateMaps(known).Count > 0)
+                return;
             MapName = read;
             MarkActivity();
         }
@@ -443,7 +501,8 @@ public sealed class TrackerSession
             var dropsValue = counted.Sum(d => d.Value ?? 0);
             var profit = mesos.PickedUp + dropsValue - potionCost;
             var hours = Math.Max(Exp.PlayTime.TotalHours, 1.0 / 3600);
-            var unpriced = counted.Count(d => d.Value is null);
+            // A drop whose name wasn't read for certain can't be priced: it isn't one to add to the price list.
+            var unpriced = counted.Count(d => d.Value is null && d.Known);
 
             return new SessionSnapshot(_time.GetUtcNow(), Exp.PlayTime, exp, mesos, drops,
                 new ProfitStats(mesos.PickedUp, npcValue, fmValue, potionCost, profit, profit / hours, unpriced, unpricedPotions,

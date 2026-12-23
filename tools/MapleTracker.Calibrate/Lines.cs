@@ -21,6 +21,8 @@ using MapleTracker.Vision.Readers;
 /// </para>
 /// <list type="bullet">
 /// <item>--save &lt;file&gt;: write what was read, to compare a later version with (--against).</item>
+/// <item>--expect-none: read as where no item is expected: only names fitting for sure are taken.</item>
+/// <item>--notes: print how each item line's name was fitted.</item>
 /// <item>--against &lt;file&gt;: list the rows that read differently than in the saved file, with their truth.</item>
 /// <item>--sheets &lt;prefix&gt;: draw every row that looks like text, numbered, to label the truth by eye
 /// (&lt;prefix&gt;-01.png …, and &lt;prefix&gt;.json with what each number is); with --unlabeled only rows the truth lacks.</item>
@@ -111,8 +113,16 @@ internal static class Lines
     {
         var args = Environment.GetCommandLineArgs();
         var names = Sentences.Names(args);
-        var reader = new PickupLogReader(ocr, parser) { Stretch = Sentences.Stretch(args), ItemNames = () => names };
+        // --expect-none: as on a map where no item is expected, so only sure names are taken (PickupLogReader.ExpectedItem).
+        var reader = new PickupLogReader(ocr, parser)
+        {
+            Stretch = Sentences.Stretch(args), ItemNames = () => names, ExpectedItem = args.Contains("--expect-none") ? _ => false : null,
+        };
         var lines = await reader.ReadAsync(frame, null, DateTimeOffset.UnixEpoch);
+        // --notes: how each item line's name was read (the drawn names that fit best, and whether one was taken).
+        if (args.Contains("--notes"))
+            foreach (var note in reader.LastSentences.Where(s => s.Contains("name \"", StringComparison.Ordinal) || s.Contains("no name", StringComparison.Ordinal)))
+                Console.WriteLine("   note " + note);
         var grid = reader.GridPhase ?? ShadowTextLines.DefaultGridPhase(frame.Height);
         var result = new List<(int, Read)>();
         foreach (var l in lines)

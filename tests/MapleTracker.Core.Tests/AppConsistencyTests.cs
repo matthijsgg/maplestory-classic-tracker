@@ -37,6 +37,23 @@ public class AppConsistencyTests
     }
 
     /// <summary>
+    /// Numbers with decimals always use a decimal point (Format.Decimal and the other Format helpers): formatting with
+    /// the PC's language put "0,2%" next to "11.7%" on a Dutch PC.
+    /// </summary>
+    [Fact]
+    public void Decimals_never_follow_the_PCs_language()
+    {
+        var offenders = Directory.EnumerateFiles(AppDir, "*.cs", SearchOption.AllDirectories)
+            .Where(f => !f.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}"))
+            .SelectMany(f => File.ReadLines(f).Select((line, i) => (File: Path.GetFileName(f), Line: i + 1, Text: line)))
+            .Where(l => Regex.IsMatch(l.Text, @"\{[^{}""]*:[0#]*\.[0#]+\}") ||
+                        Regex.IsMatch(l.Text, @"ToString\(""[^""]*\.[0#][^""]*""\)"))
+            .Select(l => $"{l.File}:{l.Line}")
+            .ToList();
+        Assert.True(offenders.Count == 0, "Decimals formatted with the PC's language: " + string.Join(", ", offenders));
+    }
+
+    /// <summary>
     /// The main window and the stats window never hide, move or minimize because the game lost focus, was minimized or
     /// closed: the method that handles the game's state doesn't show or hide them, and the stats window is shown and
     /// hidden in one place only.
