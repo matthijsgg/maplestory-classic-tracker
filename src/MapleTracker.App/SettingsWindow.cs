@@ -117,6 +117,11 @@ internal sealed partial class SettingsWindow : Window
     private readonly List<(string Id, CheckBox Box)> _sectionBoxes = new();
     private readonly Slider _opacity = new() { Minimum = 0.2, Maximum = 1, SmallChange = 0.05, LargeChange = 0.1, IsSnapToTickEnabled = true, TickFrequency = 0.05 };
     private readonly Slider _fontSize = new() { Minimum = 10, Maximum = 18, SmallChange = 1, LargeChange = 1, IsSnapToTickEnabled = true, TickFrequency = 1 };
+    private readonly Slider _hudDrops = new()
+    {
+        Minimum = Core.Settings.OverlaySettings.MinHudDrops, Maximum = Core.Settings.OverlaySettings.MaxHudDrops,
+        SmallChange = 1, LargeChange = 1, IsSnapToTickEnabled = true, TickFrequency = 1,
+    };
     private readonly Segmented<bool> _hudStyle = new((true, "HUD: one card"), (false, "A panel per section"));
     private readonly CheckBox _compact = new() { Content = "Compact panels: one short line each, no title", Margin = new Thickness(0, 10, 0, 6) };
     private readonly CheckBox _strip = new() { Content = "…all in one strip", Margin = new Thickness(28, 0, 0, 6) };
@@ -517,7 +522,8 @@ internal sealed partial class SettingsWindow : Window
         _hudStyle.Changed += on => { if (!_syncing) _host.Actions.SetHud(on); };
         var look = Card("Over the game", null,
             Field("Show", _hudStyle),
-            Hint("The HUD shows EXP/h, profit and your drops in one card; kills, mesos and goals are in the stats window. " +
+            SliderField("HUD drops", _hudDrops, v => $"{v:0} items"),
+            Hint("The HUD shows EXP/h, profit, mesos and your drops in one card; kills and goals are in the stats window. " +
                  "Panels show every section, each in its own panel."),
             SliderField("Opacity", _opacity, v => $"{v * 100:0}%"),
             SliderField("Text size", _fontSize, v => $"{v:0} px"),
@@ -1144,6 +1150,7 @@ internal sealed partial class SettingsWindow : Window
         foreach (var (id, box) in _sectionBoxes) box.IsChecked = _host.Actions.IsVisible(id);
         _opacity.Value = o.Opacity;
         _fontSize.Value = o.FontSize;
+        _hudDrops.Value = o.HudDrops;
         _strip.IsChecked = o.CompactStrip;
         _trends.IsChecked = o.ShowTrends;
         _etaBasis.Value = o.LevelEta;
@@ -1185,6 +1192,7 @@ internal sealed partial class SettingsWindow : Window
         o.StatsWindow.Topmost = _windowTopmost.IsChecked == true;
         o.Opacity = Math.Round(_opacity.Value, 2);
         o.FontSize = Math.Round(_fontSize.Value);
+        o.HudDrops = (int)Math.Round(_hudDrops.Value);
         o.CompactStrip = _strip.IsChecked == true;
         o.ShowTrends = _trends.IsChecked == true;
         o.LevelEta = _etaBasis.Value;
@@ -1223,7 +1231,7 @@ internal sealed partial class SettingsWindow : Window
     /// <summary>Everything editable as one string, to tell whether anything changed since the last load or save.</summary>
     private string Fingerprint() => string.Join("\u001f", new object?[]
         {
-            _windowTopmost.IsChecked, Math.Round(_opacity.Value, 2), Math.Round(_fontSize.Value),
+            _windowTopmost.IsChecked, Math.Round(_opacity.Value, 2), Math.Round(_fontSize.Value), Math.Round(_hudDrops.Value),
             _strip.IsChecked, _trends.IsChecked, _etaBasis.Value,
             _level.Text.Trim(), _splitByLevel.IsChecked, _idleMinutes.Text.Trim(), _pauseTimers.IsChecked,
             HotkeysFingerprint(),

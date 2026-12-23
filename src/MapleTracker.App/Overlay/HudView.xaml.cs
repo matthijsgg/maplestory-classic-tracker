@@ -22,9 +22,9 @@ public static class HudLayout
 }
 
 /// <summary>Which parts of the HUD are shown: the same choice as the sections of the stats window.</summary>
-internal sealed record HudParts(bool Exp, bool Profit, bool Drops)
+internal sealed record HudParts(bool Exp, bool Profit, bool Mesos, bool Drops)
 {
-    public static readonly HudParts All = new(true, true, true);
+    public static readonly HudParts All = new(true, true, true, true);
 }
 
 /// <summary>What the HUD shows, as text (built by <see cref="StatsContent.Hud"/>).</summary>
@@ -36,6 +36,8 @@ internal sealed record HudModel(
     string ExpSub,
     string ProfitRate,
     string ProfitSoFar,
+    string Mesos,
+    string MesoRate,
     string Clock,
     bool Reading,
     bool Idle,
@@ -81,8 +83,10 @@ internal sealed partial class HudView : UserControl
         ExpPart.Visibility = Shown(parts.Exp);
         ProfitPart.Visibility = Shown(parts.Profit);
         ProfitPart.Margin = new Thickness(0, parts.Exp ? 8 : 0, 0, 0);
+        MesosPart.Visibility = Shown(parts.Mesos);
+        MesosPart.Margin = new Thickness(0, parts.Exp || parts.Profit ? 3 : 0, 0, 0);
         DropsPart.Visibility = Shown(parts.Drops);
-        DropsRule.Visibility = Shown(parts.Drops && (parts.Exp || parts.Profit));
+        DropsRule.Visibility = Shown(parts.Drops && (parts.Exp || parts.Profit || parts.Mesos));
 
         ExpLabel.Text = m.ExpLabel;
         StateDot.Fill = m.Reading ? Palette.Good : m.Idle ? Palette.TextMuted : Palette.Warn;
@@ -103,6 +107,8 @@ internal sealed partial class HudView : UserControl
         ProfitRate.Text = m.ProfitRate;
         ProfitUnit.Text = m.ProfitRate == "–" ? "" : "/h";
         ProfitSoFar.Text = m.ProfitSoFar;
+        Mesos.Text = m.Mesos;
+        MesoRate.Text = m.MesoRate;
 
         var d = m.Drops;
         DropsTotal.Text = d.Total > 0 ? $"{Format.Number(d.Total)} picked up" : "";

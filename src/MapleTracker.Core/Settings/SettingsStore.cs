@@ -167,6 +167,11 @@ public sealed class OverlaySettings
     /// </summary>
     public bool Hud { get; set; } = true;
 
+    /// <summary>How many items the HUD lists, the most picked up first; the rest as "+ N more items".</summary>
+    public int HudDrops { get; set; } = DefaultHudDrops;
+
+    public const int DefaultHudDrops = 10, MinHudDrops = 3, MaxHudDrops = 20;
+
     /// <summary>Compact panels: each panel one short line with its main number, no title. With the HUD: folded to one line.</summary>
     public bool Compact { get; set; }
 
@@ -210,6 +215,7 @@ public sealed class OverlaySettings
         if (TimerNames.Count > Tracking.StatTimers.Max) TimerNames = TimerNames.Take(Tracking.StatTimers.Max).ToList();
         Opacity = Math.Clamp(Opacity, 0.2, 1);
         FontSize = Math.Clamp(FontSize, 10, 18);
+        HudDrops = Math.Clamp(HudDrops, MinHudDrops, MaxHudDrops);
     }
 }
 
