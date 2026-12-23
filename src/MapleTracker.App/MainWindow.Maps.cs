@@ -109,8 +109,9 @@ internal sealed partial class SettingsWindow
             levels,
             _mapFilterNote,
             Row("Played in", _mapDays),
-            Hint("Mesos/h is profit: mesos picked up, plus items at NPC or FM per kind (as chosen on the Prices tab " +
-                 "when each session was saved), minus potions used."));
+            Intro("Mesos/h is profit: mesos and items, minus potions.",
+                "Mesos picked up, plus items at NPC or FM per kind (as chosen on the Prices tab when each session was " +
+                "saved), minus potions used."));
 
         _mapTable.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(44) });
         _mapTable.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star), MinWidth = 140 });
@@ -118,8 +119,9 @@ internal sealed partial class SettingsWindow
             _mapTable.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(w) });
         var list = Card(null, null, _mapTable, new Border { Height = 8 }, _mapNotes);
 
-        var page = Page("Maps", "Your maps from best to worst, by EXP or mesos gained there per hour played. Tiers are relative " +
-                                "to your own best map: S at 90% of it or more, then A 70%, B 50%, C 30%, D below.",
+        var page = Page("Maps", Intro("Your maps, best first, by EXP or mesos per hour played.",
+                "Tiers are relative to your own best map: S at 90% of it or more, then A 70%, B 50%, C 30%, D below. A map " +
+                "needs 10 minutes of play to be ranked."),
             _mapLevelPrompt, choices, list, MonstersCard());
         Scrolling.Nest(page, _monsterGrid, reserve: 150);
         return page;
@@ -165,7 +167,8 @@ internal sealed partial class SettingsWindow
         var history = _host.History();
         var current = SessionRecord.From(v.SessionStarted, v.Snapshot);
         var query = new MapTierQuery(m.ShowMesos, from, to, m.Days, MesosWithItems: true, _settings.Profit.LeaveOutConsumables);
-        var result = MapTierList.Build(history.Sessions, current, query, v.Snapshot.At);
+        var data = _host.GameData();
+        var result = MapTierList.Build(history.Sessions, current, query, v.Snapshot.At, data is null ? null : data.CorrectMapName);
 
         _mapTable.Children.Clear();
         _mapTable.RowDefinitions.Clear();

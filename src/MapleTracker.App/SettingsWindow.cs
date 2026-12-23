@@ -660,9 +660,10 @@ internal sealed partial class SettingsWindow : Window
         _priceGrid.Columns.Add(new DataGridTextColumn { Header = "NPC buy", Binding = new Binding(nameof(PriceRow.NpcBuyPrice)) { TargetNullValue = "" }, Width = 100, EditingElementStyle = edit });
         _priceGrid.Columns.Add(new DataGridTextColumn { Header = "Free Market", Binding = new Binding(nameof(PriceRow.FreeMarketPrice)) { TargetNullValue = "" }, Width = 110, EditingElementStyle = edit });
 
-        var yours = Card("Your prices",
-            "A price typed here wins: an NPC sell price over the game data's, a Free Market price over Cozy Markets'. " +
-            "NPC buy prices of potions give what they cost. Select a row and press Delete to remove it.",
+        var yours = Card("Your prices", null,
+            Intro("Prices you type win over the game data and Cozy Markets.",
+                "An NPC sell price typed here wins over the game data's, a Free Market price over Cozy Markets'. NPC buy " +
+                "prices of potions give what they cost. Select a row and press Delete to remove it."),
             add, new Border { Height = 8 }, _priceGrid);
 
         var valued = Card("How items are valued", null, ValueChoices(), LeaveOutConsumables());
@@ -681,7 +682,7 @@ internal sealed partial class SettingsWindow : Window
 
         // The page scrolls; each table is about as tall as the window, so on a small screen it still shows a
         // screenful of rows (Scrolling.Nest).
-        var page = Page("Prices", null, [yours, valued, files, cozy, cozyIntro, .. FreeMarketCards()]);
+        var page = Page("Prices", (UIElement?)null, [yours, valued, files, cozy, cozyIntro, .. FreeMarketCards()]);
         Scrolling.Nest(page, _priceGrid, reserve: 90);
         Scrolling.Nest(page, _fmGrid, reserve: 150);
         return page;
@@ -1349,11 +1350,14 @@ internal sealed partial class SettingsWindow : Window
         new() { Text = title, FontSize = 22, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 0, 4) };
 
     /// <summary>A tab's page: it scrolls (also by swiping).</summary>
-    private static ScrollViewer Page(string title, string? intro, params UIElement[] children)
+    private static ScrollViewer Page(string title, string? intro, params UIElement[] children) =>
+        Page(title, intro is null ? null : Hint(intro), children);
+
+    private static ScrollViewer Page(string title, UIElement? intro, params UIElement[] children)
     {
         var stack = new StackPanel { Margin = new Thickness(28, 22, 28, 28), MaxWidth = 760, HorizontalAlignment = HorizontalAlignment.Left };
         stack.Children.Add(PageTitle(title));
-        if (intro is not null) stack.Children.Add(Hint(intro));
+        if (intro is not null) stack.Children.Add(intro);
         stack.Children.Add(new Border { Height = 10 });
         foreach (var c in children) stack.Children.Add(c);
         return Scrolling.Page(stack);
@@ -1406,6 +1410,21 @@ internal sealed partial class SettingsWindow : Window
             Margin = new Thickness(0, 0, 0, 14),
             Child = stack,
         };
+    }
+
+    /// <summary>
+    /// One short line, with the rest behind an ⓘ: hover over the line to read it. Keeps the pages' tops short, since
+    /// the explanation is only needed once.
+    /// </summary>
+    private static TextBlock Intro(string line, string more)
+    {
+        var text = Hint(line);
+        text.Inlines.Add(new System.Windows.Documents.Run("  ⓘ") { Foreground = Palette.TextMuted });
+        text.ToolTip = new TextBlock { Text = more, TextWrapping = TextWrapping.Wrap, MaxWidth = 380 };
+        text.Cursor = System.Windows.Input.Cursors.Help;
+        ToolTipService.SetInitialShowDelay(text, 150);
+        ToolTipService.SetShowDuration(text, 60_000);
+        return text;
     }
 
     private static TextBlock Hint(string text) => new()

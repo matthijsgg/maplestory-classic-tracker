@@ -190,14 +190,17 @@ internal sealed partial class SettingsWindow
             },
             null, fraction: e.CurrentPercent is { } f ? (double)f / 100 : 0);
 
+        // Per hour only after a minute played, as EXP/h: a 30-second session's +50K/h means nothing. Until 5 minutes, "rough".
+        var rated = s.PlayTime >= ExpTracker.MinRateTime;
+        var rough = rated && s.PlayTime < ExpTracker.RecentWindow ? "rough" : "";
         var p = s.Profit;
-        _profitTile.Show((p.ProfitPerHour >= 0 ? "+" : "") + Format.Compact(p.ProfitPerHour), "",
+        _profitTile.Show(rated ? (p.ProfitPerHour >= 0 ? "+" : "") + Format.Compact(p.ProfitPerHour) : "–", rough,
             $"{Format.Compact(p.Profit)} this session" + (p.PotionCost > 0 ? $" · potions −{Format.Compact(p.PotionCost)}" : "") +
             (p.UnpricedItems > 0 ? $" · {p.UnpricedItems} unpriced" : ""),
             trends ? v.Trends.Profit : null);
 
         var m = s.Mesos;
-        _mesoTile.Show(m.PickedUpPerHour > 0 ? Format.Compact(m.PickedUpPerHour) : "–", "",
+        _mesoTile.Show(rated && m.PickedUpPerHour > 0 ? Format.Compact(m.PickedUpPerHour) : "–", rough,
             $"{Format.Compact(m.PickedUp)} picked up" +
             (m.NetChange is { } net ? $" · net {(net >= 0 ? "+" : "")}{Format.Compact(net)}" : ""), null);
         _shareTile.Show(ExpInsight.LevelPercentPerHour(e.PerHourRecent, ExpInsight.Requirement(e)) is { } share ? Format.Decimal(share) + "%" : "–", "",
