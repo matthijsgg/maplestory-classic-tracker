@@ -123,6 +123,7 @@ internal sealed partial class SettingsWindow : Window
         SmallChange = 1, LargeChange = 1, IsSnapToTickEnabled = true, TickFrequency = 1,
     };
     private readonly Segmented<bool> _hudStyle = new((true, "HUD: one card"), (false, "A panel per section"));
+    private readonly Segmented<bool> _hudDropIcons = new((true, "Icons"), (false, "A list with names"));
     private readonly CheckBox _compact = new() { Content = "Compact panels: one short line each, no title", Margin = new Thickness(0, 10, 0, 6) };
     private readonly CheckBox _strip = new() { Content = "…all in one strip", Margin = new Thickness(28, 0, 0, 6) };
     private readonly CheckBox _trends = new() { Content = "Show trend lines (the last hour of EXP/h and mesos/h)", Margin = new Thickness(0, 10, 0, 8) };
@@ -522,6 +523,7 @@ internal sealed partial class SettingsWindow : Window
         _hudStyle.Changed += on => { if (!_syncing) _host.Actions.SetHud(on); };
         var look = Card("Over the game", null,
             Field("Show", _hudStyle),
+            Field("HUD drops as", _hudDropIcons),
             SliderField("HUD drops", _hudDrops, v => $"{v:0} items"),
             Hint("The HUD shows EXP/h, profit, mesos and your drops in one card; kills and goals are in the stats window. " +
                  "Panels show every section, each in its own panel."),
@@ -1151,6 +1153,7 @@ internal sealed partial class SettingsWindow : Window
         _opacity.Value = o.Opacity;
         _fontSize.Value = o.FontSize;
         _hudDrops.Value = o.HudDrops;
+        _hudDropIcons.Value = o.HudDropIcons;
         _strip.IsChecked = o.CompactStrip;
         _trends.IsChecked = o.ShowTrends;
         _etaBasis.Value = o.LevelEta;
@@ -1193,6 +1196,7 @@ internal sealed partial class SettingsWindow : Window
         o.Opacity = Math.Round(_opacity.Value, 2);
         o.FontSize = Math.Round(_fontSize.Value);
         o.HudDrops = (int)Math.Round(_hudDrops.Value);
+        o.HudDropIcons = _hudDropIcons.Value;
         o.CompactStrip = _strip.IsChecked == true;
         o.ShowTrends = _trends.IsChecked == true;
         o.LevelEta = _etaBasis.Value;
@@ -1231,7 +1235,7 @@ internal sealed partial class SettingsWindow : Window
     /// <summary>Everything editable as one string, to tell whether anything changed since the last load or save.</summary>
     private string Fingerprint() => string.Join("\u001f", new object?[]
         {
-            _windowTopmost.IsChecked, Math.Round(_opacity.Value, 2), Math.Round(_fontSize.Value), Math.Round(_hudDrops.Value),
+            _windowTopmost.IsChecked, Math.Round(_opacity.Value, 2), Math.Round(_fontSize.Value), Math.Round(_hudDrops.Value), _hudDropIcons.Value,
             _strip.IsChecked, _trends.IsChecked, _etaBasis.Value,
             _level.Text.Trim(), _splitByLevel.IsChecked, _idleMinutes.Text.Trim(), _pauseTimers.IsChecked,
             HotkeysFingerprint(),

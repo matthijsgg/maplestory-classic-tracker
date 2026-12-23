@@ -80,12 +80,60 @@
 
             <Border x:Name="DropsRule" Height="1" Background="{x:Static t:Palette.PanelLine}" Margin="0,9,0,7" />
 
-            <!-- DROPS · 41 picked up, then one row per item, most picked up first. -->
+            <!-- DROPS · 41 picked up, then the items, most picked up first: a grid of icons, or a list with names. -->
             <StackPanel x:Name="DropsPart">
                 <Grid Margin="0,0,0,3">
                     <TextBlock Style="{StaticResource Label}" Text="DROPS" Foreground="{x:Static t:Palette.DropsAccent}" />
                     <TextBlock x:Name="DropsTotal" Style="{StaticResource Quiet}" HorizontalAlignment="Right" />
                 </Grid>
+
+                <!-- Icons: six to a row, each with its count in the corner like an inventory slot. Lit when just picked up. -->
+                <ItemsControl x:Name="DropGrid" Margin="-3,0,-3,0">
+                    <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                            <UniformGrid Columns="{x:Static o:HudLayout.GridColumns}" />
+                        </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <Border Width="40" Height="38" CornerRadius="4" Margin="0,0,0,2" Background="{Binding Back}">
+                                <Grid>
+                                    <Image Source="{Binding Icon}" Width="32" Height="32" Stretch="Uniform" StretchDirection="DownOnly"
+                                           Visibility="{Binding IconShown}" Margin="0,0,0,2"
+                                           RenderOptions.BitmapScalingMode="NearestNeighbor" />
+                                    <!-- No icon (yet): the name's first letters. -->
+                                    <Border Width="28" Height="28" CornerRadius="4" BorderThickness="1" Margin="0,0,0,2"
+                                            BorderBrush="{x:Static t:Palette.PanelLine}" Visibility="{Binding InitialsShown}">
+                                        <TextBlock Text="{Binding Initials}" FontSize="10.5" FontWeight="SemiBold" Foreground="{x:Static t:Palette.TextDim}"
+                                                   HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                    </Border>
+                                    <!-- Picked up, but no name was read for certain: counted here, never guessed into the grid. -->
+                                    <Grid Width="26" Height="26" Margin="0,0,0,2" Visibility="{Binding UnknownShown}">
+                                        <Rectangle Stroke="{x:Static t:Palette.Warn}" StrokeThickness="1" StrokeDashArray="2 1.5" RadiusX="4" RadiusY="4" />
+                                        <TextBlock Text="?" FontSize="13" FontWeight="SemiBold" Foreground="{x:Static t:Palette.Warn}"
+                                                   HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                    </Grid>
+                                    <Border HorizontalAlignment="Right" VerticalAlignment="Bottom" CornerRadius="3" Padding="2,0,2,0"
+                                            Background="{x:Static t:Palette.PanelBack}">
+                                        <TextBlock Text="{Binding ShortCount}" Foreground="{Binding CountBrush}" FontSize="10.5" FontWeight="SemiBold" />
+                                    </Border>
+                                </Grid>
+                            </Border>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+                <!-- Under the grid: the names just picked up (+2 Orange Potion), else the last one; the rest counted on the right. -->
+                <Grid x:Name="DropsNote" Margin="0,1,0,0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock x:Name="DropsNews" FontSize="11" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                    <TextBlock x:Name="DropsNoteMore" Grid.Column="1" Style="{StaticResource Quiet}" Foreground="{x:Static t:Palette.TextMuted}"
+                               Margin="8,0,0,0" />
+                </Grid>
+
+                <!-- List: one row per item with its name. -->
                 <ItemsControl x:Name="DropList">
                     <ItemsControl.ItemTemplate>
                         <DataTemplate>
@@ -99,11 +147,11 @@
                                     </Grid.ColumnDefinitions>
                                     <Image Source="{Binding Icon}" Width="20" Height="20" Stretch="Uniform" HorizontalAlignment="Left"
                                            RenderOptions.BitmapScalingMode="NearestNeighbor" />
-                                    <TextBlock Grid.Column="1" Text="{Binding Name}" Foreground="{Binding NameBrush}" FontSize="12"
+                                    <TextBlock Grid.Column="1" Text="{Binding Name}" Foreground="{x:Static t:Palette.Text}" FontSize="12"
                                                TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
                                     <TextBlock Grid.Column="2" Text="{Binding Delta}" Foreground="{x:Static t:Palette.Good}" FontSize="10.5"
                                                FontWeight="SemiBold" Margin="6,0,6,0" VerticalAlignment="Center" />
-                                    <TextBlock Grid.Column="3" Text="{Binding Count}" Foreground="{Binding NameBrush}" FontSize="12"
+                                    <TextBlock Grid.Column="3" Text="{Binding Count}" Foreground="{x:Static t:Palette.Text}" FontSize="12"
                                                FontWeight="SemiBold" TextAlignment="Right" VerticalAlignment="Center" />
                                 </Grid>
                             </Border>

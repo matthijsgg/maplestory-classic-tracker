@@ -31,6 +31,28 @@ public class HudDropListTests
     }
 
     [Fact]
+    public void Unidentified_drops_take_one_of_the_rows()
+    {
+        var hud = new HudDropList().Update([Drop("Firewood", 2), Drop("Opal Ore", 1), Drop("r Bows", 2, known: false)], T0, maxRows: 2);
+
+        Assert.Equal(["Firewood"], hud.Rows.Select(r => r.Item));
+        Assert.Equal(1, hud.MoreItems);
+    }
+
+    [Fact]
+    public void The_last_item_picked_up_is_remembered_after_it_stops_being_lit()
+    {
+        var list = new HudDropList();
+        Assert.Null(list.Update([Drop("Firewood", 6), Drop("Opal Ore", 1)], T0, 5).Last);
+        list.Update([Drop("Firewood", 6), Drop("Opal Ore", 2)], T0.AddSeconds(1), 5);
+
+        var later = list.Update([Drop("Firewood", 6), Drop("Opal Ore", 2)], T0.AddMinutes(1), 5);
+
+        Assert.Equal("Opal Ore", later.Last);
+        Assert.All(later.Rows, r => Assert.Equal(0, r.Added));
+    }
+
+    [Fact]
     public void Nothing_is_lit_at_the_first_look()
     {
         var hud = new HudDropList().Update([Drop("Firewood", 6)], T0, 5);

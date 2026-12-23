@@ -167,10 +167,14 @@ public sealed class OverlaySettings
     /// </summary>
     public bool Hud { get; set; } = true;
 
-    /// <summary>How many items the HUD lists, the most picked up first; the rest as "+ N more items".</summary>
+    /// <summary>How many items the HUD shows, the most picked up first; the rest as "+ N more items".</summary>
     public int HudDrops { get; set; } = DefaultHudDrops;
 
-    public const int DefaultHudDrops = 10, MinHudDrops = 3, MaxHudDrops = 20;
+    /// <summary>Two full rows of the icon grid.</summary>
+    public const int DefaultHudDrops = 12, MinHudDrops = 3, MaxHudDrops = 24;
+
+    /// <summary>The HUD's drops as a grid of icons with their counts (default), or as a list with names.</summary>
+    public bool HudDropIcons { get; set; } = true;
 
     /// <summary>Compact panels: each panel one short line with its main number, no title. With the HUD: folded to one line.</summary>
     public bool Compact { get; set; }
