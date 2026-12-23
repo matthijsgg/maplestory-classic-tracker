@@ -28,6 +28,15 @@ internal sealed partial class SettingsWindow
         Visibility = Visibility.Collapsed,
         Child = new TextBlock { Foreground = Palette.Warn, TextWrapping = TextWrapping.Wrap },
     };
+    private readonly Border _ovAccuracy = new()
+    {
+        Background = Palette.AccentSoft,
+        CornerRadius = new CornerRadius(8),
+        Padding = new Thickness(12, 8, 12, 8),
+        Margin = new Thickness(0, 0, 0, 12),
+        Visibility = Visibility.Collapsed,
+        Child = new TextBlock { Foreground = Palette.Warn, TextWrapping = TextWrapping.Wrap },
+    };
     private readonly Button _ovArrange = new() { Margin = new Thickness(0, 0, 8, 8) };
     private readonly Segmented<StatsDisplay> _ovDisplay = new(
         (StatsDisplay.Panels, "Panels"), (StatsDisplay.Window, "Stats window"), (StatsDisplay.Both, "Both"));
@@ -133,6 +142,7 @@ internal sealed partial class SettingsWindow
         stack.Children.Add(title);
         stack.Children.Add(new Border { Height = 8 });
         stack.Children.Add(_ovNotReading);
+        stack.Children.Add(_ovAccuracy);
         stack.Children.Add(tiles);
         stack.Children.Add(small);
         stack.Children.Add(actions);
@@ -148,6 +158,8 @@ internal sealed partial class SettingsWindow
         var notReading = Format.NotReading(v.Status);
         ((TextBlock)_ovNotReading.Child).Text = notReading ?? "";
         _ovNotReading.Visibility = notReading is null ? Visibility.Collapsed : Visibility.Visible;
+        ((TextBlock)_ovAccuracy.Child).Text = v.Accuracy ?? "";
+        _ovAccuracy.Visibility = v.Accuracy is null ? Visibility.Collapsed : Visibility.Visible;
         var idle = s.Idle is { IsIdle: true };
         _ovIdle.Visibility = idle ? Visibility.Visible : Visibility.Collapsed;
         var trends = _settings.Overlay.ShowTrends;
@@ -188,9 +200,9 @@ internal sealed partial class SettingsWindow
         _mesoTile.Show(m.PickedUpPerHour > 0 ? Format.Compact(m.PickedUpPerHour) : "–", "",
             $"{Format.Compact(m.PickedUp)} picked up" +
             (m.NetChange is { } net ? $" · net {(net >= 0 ? "+" : "")}{Format.Compact(net)}" : ""), null);
-        _shareTile.Show(ExpInsight.LevelPercentPerHour(e.PerHourRecent, ExpInsight.Requirement(e)) is { } share ? $"{share:0.#}%" : "–", "",
+        _shareTile.Show(ExpInsight.LevelPercentPerHour(e.PerHourRecent, ExpInsight.Requirement(e)) is { } share ? Format.Decimal(share) + "%" : "–", "",
             ExpInsight.LevelPercentPerHour(e.PerHourSession, ExpInsight.Requirement(e)) is { } sessionShare
-                ? $"session {sessionShare:0.#}%/h" : "of a level per hour", null);
+                ? $"session {Format.Decimal(sessionShare)}%/h" : "of a level per hour", null);
         _perExpTile.Show(ExpInsight.CostPerExp(p.PotionCost, e.GainedSession) is { } costPerExp ? Format.Cost(costPerExp) : "–", "",
             "mesos per EXP point", null);
         _activeTile.Show(ExpInsight.ActiveShare(s.PlayTime, s.Idle) is { } active ? Format.Fraction(active) : "–", "",

@@ -79,10 +79,10 @@ internal static class StatsContent
         expRows.Add(StatRow.Stat("Level in", NextLevel(extras.Eta, window)));
         expRows.Add(StatRow.Stat("Gained", Format.Compact(exp.GainedSession) + " · " + Format.Clock(s.PlayTime) +
                                            (exp.LevelUps > 0 ? $" · +{exp.LevelUps} lv" : "") +
-                                           (exp.Deaths > 0 ? $" · {exp.Deaths}✝" : "")));
+                                           (exp.Deaths > 0 ? $" · {exp.Deaths} death{(exp.Deaths == 1 ? "" : "s")}" : "")));
         if (PartyExp(s.Kills, exp.GainedSession, window) is { } partyExp) expRows.Add(StatRow.Stat("Party", partyExp));
-        if (s.Kills?.Multiplier is { } x) expRows.Add(StatRow.Stat("Event", $"×{x:0.##}"));
-        foreach (var g in Goals(extras, expGoals: true)) expRows.Add(StatRow.Stat("Goal", GoalText.Short(g)));
+        if (s.Kills?.Multiplier is { } x) expRows.Add(StatRow.Stat("Event", "×" + Format.Decimal(x, "0.##")));
+        foreach (var g in Goals(extras, expGoals: true)) expRows.Add(StatRow.Stat(GoalText.Label(g.Goal), GoalText.Short(g)));
         if (status is { State: not EngineState.Reading } st) expRows.Add(StatRow.Note(st.Detail));
 
         var m = s.Mesos;
@@ -134,9 +134,9 @@ internal static class StatsContent
         {
             profitRows.Add(StatRow.Note($"{p.UnpricedItems + p.UnpricedPotions} unpriced"));
         }
-        foreach (var g in Goals(extras, expGoals: false)) profitRows.Add(StatRow.Stat("Goal", GoalText.Short(g)));
+        foreach (var g in Goals(extras, expGoals: false)) profitRows.Add(StatRow.Stat(GoalText.Label(g.Goal), GoalText.Short(g)));
 
-        return WithAccuracy(
+        var sections = WithoutEmptyRows(
         [
             new("exp", "EXP", expRows),
             new("mesos", "Mesos", mesoRows),
@@ -145,8 +145,25 @@ internal static class StatsContent
             new("timers", "Timers", TimerRows(timers, window)) { Empty = !timers.Any(Used) },
             new("kills", "Kills", KillRows(s.Kills, maxLines)),
             new("map", "Map", MapRows(s.MapName, mapMobs)),
-        ], extras);
+        ], window);
+        // Over the game, no diagnostics prompt: it is on the Overview tab and in the stats window.
+        return window ? WithAccuracy(sections, extras) : sections;
     }
+
+    /// <summary>The Overview tab's line while the tracking is off: what is off, and how to record it.</summary>
+    public static string? AccuracyText(AccuracyAlert? alert, string? recordHint) =>
+        alert is null ? null
+        : "Tracking looks off: " + string.Join(" · ", alert.Issues.Select(i => i.Text)) +
+          ". Recording the pickup log helps fix it" + (recordHint is { } hint ? $" ({hint})." : ".");
+
+    /// <summary>
+    /// Over the game, a row with nothing to say yet ("Net –", "Potions –") is left out, so it covers no game; the stats
+    /// window keeps them, with what to do to fill them in.
+    /// </summary>
+    private static IReadOnlyList<StatsSection> WithoutEmptyRows(IReadOnlyList<StatsSection> sections, bool window) =>
+        window
+            ? sections
+            : sections.Select(s => s with { Rows = s.Rows.Where(r => r is not { Kind: RowKind.Stat or RowKind.Sub, Value: "–" }).ToList() }).ToList();
 
     /// <summary>
     /// While the tracking is off (<see cref="AccuracyWatch"/>), one quiet amber line at the end of each section it
@@ -162,14 +179,6 @@ internal static class StatsContent
             var text = "⚠ " + string.Join(" · ", issues) + (extras.RecordHint is { } hint ? " · " + hint : "");
             return section with { Rows = [.. section.Rows, StatRow.Warn(text)] };
         }).ToList();
-    }
-
-    /// <summary>The compact lines with a "⚠" after the sections whose tracking is off (overlay only, not the stream view).</summary>
-    public static IReadOnlyDictionary<string, string> MarkInaccurate(IReadOnlyDictionary<string, string> lines, AccuracyAlert? alert)
-    {
-        if (alert is null) return lines;
-        var off = alert.Issues.Select(i => i.Section).ToHashSet();
-        return lines.ToDictionary(l => l.Key, l => off.Contains(l.Key) ? l.Value + " · ⚠" : l.Value);
     }
 
     /// <summary>"5 min 1.2M · 1 h 1.1M · session 1.0M": one rate over all three windows, for the stats window.</summary>
@@ -196,7 +205,7 @@ internal static class StatsContent
         if (k is null) return null;
         var state = PartyText(k.Party);
         if (k.PartyBonusExp <= 0) return state;
-        var bonus = "+" + Format.Compact(k.PartyBonusExp) + (gained > 0 ? $" · {k.PartyBonusExp * 100.0 / gained:0.#}%" : "");
+        var bonus = "+" + Format.Compact(k.PartyBonusExp) + (gained > 0 ? $" · {Format.Decimal(k.PartyBonusExp * 100.0 / gained)}%" : "");
         return window && state is not null ? $"{bonus} · {state}" : bonus;
     }
 

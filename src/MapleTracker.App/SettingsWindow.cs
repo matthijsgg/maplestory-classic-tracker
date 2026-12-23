@@ -80,7 +80,8 @@ internal sealed record LiveView(
     EngineStatus? Status,
     LevelEta Eta,
     RateHistory Trends,
-    IReadOnlyList<GoalProgress> Goals);
+    IReadOnlyList<GoalProgress> Goals,
+    string? Accuracy = null);
 
 /// <summary>
 /// The main window: opens when MapleTracker starts and shows whether the game is being read. Six tabs: Overview, Maps,

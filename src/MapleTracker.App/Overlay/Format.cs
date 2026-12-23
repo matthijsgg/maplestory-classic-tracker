@@ -30,6 +30,12 @@ internal static class Format
 
     public static string Number(long value) => value.ToString("#,0", Inv);
 
+    /// <summary>
+    /// A number with decimals, always with a decimal point ("0.2", never "0,2"), like every other number the app shows:
+    /// a decimal comma from the PC's language next to dots elsewhere reads as a different number.
+    /// </summary>
+    public static string Decimal(double value, string format = "0.#") => value.ToString(format, Inv);
+
     /// <summary>When something happened, by local calendar day: "today", "yesterday", "3 days ago".</summary>
     public static string Ago(DateTimeOffset at)
     {
