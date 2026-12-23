@@ -268,12 +268,9 @@ internal static class StatsContent
         };
     }
 
-    /// <summary>The HUD's drop rows: at most this many, the rest as "+ N more items".</summary>
-    public const int HudDropRows = 5;
-
     /// <summary>
     /// What the HUD shows (<see cref="HudView"/>): EXP/h with time to the next level, profit/h with the session's profit,
-    /// and the drops by count from <paramref name="drops"/>. Kept next to <see cref="Build"/> so they agree.
+    /// mesos picked up with mesos/h, and the drops by count from <paramref name="drops"/>. Kept next to <see cref="Build"/> so they agree.
     /// </summary>
     public static HudModel Hud(SessionSnapshot s, EngineStatus? status, StatsExtras extras, HudDrops drops)
     {
@@ -290,6 +287,7 @@ internal static class StatsContent
             ? (p < 0 ? "−" : "") + Format.Compact(Math.Abs(p))
             : "–";
         var soFar = s.Profit.Profit;
+        var mesoRate = rate.Mesos is > 0 and var mr && s.PlayTime >= ExpTracker.MinRateTime ? Format.Compact(mr) + "/h" : "";
         var items = drops.Rows.Select(r => new HudItem(r.Item, r.Count, r.Added, extras.Icons?.Invoke(r.Item))).ToList();
         return new HudModel(
             ExpLabel: w == RateWindow.Recent ? "EXP / HOUR" : $"EXP / HOUR · {RateSet.Label(w).ToUpperInvariant()}",
@@ -298,6 +296,8 @@ internal static class StatsContent
             ExpSub: expSub,
             ProfitRate: profit,
             ProfitSoFar: soFar == 0 ? "" : (soFar < 0 ? "−" : "") + Format.Compact(Math.Abs(soFar)) + " so far",
+            Mesos: Format.Compact(s.Mesos.PickedUp),
+            MesoRate: mesoRate,
             Clock: Format.Clock(s.PlayTime),
             Reading: status is null or { State: EngineState.Reading } && !idle,
             Idle: idle,

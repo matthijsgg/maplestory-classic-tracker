@@ -195,7 +195,8 @@ internal sealed class OverlayManager
     }
 
     /// <summary>The HUD's parts follow the sections chosen for the stats window.</summary>
-    private HudParts HudParts => new(IsVisible("exp"), IsVisible("profit"), IsVisible("drops"));
+    private HudParts HudParts => new(IsVisible("exp"), IsVisible("profit"), IsVisible("mesos"), IsVisible("drops"),
+        _settings.Overlay.HudDropIcons);
 
     /// <summary>A goal was reached: the shown panels flash once.</summary>
     public void Flash()
@@ -341,7 +342,7 @@ internal sealed class OverlayManager
         _showPanels && id switch
         {
             StripId => true,
-            HudId => _editMode || HudParts is { Exp: true } or { Profit: true } or { Drops: true },
+            HudId => _editMode || HudParts is { Exp: true } or { Profit: true } or { Mesos: true } or { Drops: true },
             _ => IsVisible(id) && (_editMode || !_empty.Contains(id)),
         };
 

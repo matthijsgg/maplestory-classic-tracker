@@ -789,7 +789,7 @@ internal sealed class TrackerApp : Application
         var trends = _settings.Overlay.ShowTrends;
         var compactLines = StatsContent.CompactLines(snapshot, timers, extras);
         var hud = StatsContent.Hud(snapshot, _lastStatus, extras,
-            _hudDrops.Update(snapshot.Drops, snapshot.At, StatsContent.HudDropRows));
+            _hudDrops.Update(snapshot.Drops, snapshot.At, _settings.Overlay.HudDrops));
         _overlay.Refresh(StatsContent.Build(snapshot, mapMobs, _lastStatus, timers, maxLines: 4, extras, trends && !_settings.Overlay.Compact),
             compactLines, hud);
         WriteStream(compactLines, snapshot.At);

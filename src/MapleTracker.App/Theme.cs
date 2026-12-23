@@ -44,6 +44,7 @@ public static class Palette
     /// <summary>The section colours the HUD's XAML uses by name (<see cref="SectionAccent"/> has them all).</summary>
     public static readonly SolidColorBrush ExpAccent = Make(0x7B, 0xD8, 0x8F);
     public static readonly SolidColorBrush DropsAccent = Make(0x6C, 0xB6, 0xFF);
+    public static readonly SolidColorBrush MesosAccent = Make(0xF5, 0xC5, 0x42);
     public static readonly SolidColorBrush ProfitAccent = Make(0x4F, 0xD1, 0xC5);
 
     /// <summary>The HUD's row of the item just counted.</summary>
@@ -52,7 +53,7 @@ public static class Palette
     private static readonly Dictionary<string, SolidColorBrush> SectionAccents = new()
     {
         ["exp"] = ExpAccent,
-        ["mesos"] = Make(0xF5, 0xC5, 0x42),
+        ["mesos"] = MesosAccent,
         ["drops"] = DropsAccent,
         ["profit"] = ProfitAccent,
         ["timers"] = Make(0xC7, 0x92, 0xEA),
