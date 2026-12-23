@@ -634,7 +634,7 @@ internal sealed partial class SettingsWindow : Window
         var add = new Button { Content = "Add items from this session", HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 4, 0, 0) };
         add.Click += (_, _) =>
         {
-            foreach (var d in _host.Session().Drops.Entries)
+            foreach (var d in _host.Session().Drops.Entries.Where(d => d.Known))
                 if (!_priceRows.Any(r => string.Equals(r.Item, d.Item, StringComparison.OrdinalIgnoreCase)))
                     _priceRows.Add(new PriceRow { Item = d.Item });
             foreach (var potion in _host.Session().Potions.Used.Keys)

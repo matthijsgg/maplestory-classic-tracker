@@ -89,6 +89,28 @@ public static class ItemNameMatcher
     }
 
     /// <summary>
+    /// Whether no name of <paramref name="everyName"/> is closer to <paramref name="reading"/> than <paramref name="chosen"/>
+    /// is. Snapping among the items likely here may break a tie, never overrule the letters: "Blu? Jester" is no Brown
+    /// Jester, however likely that one is on the map (2026-12-23: one Blue Jester counted as a Brown and a Pink one).
+    /// </summary>
+    public static bool NoneCloser(string reading, string chosen, IEnumerable<string> everyName)
+    {
+        var read = Clean(reading, out var cutShort);
+        if (read.Length == 0) return true;
+        var cutAnywhere = read[0] is '?' or 'I' || char.IsLower(read[0]);
+        var cutEnd = cutShort || read.Count(c => c != ' ') >= 10;
+        var cost = Cost(read, chosen.Trim(), cutAnywhere, cutAtWord: true, cutEnd);
+        if (cost == 0) return true;
+        foreach (var name in everyName)
+        {
+            var n = name.Trim();
+            if (n.Length == 0 || string.Equals(n, chosen.Trim(), StringComparison.OrdinalIgnoreCase)) continue;
+            if (Cost(read, n, cutAnywhere, cutAtWord: true, cutEnd, cost - 1) < cost) return false;
+        }
+        return true;
+    }
+
+    /// <summary>
     /// The <paramref name="count"/> known names closest to <paramref name="reading"/> (by the same distance as <see cref="Snap"/>,
     /// with no budget or margin): candidates for a closer look at the pixels. A reading may have lost its first letters.
     /// </summary>

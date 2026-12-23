@@ -29,12 +29,17 @@ public sealed class DropVocabularyTests : IDisposable
         Etc(4000020, "Wild Boar Tooth"), Etc(4000021, "Fire Boar's Nose"), Etc(4000022, "Cerebes' Tooth"),
         Etc(4000023, "Jr. Necki Skin"), Etc(4000003, "Firewood"), Etc(4000024, "Flaming Feather"),
         new(2000000, "Red Potion", "Use", "Consumable", "Potion", false),
+        Hat(1002105, "Blue Jester"), Hat(1002106, "Brown Jester"), Hat(1002107, "Pink Jester"),
     ];
+
+    private static GameItem Hat(int id, string name) => new(id, name, "Equip", "Armor", "Hat", false);
+
+    private static readonly GameMapInfo[] Maps = [new(100, "Wild Boar Land", "Perion"), new(101, "Burnt Land", "Perion")];
 
     private static readonly IReadOnlyList<MobInfo> BoarMap = [new("Wild Boar", 20), new("Fire Boar", 25)];
 
     private GameDataStore Store() =>
-        GameDataStore.For(new GameDataClient(new GameDataSettings(), _io.Http, _cache, gap: TimeSpan.Zero), "1.2", Mobs, Items, []);
+        GameDataStore.For(new GameDataClient(new GameDataSettings(), _io.Http, _cache, gap: TimeSpan.Zero), "1.2", Mobs, Items, Maps);
 
     [Fact]
     public void Monster_drops_are_named_after_their_monster_and_others_after_none()
@@ -48,19 +53,6 @@ public sealed class DropVocabularyTests : IDisposable
         Assert.Null(v.NamedAfter("Red Potion"));
     }
 
-    [Fact]
-    public void Without_a_drop_table_only_items_named_after_another_monster_are_ruled_out()
-    {
-        var v = new DropVocabulary(Mobs.Select(m => m.Name), Items, new DropTable(new Dictionary<string, IReadOnlyList<string>>()));
-        Assert.True(v.Fits("Wild Boar Tooth", [.. BoarMap]));
-        Assert.True(v.Fits("Firewood", [.. BoarMap]));
-        Assert.False(v.Fits("Cerebes' Tooth", [.. BoarMap]));
-        Assert.True(v.Fits("Cerebes' Tooth", null)); // map's monsters not known: anything can
-        Assert.Equal(["Fire Boar's Nose", "Wild Boar Tooth"], v.OwnDrops([.. BoarMap]).Order());
-        Assert.DoesNotContain("Cerebes' Tooth", v.ByTab([.. BoarMap])["Etc"]);
-        Assert.Contains("Firewood", v.ByTab([.. BoarMap])["Etc"]);
-    }
-
     private static DropTable Table() => new(new Dictionary<string, IReadOnlyList<string>>
     {
         ["Wild Boar"] = ["Wild Boar Tooth", "Red Potion"],
@@ -68,31 +60,88 @@ public sealed class DropVocabularyTests : IDisposable
         ["Axe Stump"] = ["Firewood"],
     });
 
+    private const string BoarLand = "Perion: Wild Boar Land";
+
     [Fact]
-    public void When_the_table_knows_every_monster_on_the_map_only_their_drops_fit()
+    public void Without_a_drop_table_only_items_named_after_the_maps_monsters_are_expected()
     {
-        var v = new DropVocabulary(Mobs.Select(m => m.Name), Items, Table());
-        Assert.True(v.AllInTable([.. BoarMap]));
-        Assert.True(v.Fits("Wild Boar Tooth", [.. BoarMap]));
-        Assert.True(v.Fits("Red Potion", [.. BoarMap]));
-        Assert.False(v.Fits("Firewood", [.. BoarMap]));
-        Assert.False(v.Fits("Flaming Feather", [.. BoarMap]));
-        Assert.False(v.Fits("Cerebes' Tooth", [.. BoarMap]));
-        Assert.True(v.Fits("Firewood", [.. BoarMap, new MobInfo("Axe Stump", 10)]));
-        Assert.True(v.Fits("My Own Item", [.. BoarMap])); // a name the game data doesn't have
-        Assert.Equal(["Fire Boar's Nose", "Red Potion", "Wild Boar Tooth"], v.OwnDrops([.. BoarMap]).Order());
-        Assert.DoesNotContain("Firewood", v.ByTab([.. BoarMap])["Etc"]);
+        var v = new DropVocabulary(Mobs.Select(m => m.Name), Items, new DropTable(new Dictionary<string, IReadOnlyList<string>>()));
+        Assert.True(v.Expected("Wild Boar Tooth", BoarLand, [.. BoarMap], null));
+        Assert.False(v.Expected("Firewood", BoarLand, [.. BoarMap], null));
+        Assert.False(v.Expected("Cerebes' Tooth", BoarLand, [.. BoarMap], null));
+        Assert.Equal(["Fire Boar's Nose", "Wild Boar Tooth"], v.ExpectedNames(BoarLand, [.. BoarMap], null).Order());
     }
 
     [Fact]
-    public void A_monster_the_table_doesnt_have_lets_more_fit()
+    public void Expected_are_what_the_maps_monsters_drop_by_the_table()
     {
         var v = new DropVocabulary(Mobs.Select(m => m.Name), Items, Table());
+        Assert.True(v.Expected("Wild Boar Tooth", BoarLand, [.. BoarMap], null));
+        Assert.True(v.Expected("Red Potion", BoarLand, [.. BoarMap], null));
+        Assert.False(v.Expected("Firewood", BoarLand, [.. BoarMap], null));
+        Assert.False(v.Expected("Flaming Feather", BoarLand, [.. BoarMap], null));
+        Assert.False(v.Expected("Cerebes' Tooth", BoarLand, [.. BoarMap], null));
+        Assert.True(v.Expected("Firewood", BoarLand, [.. BoarMap, new MobInfo("Axe Stump", 10)], null));
+        Assert.True(v.Expected("My Own Item", BoarLand, [.. BoarMap], null)); // a name the game data doesn't have
+        Assert.Equal(["Fire Boar's Nose", "Red Potion", "Wild Boar Tooth"], v.ExpectedNames(BoarLand, [.. BoarMap], null).Order());
+    }
+
+    [Fact]
+    public void A_monster_the_table_doesnt_have_adds_only_what_is_named_after_it()
+    {
+        // Before 2026-12-23 one such monster let almost any item fit the map.
+        var v = new DropVocabulary(Mobs.Select(m => m.Name), Items, Table());
         IReadOnlyList<MobInfo> map = [.. BoarMap, new MobInfo("Jr. Necki", 21)];
-        Assert.False(v.AllInTable([.. map]));
-        Assert.True(v.Fits("Firewood", [.. map]));
-        Assert.True(v.Fits("Jr. Necki Skin", [.. map])); // named after it
-        Assert.False(v.Fits("Cerebes' Tooth", [.. map]));
+        Assert.False(v.Expected("Firewood", BoarLand, [.. map], null));
+        Assert.True(v.Expected("Jr. Necki Skin", BoarLand, [.. map], null)); // named after it
+        Assert.False(v.Expected("Cerebes' Tooth", BoarLand, [.. map], null));
+    }
+
+    [Fact]
+    public void While_the_maps_monsters_arent_known_what_any_monster_in_the_table_drops_is_expected()
+    {
+        var v = new DropVocabulary(Mobs.Select(m => m.Name), Items, Table());
+        Assert.True(v.Expected("Firewood", null, null, null));
+        Assert.True(v.Expected("Wild Boar Tooth", null, null, null));
+        Assert.False(v.Expected("Cerebes' Tooth", null, null, null)); // no monster in the table drops it
+        Assert.False(v.Expected("Flaming Feather", null, null, null));
+    }
+
+    [Fact]
+    public void Learned_drops_are_expected_on_their_map_and_everywhere_once_known_on_three()
+    {
+        var v = new DropVocabulary(Mobs.Select(m => m.Name), Items, Table());
+        var learned = new LearnedDrops();
+        learned.Saw(BoarLand, "Flaming Feather");
+        Assert.False(v.Expected("Flaming Feather", BoarLand, [.. BoarMap], learned)); // once could be a misreading
+        learned.Saw(BoarLand, "Flaming Feather");
+        Assert.True(v.Expected("Flaming Feather", BoarLand, [.. BoarMap], learned));
+        Assert.Contains("Flaming Feather", v.ExpectedNames(BoarLand, [.. BoarMap], learned));
+        Assert.False(v.Expected("Flaming Feather", "Elsewhere", [.. BoarMap], learned));
+        Assert.True(v.Expected("Flaming Feather", null, null, learned)); // map not known: anything learned
+
+        foreach (var map in new[] { "Map A", "Map B" })
+        {
+            learned.Saw(map, "Flaming Feather");
+            learned.Saw(map, "Flaming Feather");
+        }
+        Assert.True(v.Expected("Flaming Feather", "Elsewhere", [.. BoarMap], learned));
+    }
+
+    [Fact]
+    public void Learned_drops_are_saved_and_loaded()
+    {
+        var path = Path.Combine(_cache, "learned-drops.json");
+        var learned = new LearnedDrops();
+        learned.Saw(BoarLand, "Firewood");
+        learned.Saw(BoarLand, "Firewood");
+        Assert.True(learned.Dirty);
+        learned.Save(path);
+        Assert.False(learned.Dirty);
+        var loaded = LearnedDrops.Load(path);
+        Assert.Equal(2, loaded.Sightings(BoarLand, "firewood"));
+        Assert.True(loaded.Known(BoarLand, "Firewood"));
+        Assert.False(LearnedDrops.Load(Path.Combine(_cache, "missing.json")).Known(BoarLand, "Firewood"));
     }
 
     [Fact]
@@ -107,9 +156,9 @@ public sealed class DropVocabularyTests : IDisposable
     }
 
     // The built-in drop table knows Wild Boar and Fire Boar.
-    private TrackerSession Session(GameDataStore? store, IReadOnlyList<MobInfo>? mobs = null)
+    private TrackerSession Session(GameDataStore? store, IReadOnlyList<MobInfo>? mobs = null, LearnedDrops? learned = null)
     {
-        var s = new TrackerSession(new Pricing.PriceBook { GameData = store }) { MobsForMap = _ => mobs ?? BoarMap };
+        var s = new TrackerSession(new Pricing.PriceBook { GameData = store }) { MobsForMap = _ => mobs ?? BoarMap, Learned = learned };
         s.FeedMapName("Perion: Wild Boar Land");
         return s;
     }
@@ -178,6 +227,121 @@ public sealed class DropVocabularyTests : IDisposable
         prices.GameData = Store();
         var drop = Assert.Single(s.Snapshot().Drops);
         Assert.Equal(("Wild Boar Tooth", true), (drop.Item, drop.Known));
+    }
+
+    [Fact]
+    public void A_weakly_fitted_name_of_an_item_not_expected_here_stays_unidentified()
+    {
+        // The reader drew every name and this one fit best, but not clearly: on a boar map it isn't taken as Cerebes' Tooth.
+        var s = Session(Store());
+        s.FeedPickupLog([new PickupLogLine(0, "Cerebes' Tooth x1 earned. (Etc)", WeakName: true)]);
+        var drop = Assert.Single(s.Snapshot().Drops);
+        Assert.False(drop.Known);
+        Assert.Equal(["'Cerebes' Tooth' unidentified"], s.TakeItemNotes());
+    }
+
+    [Fact]
+    public void A_weakly_fitted_name_of_an_expected_item_is_taken()
+    {
+        var s = Session(Store());
+        s.FeedPickupLog([new PickupLogLine(0, "Wild Boar Tooth x1 earned. (Etc)", WeakName: true)]);
+        Assert.Equal(("Wild Boar Tooth", true), Assert.Single(s.Snapshot().Drops) is var d ? (d.Item, d.Known) : default);
+    }
+
+    [Fact]
+    public void A_sure_reading_of_an_item_not_expected_here_counts_and_is_learned()
+    {
+        var learned = new LearnedDrops();
+        var s = Session(Store(), learned: learned);
+        Read(s, "Firewood x1 earned. (Etc)");
+        var drop = Assert.Single(s.Snapshot().Drops);
+        Assert.Equal(("Firewood", true), (drop.Item, drop.Known));
+        Assert.Equal(1, learned.Sightings("Perion: Wild Boar Land", "Firewood"));
+        Assert.Equal(["'Firewood' -> Firewood (sure, not expected here)"], s.TakeItemNotes());
+    }
+
+    [Fact]
+    public void Once_learned_a_poor_reading_snaps_to_it_in_a_later_session()
+    {
+        var learned = new LearnedDrops();
+        learned.Saw("Perion: Wild Boar Land", "Firewood");
+        learned.Saw("Perion: Wild Boar Land", "Firewood");
+        var s = Session(Store(), learned: learned);
+        Read(s, "Fi?ewoo? x1 earned. (Etc)");
+        Assert.Equal(("Firewood", true), Assert.Single(s.Snapshot().Drops) is var d ? (d.Item, d.Known) : default);
+    }
+
+    [Fact]
+    public void A_snapped_reading_teaches_nothing()
+    {
+        var learned = new LearnedDrops();
+        var s = Session(Store(), learned: learned);
+        Read(s, "Wil? Boar Toot? x1 earned. (Etc)");
+        Assert.Equal("Wild Boar Tooth", Assert.Single(s.Snapshot().Drops).Item);
+        Assert.Equal(0, learned.Sightings("Perion: Wild Boar Land", "Wild Boar Tooth"));
+        Read(Session(Store(), learned: learned), "Wild Boar Tooth x1 earned. (Etc)");
+        Assert.Equal(1, learned.Sightings("Perion: Wild Boar Land", "Wild Boar Tooth"));
+    }
+
+    [Fact]
+    public void Unidentified_drops_are_saved_apart_and_ask_for_no_price()
+    {
+        var s = Session(Store());
+        Read(s, "Wild Boar Tooth x1 earned. (Etc)", "Fi?ewoo? x1 earned. (Etc)");
+        var snapshot = s.Snapshot();
+        Assert.Equal(0, snapshot.Profit.UnpricedItems - snapshot.Drops.Count(d => d.Known && d.Value is null));
+        var record = SessionRecord.From(DateTimeOffset.UnixEpoch, snapshot);
+        Assert.Equal(["Wild Boar Tooth"], record.Drops!.Keys);
+        Assert.Equal(["Fi?ewoo?"], record.Unidentified!.Keys);
+    }
+
+    /// <summary>
+    /// One Blue Jester counted as a Brown and a Pink one (2026-12-23). The map was misread, so anything the drop table has
+    /// was likely, and the drop table has the Brown and the Pink Jester but no Blue one. Likely may break a tie between
+    /// names; it can't overrule letters that fit another item better.
+    /// </summary>
+    [Theory]
+    [InlineData("Blu? Jester")]
+    [InlineData("BI? J?ster")]
+    public void A_likely_item_never_wins_over_one_the_letters_fit_better(string reading)
+    {
+        var s = new TrackerSession(new Pricing.PriceBook { GameData = Store() }) { MobsForMap = _ => null };
+        s.FeedMapName(BoarLand);
+        Read(s, $"{reading} x1 earned. (Equip)");
+        var drop = Assert.Single(s.Snapshot().Drops);
+        Assert.False(drop.Known);
+        Assert.Equal([$"'{reading}' unidentified"], s.TakeItemNotes());
+    }
+
+    [Fact]
+    public void A_likely_item_the_letters_fit_best_is_still_snapped_to()
+    {
+        var s = new TrackerSession(new Pricing.PriceBook { GameData = Store() }) { MobsForMap = _ => null };
+        s.FeedMapName(BoarLand);
+        Read(s, "Br?wn Jest?r x1 earned. (Equip)");
+        Assert.Equal(("Brown Jester", true), Assert.Single(s.Snapshot().Drops) is var d ? (d.Item, d.Known) : default);
+    }
+
+    /// <summary>The minimap's name read as "Hidden Street: Lujj'" again and again on Land of Wild Boar (2026-12-23).</summary>
+    [Fact]
+    public void A_minimap_reading_of_no_map_the_game_has_doesnt_replace_one_it_has()
+    {
+        var s = Session(Store());
+        s.FeedMapName("Hidden Street: Lujj'");
+        Assert.Equal(BoarLand, s.MapName);
+        s.FeedMapName("Perion: Burnt Land");
+        Assert.Equal("Perion: Burnt Land", s.MapName);
+    }
+
+    [Fact]
+    public void Nothing_is_learned_on_a_map_the_game_doesnt_have()
+    {
+        var learned = new LearnedDrops();
+        var s = new TrackerSession(new Pricing.PriceBook { GameData = Store() }) { MobsForMap = _ => BoarMap, Learned = learned };
+        s.FeedMapName("Hidden Street: Lujj'"); // nothing better read yet: it stands for now
+        Read(s, "Firewood x1 earned. (Etc)");
+        Assert.True(Assert.Single(s.Snapshot().Drops).Known);
+        Assert.Equal(0, learned.Sightings("Hidden Street: Lujj'", "Firewood"));
     }
 
     // ── Kills by monster ───────────────────────────────────────────────────────────────────────────────────

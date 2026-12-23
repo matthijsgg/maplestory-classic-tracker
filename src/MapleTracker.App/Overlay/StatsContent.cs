@@ -265,14 +265,32 @@ internal static class StatsContent
     /// The total, then a grid of item icons, the most valuable stack first (count × price, <see cref="DropLine.Value"/>);
     /// unpriced items go last, the most picked up first (<see cref="DropGrid"/>).
     /// </summary>
-    /// <para>Only drops with a real item name: a reading that matched no name isn't shown (the tracker keeps trying).</para>
+    /// <para>
+    /// Only drops with a real item name get a cell. Those whose name wasn't read for certain are one line under the grid,
+    /// their readings on hover: counted, but not guessed at (the tracker keeps trying to name them).
+    /// </para>
     private static List<StatRow> DropRows(IReadOnlyList<DropLine> all, bool window, Func<string, System.Windows.Media.ImageSource?>? icons)
     {
         var drops = all.Where(d => d.Known).ToList();
-        if (drops.Count == 0) return [StatRow.Note("No drops yet")];
-        var cells = drops.OrderByDescending(d => d.Value ?? -1).ThenByDescending(d => d.Count).ThenBy(d => d.Item, StringComparer.OrdinalIgnoreCase)
-            .Select(d => new DropCell(d.Item, d.Count, icons?.Invoke(d.Item), d.Counted, DropDetail(d))).ToList();
-        return [StatRow.Hero(Format.Number(drops.Sum(d => d.Count)), window ? "items picked up" : "items"), StatRow.Grid(cells, window)];
+        var unknown = all.Where(d => !d.Known).OrderByDescending(d => d.Count).ToList();
+        if (drops.Count == 0 && unknown.Count == 0) return [StatRow.Note("No drops yet")];
+        var rows = new List<StatRow> { StatRow.Hero(Format.Number(drops.Sum(d => d.Count)), window ? "items picked up" : "items") };
+        if (drops.Count > 0)
+        {
+            var cells = drops.OrderByDescending(d => d.Value ?? -1).ThenByDescending(d => d.Count).ThenBy(d => d.Item, StringComparer.OrdinalIgnoreCase)
+                .Select(d => new DropCell(d.Item, d.Count, icons?.Invoke(d.Item), d.Counted, DropDetail(d))).ToList();
+            rows.Add(StatRow.Grid(cells, window));
+        }
+        if (unknown.Count > 0)
+        {
+            var n = unknown.Sum(d => d.Count);
+            rows.Add(StatRow.Note($"+ {Format.Number(n)} unidentified") with
+            {
+                Detail = "Picked up, but the name couldn't be read for certain. Read as:\n" +
+                         string.Join("\n", unknown.Take(12).Select(d => $"{d.Count}× {d.Item}")) + (unknown.Count > 12 ? $"\n+{unknown.Count - 12} more" : ""),
+            });
+        }
+        return rows;
     }
 
     /// <summary>

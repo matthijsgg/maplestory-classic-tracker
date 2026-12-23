@@ -21,7 +21,16 @@ public enum PickupKind
     ExpPartner,
 }
 
-public sealed record PickupEvent(PickupKind Kind, long Amount, string? ItemName = null, string? Tab = null);
+/// <param name="SureName">
+/// For an item: its name was read for certain, every letter recognised or drawn names fitting it clearly better than any
+/// other (<see cref="Tracking.PickupLogLine.WeakName"/>). Only a sure name is taken for an item not expected on the map.
+/// </param>
+/// <param name="Guess">
+/// For an item: the known name that, drawn, fit the line's pixels best, sure or not (<see cref="Tracking.PickupLogLine.NameGuess"/>).
+/// Not a name to count by, but the same for every reading of one line, however differently its letters read.
+/// </param>
+public sealed record PickupEvent(PickupKind Kind, long Amount, string? ItemName = null, string? Tab = null, bool SureName = false,
+    string? Guess = null);
 
 /// <summary>
 /// Message patterns for the pickup log. They are settings, not code, because the live client's wording

@@ -197,6 +197,41 @@ public static class ShadowTextLines
         return new GlyphLine(box, glyphs, spaces);
     }
 
+    /// <summary>
+    /// How strongly the line whose top is at <paramref name="top"/> stands out from its drop shadow: the median, over its
+    /// ink, of a pixel's brightness minus that of its shadow (one pixel down and right). Text and shadow fade together,
+    /// so this is the line's opacity times a constant whatever is behind it, while brightness alone isn't (white text
+    /// over white clouds stays bright as it fades). A new line starts at about 145 and loses about
+    /// <see cref="PickupLogTracker.FadePerSecond"/> a second until it is gone, some 5 seconds later (measured on two
+    /// recordings, 2026-12-23, over rock and over clouds alike). Null when the line has too little ink to tell.
+    /// </summary>
+    public static int? Strength(Frame crop, int top, bool yellow)
+    {
+        var band = new PixelRect(0, top - 1, crop.Width, LineHeight + 2).ClampTo(crop.Width, crop.Height);
+        if (band.IsEmpty) return null;
+        var mask = InkMask.ShadowedText(crop, band, yellow: yellow);
+        var diffs = new List<int>();
+        for (var y = 0; y < mask.Height; y++)
+        for (var x = 0; x < mask.Width; x++)
+        {
+            int fx = band.X + x, fy = band.Y + y;
+            if (!mask[x, y] || fx + 1 >= crop.Width || fy + 1 >= crop.Height) continue;
+            diffs.Add(Lum(crop, fx, fy, yellow) - Lum(crop, fx + 1, fy + 1, yellow));
+        }
+        if (diffs.Count < MinStrengthInk) return null;
+        diffs.Sort();
+        return diffs[diffs.Count / 2];
+
+        static int Lum(Frame f, int x, int y, bool yellow)
+        {
+            var (b, g, r) = f.Pixel(x, y);
+            return yellow ? Math.Min(255, Math.Min(r, g) * 147 / 100) : (r * 77 + g * 150 + b * 29) >> 8;
+        }
+    }
+
+    /// <summary>A line with less ink than this (a few letters, or scenery) has no <see cref="Strength"/>.</summary>
+    private const int MinStrengthInk = 30;
+
     /// <summary>An i (a dot, a gap, a stem): a letter of its own, even 1 column from the one before ("ti", "Li").</summary>
     private static bool IsDottedStem(InkMask mask, (int L, int T, int R, int B) b) =>
         b.B - b.T >= 6 && mask[b.L, b.T] && !mask[b.L, b.T + 1] && mask[b.L, b.T + 2];

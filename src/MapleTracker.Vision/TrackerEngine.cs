@@ -50,7 +50,8 @@ public sealed record EngineDiagnostics(
     string? StretchedFrom = null, // the window's size when the game stretches its picture to fill it
     string? RawLevel = null,
     string? PartyPanel = null, // "2 rows, 1 lit", "none", or null when not read
-    IReadOnlyList<string>? QuickSlotItems = null); // "r0c3 Meat", or "r1c3 ? (closest Lemon 31.2)"
+    IReadOnlyList<string>? QuickSlotItems = null, // "r0c3 Meat", or "r1c3 ? (closest Lemon 31.2)"
+    IReadOnlyList<string>? PickupNameFits = null); // per item line: the drawn names that fit best, and which was taken
 
 /// <summary>
 /// The read loop: locate the game window → find UI elements (every few seconds, or when readings fail) →
@@ -104,6 +105,13 @@ public sealed class TrackerEngine
         set => _pickups.ItemNames = value;
     }
 
+    /// <summary>Whether an item is expected to drop where the character is now (see <see cref="PickupLogReader.ExpectedItem"/>).</summary>
+    public Func<string, bool>? ExpectedItem
+    {
+        get => _pickups.ExpectedItem;
+        set => _pickups.ExpectedItem = value;
+    }
+
     private StatusBarLayout? _layout;
     private TextLine? _minimapTitle;
     private TextWord? _mesoLabel;
@@ -117,6 +125,7 @@ public sealed class TrackerEngine
     private EngineDiagnostics? _diag;
     private readonly List<string> _diagPickupText = new();
     private readonly List<string> _diagPickupCounted = new();
+    private readonly List<string> _diagNameFits = new();
     private readonly List<string> _diagFramesSaved = new();
     private readonly ScreenshotPolicy _screenshots = new();
     private TrackerSession? _shotSession;
@@ -184,11 +193,12 @@ public sealed class TrackerEngine
             if (_diag is null) return null;
             var d = _diag with
             {
-                PickupText = _diagPickupText.ToArray(), PickupCounted = _diagPickupCounted.ToArray(),
+                PickupText = _diagPickupText.ToArray(), PickupCounted = _diagPickupCounted.ToArray(), PickupNameFits = _diagNameFits.ToArray(),
                 FramesSaved = _diagFramesSaved.ToArray(), Regions = regions,
             };
             _diagPickupText.Clear();
             _diagPickupCounted.Clear();
+            _diagNameFits.Clear();
             _diagFramesSaved.Clear();
             return d;
         }
@@ -270,9 +280,18 @@ public sealed class TrackerEngine
             var sw = Stopwatch.StartNew();
             var pickupLines = await _pickups.ReadAreaAsync(pickupCopy, pickupArea, w, h, now);
             pickupSeen = _pickups.LastSeen;
+            if (DiagnosticsDirectory is not null)
+                lock (_diagLock)
+                {
+                    // The row's place ("324: ") changes as the log scrolls: the same fit is listed once.
+                    foreach (var n in _pickups.LastSentences.Where(n => n.Contains(": name \"", StringComparison.Ordinal)))
+                        if (n[(n.IndexOf(": ", StringComparison.Ordinal) + 2)..] is var fit && !_diagNameFits.Contains(fit) && _diagNameFits.Count < 100)
+                            _diagNameFits.Add(fit);
+                }
             pickupsUnread = _pickups.LastUnread;
             pickupsCounted = session.FeedPickupLog(pickupLines);
-            if (DiagnosticsDirectory is not null) pickupsCountedText = DescribeCounted(session, pickupsCounted);
+            var itemNotes = session.TakeItemNotes();
+            if (DiagnosticsDirectory is not null) pickupsCountedText = DescribeCounted(session, pickupsCounted, itemNotes);
             // Lines on screen (counted now or before) mean the log is there: keep reading it closely.
             _pickupGate.ReadDone(sw.Elapsed, foundSomething: pickupLines.Count > 0);
 
@@ -497,13 +516,17 @@ public sealed class TrackerEngine
     /// sees them ("Exp 40+4 shared", "Exp 15+2 shared partner", "Exp 19 solo"; a "?" after the bonus: from the bar, its
     /// line unread), and bonus lines as read ("ExpBonus 4").
     /// </summary>
-    private static IReadOnlyList<string> DescribeCounted(TrackerSession session, IReadOnlyList<PickupEvent> counted)
+    /// <param name="itemNotes">How each item counted was named, in order (<see cref="TrackerSession.TakeItemNotes"/>).</param>
+    private static IReadOnlyList<string> DescribeCounted(TrackerSession session, IReadOnlyList<PickupEvent> counted, IReadOnlyList<string> itemNotes)
     {
         static bool IsKill(PickupEvent e) => e.Kind is PickupKind.Exp or PickupKind.ExpPartner;
         var kills = counted.Count(IsKill);
         var described = kills > 0 ? session.DescribeRecentKills(kills) : [];
-        var next = 0;
-        return counted.Select(e => IsKill(e) && next < described.Count ? described[next++] : PickupScore.Describe(e)).ToList();
+        var (next, nextItem) = (0, 0);
+        return counted.Select(e =>
+            IsKill(e) && next < described.Count ? described[next++] :
+            e.Kind == PickupKind.Item && nextItem < itemNotes.Count ? $"Item {e.Amount} {itemNotes[nextItem++]}" :
+            PickupScore.Describe(e)).ToList();
     }
 
     /// <summary>A rise larger than natural regeneration: a potion (or a heal).</summary>

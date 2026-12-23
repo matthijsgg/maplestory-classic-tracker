@@ -296,6 +296,7 @@ internal static class StatRowsView
                     Foreground = row.Kind == RowKind.Warn ? Palette.Warn : Palette.TextMuted,
                     TextWrapping = TextWrapping.Wrap,
                     Margin = new Thickness(0, size * 0.3, 0, 0),
+                    ToolTip = row.Detail,
                 });
                 break;
             default:

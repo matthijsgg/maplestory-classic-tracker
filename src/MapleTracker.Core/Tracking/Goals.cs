@@ -294,7 +294,7 @@ public sealed class GoalBook
         var unpriced = 0;
         foreach (var d in s.Drops)
         {
-            if (!d.Counted || IsExcluded(d.Item)) continue;
+            if (!d.Counted || !d.Known || IsExcluded(d.Item)) continue;
             if (d.Value is { } v) total += v;
             else unpriced++;
         }

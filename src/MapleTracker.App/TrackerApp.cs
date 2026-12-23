@@ -56,6 +56,7 @@ internal sealed class TrackerApp : Application
     private readonly Core.Streaming.StreamFiles _stream = new(Core.Streaming.StreamFiles.DefaultFolder);
     private bool _streamFailed; // told once that the stream files can't be written
     private GoalBook _goals = null!;
+    private LearnedDrops _learned = null!;
     private IReadOnlyList<GoalProgress> _goalProgress = [];
     private SessionHistory.Result? _history;
     private DispatcherTimer? _refresh;
@@ -122,6 +123,7 @@ internal sealed class TrackerApp : Application
         _updates.Changed += () => Dispatcher.BeginInvoke(() => _mainWindow?.UpdatesChanged()); // checks finish on another thread
         _level = new CharacterLevel(_settings.Character);
         _level.Changed += () => Dispatcher.BeginInvoke(Save); // level-ups come from the engine's thread
+        _learned = LearnedDrops.Load(LearnedDrops.DefaultPath);
         RecoverSession();
         _session = NewSession();
         _timers = new StatTimers(_settings.Overlay.TimerNames);
@@ -305,11 +307,15 @@ internal sealed class TrackerApp : Application
         _engine = engine;
         engine.Suspended = _overlay.EditMode;
         engine.SlotIcons = new Vision.Readers.SlotIconSource(() => _gameData);
-        // Only names that can drop where the character is: an item named after a monster that isn't on this map is
-        // no candidate (DropVocabulary).
-        engine.ItemNames = () => _gameData is { } data
-            ? data.Vocabulary.ByTab(_session?.MapName is { } map ? data.MobsOnMap(map) : null)
-            : null;
+        // Every name is drawn and compared, so the pixels say which is closest; one not expected where the character is
+        // (DropVocabulary) is taken only when it fits for sure.
+        engine.ItemNames = () => _gameData?.DropNamesByTab;
+        engine.ExpectedItem = item =>
+        {
+            if (_gameData is not { } data) return true;
+            var map = _session?.MapName;
+            return data.Vocabulary.Expected(item, map, map is null ? null : data.MobsOnMap(map), _learned);
+        };
         engine.PickupRecordingStopped += r => Dispatcher.BeginInvoke(() => RecordingStopped(r));
         SetDiagnostics(_diagnostics);
 
@@ -321,6 +327,7 @@ internal sealed class TrackerApp : Application
         {
             SaveSession(end: false);
             SaveGoals();
+            SaveLearned();
         }, Dispatcher);
         _autosave.Start();
         _ = Task.Run(() => engine.RunAsync(_cts.Token));
@@ -458,6 +465,7 @@ internal sealed class TrackerApp : Application
         _updateTimer?.Stop();
         if (_session is not null) SaveSession(end: true);
         if (_goals is not null) SaveGoals();
+        if (_learned is not null) SaveLearned();
         _statsWindow?.CloseForGood(); // remembers its position before settings are saved
         if (_settings is not null) Save();
         _hotkeys?.Dispose();
@@ -632,6 +640,7 @@ internal sealed class TrackerApp : Application
         {
             MobsForMap = map => _gameData?.MobsOnMap(map),
             CorrectMapName = map => _gameData?.CorrectMapName(map),
+            Learned = _learned,
         };
         // A stack sold or dropped (a big fall in a quick slot count) isn't use: say so in diag.log.
         session.PotionNotUsed += (item, gone) =>
@@ -701,6 +710,19 @@ internal sealed class TrackerApp : Application
         _mainWindow.HistoryChanged();
         RefreshStats();
         SaveGoals(); // goals move what this session added into what they carry
+    }
+
+    /// <summary>What was learned to drop where (learned-drops.json), when something was.</summary>
+    private void SaveLearned()
+    {
+        if (!_learned.Dirty) return;
+        try
+        {
+            _learned.Save(LearnedDrops.DefaultPath);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+        }
     }
 
     private void SaveGoals()

@@ -61,6 +61,7 @@ if (args[0] == "typeface") return Words.Typeface(args);
 if (args[0] == "words") return await Words.RunAsync(args);
 if (args[0] == "words-show") return await Words.ShowAsync(args);
 if (args[0] == "items-fetch") return await ItemNames.FetchAsync();
+if (args[0] == "fade") return await Fade.RunAsync(args);
 
 // --lang nl-NL: use that installed OCR language instead of the one the app would pick.
 var finder = new TextFinder(args.SkipWhile(a => a != "--lang").Skip(1).FirstOrDefault());
@@ -254,7 +255,7 @@ switch (args[0])
         string? previous = null;
         foreach (var s in result.Steps)
         {
-            var text = string.Join(" | ", s.Lines.Select(l => $"{l.Row}:{l.Text}"));
+            var text = string.Join(" | ", s.Lines.Select(l => $"{l.Row}:{l.Text}" + (args.Contains("--strength") && l.Strength is { } st ? $"[{st}]" : "")));
             var counted = s.Counted.Select(MapleTracker.Core.Diagnostics.PickupScore.Describe).ToList();
             if (args.Contains("--list") && (text != previous || counted.Count > 0))
                 Console.WriteLine($"#{s.Record.Index:00000} {s.Record.At:HH:mm:ss.f} {text}" +
