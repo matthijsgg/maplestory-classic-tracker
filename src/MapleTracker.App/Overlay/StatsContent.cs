@@ -259,6 +259,44 @@ internal static class StatsContent
         };
     }
 
+    /// <summary>The HUD's drop rows: at most this many, the rest as "+ N more items".</summary>
+    public const int HudDropRows = 5;
+
+    /// <summary>
+    /// What the HUD shows (<see cref="HudView"/>): EXP/h with time to the next level, profit/h with the session's profit,
+    /// and the drops by count from <paramref name="drops"/>. Kept next to <see cref="Build"/> so they agree.
+    /// </summary>
+    public static HudModel Hud(SessionSnapshot s, EngineStatus? status, StatsExtras extras, HudDrops drops)
+    {
+        var idle = s.Idle is { IsIdle: true };
+        var rate = extras.Rate;
+        var w = extras.Window;
+        string expSub;
+        if (idle) expSub = "Idle, paused";
+        else if (s.PlayTime < ExpTracker.MinRateTime) expSub = "Rates start after a minute of play";
+        else if (extras.Eta is { Time: { } t })
+            expSub = (s.Level is { } lv ? $"Level {lv + 1} in " : "Next level in ") + Format.Spoken(t);
+        else expSub = "";
+        var profit = rate.Profit is { } p && s.PlayTime >= ExpTracker.MinRateTime
+            ? (p < 0 ? "−" : "") + Format.Compact(Math.Abs(p))
+            : "–";
+        var soFar = s.Profit.Profit;
+        var items = drops.Rows.Select(r => new HudItem(r.Item, r.Count, r.Added, extras.Icons?.Invoke(r.Item))).ToList();
+        return new HudModel(
+            ExpLabel: w == RateWindow.Recent ? "EXP / HOUR" : $"EXP / HOUR · {RateSet.Label(w).ToUpperInvariant()}",
+            ExpRate: rate.Exp is > 0 and var e ? Format.Compact(e) : "–",
+            Arrow: ExpInsight.Trend(s.Exp, s.PlayTime, idle),
+            ExpSub: expSub,
+            ProfitRate: profit,
+            ProfitSoFar: soFar == 0 ? "" : (soFar < 0 ? "−" : "") + Format.Compact(Math.Abs(soFar)) + " so far",
+            Clock: Format.Clock(s.PlayTime),
+            Reading: status is null or { State: EngineState.Reading } && !idle,
+            Idle: idle,
+            Status: status is { State: not EngineState.Reading } st ? st.Detail : null,
+            Drops: drops,
+            Items: items);
+    }
+
     public const string NotCountedTip = "Not counted: Remove consumables from profit is on.";
 
     /// <summary>

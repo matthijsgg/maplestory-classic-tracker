@@ -161,7 +161,13 @@ public sealed class OverlaySettings
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public bool? HotkeyEnabled { get; set; }
 
-    /// <summary>Compact panels: each panel one short line with its main number, no title.</summary>
+    /// <summary>
+    /// One card over the game (the HUD: EXP/h, profit and drops) instead of a panel per section. The other sections are
+    /// in the stats window. In HUD mode <see cref="Compact"/> folds the card to one line.
+    /// </summary>
+    public bool Hud { get; set; } = true;
+
+    /// <summary>Compact panels: each panel one short line with its main number, no title. With the HUD: folded to one line.</summary>
     public bool Compact { get; set; }
 
     /// <summary>In compact mode, all lines joined in one panel instead of one panel each.</summary>

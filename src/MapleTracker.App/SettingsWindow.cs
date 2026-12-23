@@ -116,6 +116,7 @@ internal sealed partial class SettingsWindow : Window
     private readonly List<(string Id, CheckBox Box)> _sectionBoxes = new();
     private readonly Slider _opacity = new() { Minimum = 0.2, Maximum = 1, SmallChange = 0.05, LargeChange = 0.1, IsSnapToTickEnabled = true, TickFrequency = 0.05 };
     private readonly Slider _fontSize = new() { Minimum = 10, Maximum = 18, SmallChange = 1, LargeChange = 1, IsSnapToTickEnabled = true, TickFrequency = 1 };
+    private readonly Segmented<bool> _hudStyle = new((true, "HUD: one card"), (false, "A panel per section"));
     private readonly CheckBox _compact = new() { Content = "Compact panels: one short line each, no title", Margin = new Thickness(0, 10, 0, 6) };
     private readonly CheckBox _strip = new() { Content = "…all in one strip", Margin = new Thickness(28, 0, 0, 6) };
     private readonly CheckBox _trends = new() { Content = "Show trend lines (the last hour of EXP/h and mesos/h)", Margin = new Thickness(0, 10, 0, 8) };
@@ -278,11 +279,12 @@ internal sealed partial class SettingsWindow : Window
     {
         var a = _host.Actions;
         _syncing = true;
+        var hud = a.Hud();
         foreach (var button in new[] { _arrangeButton, _ovArrange })
         {
-            button.Content = a.EditMode() ? "Done arranging" : "Arrange panels";
+            button.Content = a.EditMode() ? "Done" : hud ? "Move the HUD" : "Arrange panels";
             button.IsEnabled = a.Display() != StatsDisplay.Window;
-            button.ToolTip = "Drag the panels over the game; they then stay put relative to the game window." +
+            button.ToolTip = (hud ? "Drag the HUD" : "Drag the panels") + " over the game; it then stays put relative to the game window." +
                              (a.HotkeyText(HotkeyActions.Arrange) is { } key ? $" Hotkey: {key}." : "");
             if (a.EditMode()) button.Style = Theme.Style("AccentButton");
             else button.ClearValue(StyleProperty);
@@ -292,8 +294,14 @@ internal sealed partial class SettingsWindow : Window
         _showWindow.IsChecked = display == StatsDisplay.Window;
         _showBoth.IsChecked = display == StatsDisplay.Both;
         _ovDisplay.Value = display;
+        _hudStyle.Value = _ovStyle.Value = hud;
+        _hudStyle.IsEnabled = _ovStyle.IsEnabled = display != StatsDisplay.Window;
         _compact.IsChecked = _ovCompact.IsChecked = a.Compact();
         _compact.IsEnabled = _ovCompact.IsEnabled = display != StatsDisplay.Window;
+        _compact.Content = hud ? "Fold the HUD to one line" : "Compact panels: one short line each, no title";
+        _ovCompact.Content = hud ? "Fold" : "Compact";
+        _ovCompact.ToolTip = hud ? "The HUD as one line: EXP/h, profit/h and drops." : "Each panel as one short line with its main number.";
+        _strip.Visibility = hud ? Visibility.Collapsed : Visibility.Visible;
         _strip.IsEnabled = a.Compact() && display != StatsDisplay.Window;
         _rateWindow.Value = a.RateWindow();
         _autoPause.IsChecked = _ovAutoPause.IsChecked = a.AutoPause();
@@ -505,19 +513,18 @@ internal sealed partial class SettingsWindow : Window
         _arrangeButton.Click += (_, _) => _host.Actions.ToggleEdit();
         _compact.Checked += (_, _) => { if (!_syncing) _host.Actions.SetCompact(true); };
         _compact.Unchecked += (_, _) => { if (!_syncing) _host.Actions.SetCompact(false); };
-        var look = Card("Panels over the game", null,
+        _hudStyle.Changed += on => { if (!_syncing) _host.Actions.SetHud(on); };
+        var look = Card("Over the game", null,
+            Field("Show", _hudStyle),
+            Hint("The HUD shows EXP/h, profit and your drops in one card; kills, mesos and goals are in the stats window. " +
+                 "Panels show every section, each in its own panel."),
             SliderField("Opacity", _opacity, v => $"{v * 100:0}%"),
             SliderField("Text size", _fontSize, v => $"{v:0} px"),
             _arrangeButton,
-            Hint("To move the panels, press \"Arrange panels\" (also on the Overview tab, in the tray menu, or with its " +
-                 "hotkey), drag them, then press \"Done arranging\". They snap to each other and to a grid (hold Alt to " +
-                 "place freely). A panel dropped under another one stays right below it, and panels move down when one " +
-                 "above them grows."),
+            Hint("Press it, drag, then press Done. Snaps to a grid and other panels; hold Alt to place freely."),
             _compact,
             _strip,
-            Hint("Compact panels show only the main number (\"1.24M/h · Lv 42m\") and keep their own places: arrange " +
-                 "them separately. Compact on/off applies at once (also in the tray menu and on a hotkey); the strip " +
-                 "joins all lines in one panel."),
+            Hint("Applies at once; also in the tray menu and on a hotkey. Compact panels keep their own places."),
             _trends,
             Field("Rates in the panels (EXP/h, mesos/h, profit/h)", _rateWindow),
             Hint("Applies at once (also on a hotkey). Last 5 minutes reacts fast but jumps with one good drop; the last " +

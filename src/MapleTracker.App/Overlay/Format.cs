@@ -71,6 +71,14 @@ internal static class Format
         return $"{Math.Max(1, (int)Math.Ceiling(d.TotalMinutes))}m";
     }
 
+    /// <summary>For a line of text: "1 h 12 min", "42 min", "under a minute", "3 days".</summary>
+    public static string Spoken(TimeSpan t)
+    {
+        if (t.TotalDays >= 2) return $"{(int)t.TotalDays} days";
+        if (t.TotalHours >= 1) return $"{(int)t.TotalHours} h" + (t.Minutes > 0 ? $" {t.Minutes} min" : "");
+        return t.TotalMinutes >= 1 ? $"{(int)Math.Ceiling(t.TotalMinutes)} min" : "under a minute";
+    }
+
     /// <summary>0.642 → "64.2%", never rounded up to 100% before it is reached.</summary>
     public static string Fraction(double f) => (Math.Floor(f * 1000) / 10).ToString("0.#", Inv) + "%";
 

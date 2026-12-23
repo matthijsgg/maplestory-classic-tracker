@@ -22,6 +22,9 @@ internal sealed class PanelWindow : Window
     private readonly ContentControl _header = new();
     private readonly TextBlock _dragHint;
     private readonly Border _rule;
+    private readonly DockPanel _head = new();
+    private readonly StackPanel _stack = new();
+    private FrameworkElement? _body;
     private readonly StackPanel _line = new() { Orientation = Orientation.Horizontal, Visibility = Visibility.Collapsed };
     private readonly SolidColorBrush _accent;
     private readonly string _title;
@@ -62,15 +65,14 @@ internal sealed class PanelWindow : Window
             Margin = new Thickness(12, 0, 0, 0),
             Visibility = Visibility.Collapsed,
         };
-        var head = new DockPanel();
         DockPanel.SetDock(_dragHint, Dock.Right);
-        head.Children.Add(_dragHint);
-        head.Children.Add(_header);
+        _head.Children.Add(_dragHint);
+        _head.Children.Add(_header);
 
         _rule = new Border { Height = 1, Background = Palette.PanelLine };
 
-        var stack = new StackPanel();
-        stack.Children.Add(head);
+        var stack = _stack;
+        stack.Children.Add(_head);
         stack.Children.Add(_rule);
         stack.Children.Add(_rows);
         stack.Children.Add(_line);
@@ -174,13 +176,31 @@ internal sealed class PanelWindow : Window
     {
         if (_compact == compact) return;
         _compact = compact;
-        var full = compact ? Visibility.Collapsed : Visibility.Visible;
-        ((FrameworkElement)_header.Parent).Visibility = full;
-        _rule.Visibility = full;
-        _rows.Visibility = full;
-        _line.Visibility = compact ? Visibility.Visible : Visibility.Collapsed;
+        ShowParts();
         SetAppearance(_fontSize, _opacity);
         if (compact) SetSegments(_lastSegments);
+    }
+
+    /// <summary>
+    /// Shows <paramref name="body"/> (the HUD) in place of the title and rows, in full and compact mode alike; the
+    /// body sizes itself. The title only shows while arranging, with the drag hint.
+    /// </summary>
+    public void SetBody(FrameworkElement body)
+    {
+        _body = body;
+        _stack.Children.Add(body);
+        ShowParts();
+        SetAppearance(_fontSize, _opacity);
+    }
+
+    private void ShowParts()
+    {
+        static Visibility Shown(bool on) => on ? Visibility.Visible : Visibility.Collapsed;
+        var rows = _body is null && !_compact;
+        _head.Visibility = Shown(rows || _body is not null && _editMode);
+        _rule.Visibility = Shown(rows || _body is not null && _editMode);
+        _rows.Visibility = Shown(rows);
+        _line.Visibility = Shown(_body is null && _compact);
     }
 
     /// <summary>The border lights up in the section colour a few times (a goal was reached).</summary>
@@ -211,8 +231,8 @@ internal sealed class PanelWindow : Window
             : new Thickness(_fontSize * 0.95, _fontSize * 0.65, _fontSize * 1.05, _fontSize * 0.75);
         // Full panels all have one fixed width (the Drops grid's, DropGridLayout.PanelWidth), so they line up in a
         // column and don't grow over the game; long text wraps or is cut. Compact lines are as long as their text.
-        _border.Width = _compact ? double.NaN : _fontSize * FullWidthEm;
-        _border.MaxWidth = _compact ? _fontSize * 90 : double.PositiveInfinity;
+        _border.Width = _compact || _body is not null ? double.NaN : _fontSize * FullWidthEm;
+        _border.MaxWidth = _compact || _body is not null ? _fontSize * 90 : double.PositiveInfinity;
         if (_hwnd != IntPtr.Zero) OverlayWindows.SetOpacity(_hwnd, _opacity);
         SetRows(_lastRows);
         SetSegments(_lastSegments);
@@ -224,6 +244,7 @@ internal sealed class PanelWindow : Window
         _border.BorderBrush = on ? _accent : Palette.PanelLine;
         _dragHint.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
         Cursor = on ? Cursors.SizeAll : null;
+        ShowParts();
         ApplyStyles();
     }
 
