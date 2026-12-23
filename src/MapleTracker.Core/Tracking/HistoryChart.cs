@@ -33,6 +33,12 @@ public sealed record HistoryBar(
 /// </summary>
 public static class HistoryChart
 {
+    /// <summary>
+    /// A per-hour bar needs this much play: a one-minute session's EXP/h is noise, and one such bar flattens every
+    /// other bar in the chart. Shorter play still counts in the totals.
+    /// </summary>
+    public static readonly TimeSpan MinRatePlay = ExpTracker.RecentWindow;
+
     public static IReadOnlyList<HistoryBar> Build(IEnumerable<SessionRecord> history, SessionRecord? current,
         bool bySession, HistoryMetric metric, int days, DateTimeOffset now, TimeZoneInfo zone)
     {
@@ -74,7 +80,7 @@ public static class HistoryChart
     public static double Value(IReadOnlyCollection<SessionRecord> sessions, HistoryMetric metric)
     {
         var hours = sessions.Sum(s => s.PlayMinutes) / 60;
-        double PerHour(double v) => hours > 0 ? v / hours : 0;
+        double PerHour(double v) => hours > 0 && hours >= MinRatePlay.TotalHours ? v / hours : 0;
         return metric switch
         {
             HistoryMetric.ExpGained => sessions.Sum(s => s.ExpGained),

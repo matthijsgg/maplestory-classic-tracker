@@ -30,6 +30,12 @@ internal static class Format
 
     public static string Number(long value) => value.ToString("#,0", Inv);
 
+    /// <summary>
+    /// A number with decimals, always with a decimal point ("0.2", never "0,2"), like every other number the app shows:
+    /// a decimal comma from the PC's language next to dots elsewhere reads as a different number.
+    /// </summary>
+    public static string Decimal(double value, string format = "0.#") => value.ToString(format, Inv);
+
     /// <summary>When something happened, by local calendar day: "today", "yesterday", "3 days ago".</summary>
     public static string Ago(DateTimeOffset at)
     {
@@ -69,6 +75,14 @@ internal static class Format
         if (d.TotalDays >= 2) return $"{(int)d.TotalDays}d";
         if (d.TotalHours >= 1) return $"{(int)d.TotalHours}h{d.Minutes:00}";
         return $"{Math.Max(1, (int)Math.Ceiling(d.TotalMinutes))}m";
+    }
+
+    /// <summary>For a line of text: "1 h 12 min", "42 min", "under a minute", "3 days".</summary>
+    public static string Spoken(TimeSpan t)
+    {
+        if (t.TotalDays >= 2) return $"{(int)t.TotalDays} days";
+        if (t.TotalHours >= 1) return $"{(int)t.TotalHours} h" + (t.Minutes > 0 ? $" {t.Minutes} min" : "");
+        return t.TotalMinutes >= 1 ? $"{(int)Math.Ceiling(t.TotalMinutes)} min" : "under a minute";
     }
 
     /// <summary>0.642 → "64.2%", never rounded up to 100% before it is reached.</summary>

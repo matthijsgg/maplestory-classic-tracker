@@ -21,6 +21,19 @@ internal static class GoalText
         return g.OnlyThisSession ? title + " (this session)" : title;
     }
 
+    /// <summary>
+    /// A goal's short name, as the label of its row in a panel: "5M EXP", "Finish Lv 27", "40% of Lv 27", "Level 30",
+    /// "1M mesos". Several goals each say which they are.
+    /// </summary>
+    public static string Label(Goal g) => g.Kind switch
+    {
+        GoalKind.GainExp => $"{Format.Compact(g.Target)} EXP",
+        GoalKind.ReachPercent when g.Target >= 100 => g.StartLevel is { } l ? $"Finish Lv {l}" : "Finish level",
+        GoalKind.ReachPercent => Format.Decimal(g.Target, "0.##") + "%" + (g.StartLevel is { } l ? $" of Lv {l}" : ""),
+        GoalKind.ReachLevel => $"Level {g.Target:0}",
+        _ => $"{Format.Compact(g.Target)} mesos",
+    };
+
     /// <summary>For panels and compact lines: "64.2% · 2h10".</summary>
     public static string Short(GoalProgress p) =>
         p.Goal.Done is not null ? "done" : Format.Fraction(p.Fraction) + (p.Eta is { } eta ? " · " + Format.ShortDuration(eta) : "");

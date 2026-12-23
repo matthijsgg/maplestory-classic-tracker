@@ -52,6 +52,7 @@ internal sealed class TrackerApp : Application
     private TrayIcon _tray = null!;
     private HotkeyManager _hotkeys = null!;
     private readonly RateHistory _trends = new();
+    private readonly HudDropList _hudDrops = new(); // which drop was just counted, for the HUD's +1
     private readonly AccuracyWatch _accuracy = new();
     private readonly Core.Streaming.StreamFiles _stream = new(Core.Streaming.StreamFiles.DefaultFolder);
     private bool _streamFailed; // told once that the stream files can't be written
@@ -151,6 +152,8 @@ internal sealed class TrackerApp : Application
             OpenDataFolder: OpenDataFolder,
             AutoPause: () => _settings.AutoPause.Enabled,
             SetAutoPause: SetAutoPause,
+            Hud: () => _settings.Overlay.Hud,
+            SetHud: SetHud,
             Compact: () => _settings.Overlay.Compact,
             SetCompact: SetCompact,
             RateWindow: () => _settings.Overlay.RateWindow,
@@ -276,6 +279,16 @@ internal sealed class TrackerApp : Application
     {
         _settings.Overlay.RateWindow = window;
         Save();
+        RefreshStats();
+        _mainWindow.SyncState();
+    }
+
+    /// <summary>The HUD (one card) or a panel per section over the game.</summary>
+    private void SetHud(bool on)
+    {
+        _settings.Overlay.Hud = on;
+        Save();
+        _overlay.ApplyMode();
         RefreshStats();
         _mainWindow.SyncState();
     }
@@ -775,12 +788,15 @@ internal sealed class TrackerApp : Application
         var mapMobs = StatsContent.MapMobs(mobs, _gameData is not null, snapshot.MapName is not null);
         var trends = _settings.Overlay.ShowTrends;
         var compactLines = StatsContent.CompactLines(snapshot, timers, extras);
+        var hud = StatsContent.Hud(snapshot, _lastStatus, extras,
+            _hudDrops.Update(snapshot.Drops, snapshot.At, StatsContent.HudDropRows));
         _overlay.Refresh(StatsContent.Build(snapshot, mapMobs, _lastStatus, timers, maxLines: 4, extras, trends && !_settings.Overlay.Compact),
-            StatsContent.MarkInaccurate(compactLines, accuracy));
+            compactLines, hud);
         WriteStream(compactLines, snapshot.At);
         if (_statsWindow is { IsVisible: true } w)
             w.Refresh(StatsContent.Build(snapshot, mapMobs, _lastStatus, timers, maxLines: 30, extras, trends, window: true), timers, _overlay.IsVisible, _lastStatus);
-        _mainWindow.ShowLive(new LiveView(snapshot, _session.StartedAt, timers, _lastStatus, eta, _trends, _goalProgress));
+        _mainWindow.ShowLive(new LiveView(snapshot, _session.StartedAt, timers, _lastStatus, eta, _trends, _goalProgress,
+            StatsContent.AccuracyText(accuracy, accuracy is null ? null : RecordHint())));
         WriteDiagnostics(snapshot);
     }
 

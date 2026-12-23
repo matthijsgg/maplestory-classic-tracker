@@ -18,6 +18,21 @@ public class HistoryChartTests
     };
 
     [Fact]
+    public void A_session_too_short_for_a_rate_has_no_per_hour_bar_but_counts_in_the_totals()
+    {
+        var now = new DateTimeOffset(2026, 12, 2, 12, 0, 0, TimeSpan.Zero);
+        var history = new[]
+        {
+            Session(new DateTimeOffset(2026, 12, 2, 9, 0, 0, TimeSpan.Zero), 60, 300_000),
+            Session(new DateTimeOffset(2026, 12, 2, 10, 0, 0, TimeSpan.Zero), 1, 10_364), // 621.8K/h over one minute
+        };
+        var perHour = HistoryChart.Build(history, null, bySession: true, HistoryMetric.ExpPerHour, 7, now, Zone);
+        Assert.Equal([300_000, 0], perHour.Select(b => b.Value));
+        var gained = HistoryChart.Build(history, null, bySession: true, HistoryMetric.ExpGained, 7, now, Zone);
+        Assert.Equal([300_000, 10_364], gained.Select(b => b.Value));
+    }
+
+    [Fact]
     public void By_day_in_local_time_with_a_bar_for_every_day()
     {
         var now = new DateTimeOffset(2026, 12, 2, 12, 0, 0, TimeSpan.Zero);

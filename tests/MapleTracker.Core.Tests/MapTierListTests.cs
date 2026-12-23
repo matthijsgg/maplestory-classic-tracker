@@ -24,6 +24,24 @@ public class MapTierListTests
     };
 
     [Fact]
+    public void A_misread_map_name_counts_with_its_map()
+    {
+        var history = new[]
+        {
+            Session(1, Line("Dungeon: Ant Tunnel I", 6, 60_000)),
+            Session(2, Line("D unoeon: Ant Tunnel I", 60, 600_000)),
+        };
+        string? Correct(string map) => map.EndsWith("Ant Tunnel I", StringComparison.Ordinal) ? "Dungeon: Ant Tunnel I" : null;
+
+        var result = MapTierList.Build(history, null, new MapTierQuery(), Now, Correct);
+
+        var row = Assert.Single(result.Ranked);
+        Assert.Equal("Dungeon: Ant Tunnel I", row.Map);
+        Assert.Equal(TimeSpan.FromMinutes(66), row.PlayTime);
+        Assert.Empty(result.NotEnoughData);
+    }
+
+    [Fact]
     public void Rate_is_total_gained_over_total_time_not_an_average_of_sessions()
     {
         var history = new[]

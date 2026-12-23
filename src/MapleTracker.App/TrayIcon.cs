@@ -29,6 +29,8 @@ internal sealed record AppActions(
     Action OpenDataFolder,
     Func<bool> AutoPause,
     Action<bool> SetAutoPause,
+    Func<bool> Hud,
+    Action<bool> SetHud,
     Func<bool> Compact,
     Action<bool> SetCompact,
     Func<RateWindow> RateWindow,
@@ -66,11 +68,7 @@ internal sealed class TrayIcon : IDisposable
 
         var arrange = new ToolStripMenuItem("Arrange panels", null, (_, _) => a.ToggleEdit());
         menu.Items.Add(arrange);
-        var compact = new ToolStripMenuItem("Compact panels")
-        {
-            CheckOnClick = true,
-            ToolTipText = "Each panel as one short line with its main number. The single strip option is in MapleTracker → Display.",
-        };
+        var compact = new ToolStripMenuItem("Compact panels") { CheckOnClick = true };
         compact.Click += (_, _) => a.SetCompact(compact.Checked);
         menu.Items.Add(compact);
 
@@ -134,9 +132,12 @@ internal sealed class TrayIcon : IDisposable
         {
             var mode = a.Display();
             // The hotkeys can be changed in the main window: show the current ones.
-            arrange.Text = WithKey("Arrange panels", a.HotkeyText(HotkeyActions.Arrange));
+            arrange.Text = WithKey(a.Hud() ? "Move the HUD" : "Arrange panels", a.HotkeyText(HotkeyActions.Arrange));
             reset.Text = WithKey("Reset session", a.HotkeyText(HotkeyActions.ResetSession));
-            compact.Text = WithKey("Compact panels", a.HotkeyText(HotkeyActions.Compact));
+            compact.Text = WithKey(a.Hud() ? "Fold the HUD" : "Compact panels", a.HotkeyText(HotkeyActions.Compact));
+            compact.ToolTipText = a.Hud()
+                ? "The HUD as one line: EXP/h, profit/h and drops."
+                : "Each panel as one short line with its main number. The single strip option is in MapleTracker → Settings.";
             autoPause.Text = WithKey("Auto-pause when idle", a.HotkeyText(HotkeyActions.AutoPause));
             arrange.Checked = a.EditMode();
             compact.Checked = a.Compact();
