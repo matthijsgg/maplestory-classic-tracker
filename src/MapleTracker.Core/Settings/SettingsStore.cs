@@ -167,7 +167,7 @@ public sealed class OverlaySettings
     /// </summary>
     public bool Hud { get; set; } = true;
 
-    /// <summary>How many items the HUD shows, the most picked up first; the rest as "+ N more items".</summary>
+    /// <summary>How many items the HUD shows, the most valuable first; the rest as "+ N more items".</summary>
     public int HudDrops { get; set; } = DefaultHudDrops;
 
     /// <summary>Two full rows of the icon grid.</summary>

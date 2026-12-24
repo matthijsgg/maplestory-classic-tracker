@@ -1,6 +1,6 @@
 <!--
   The HUD: one card over the game with what a player glances at while farming. EXP/h first and biggest, then profit,
-  then the drops by count. Folded, it is one line. Laid out for 12 px text; HudView.SetFontSize scales it as a whole.
+  then the mesos picked up and the drops by value. Folded, it is one line. Laid out for 12 px text; HudView.SetFontSize scales it as a whole.
   Solid colours only: the overlay window draws everything at one opacity (OverlayWindows).
 -->
 <UserControl x:Class="MapleTracker.App.Overlay.HudView" x:ClassModifier="internal"
@@ -80,7 +80,7 @@
 
             <Border x:Name="DropsRule" Height="1" Background="{x:Static t:Palette.PanelLine}" Margin="0,9,0,7" />
 
-            <!-- DROPS · 41 picked up, then the items, most picked up first: a grid of icons, or a list with names. -->
+            <!-- DROPS · 41 picked up, then the items, most valuable first: a grid of icons, or a list with names. -->
             <StackPanel x:Name="DropsPart">
                 <Grid Margin="0,0,0,3">
                     <TextBlock Style="{StaticResource Label}" Text="DROPS" Foreground="{x:Static t:Palette.DropsAccent}" />
