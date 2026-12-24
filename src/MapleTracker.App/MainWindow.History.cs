@@ -55,9 +55,7 @@ internal sealed partial class SettingsWindow
         var chart = Card(null, null, _histTotal, _histCanvas);
         _histDetailCard.Child = CardContent(null, null, _histDetail);
         StyleCard(_histDetailCard);
-        return Page("History", Intro("What you gained per day or per session.",
-                "By day, a session that goes past midnight counts on the day it started. Hover over a bar for the details; " +
-                "by session, click one to see its maps and drops. Per-hour bars need 5 minutes of play."),
+        return Page("History", "Hover over a bar for the details; by session, click one to see its maps and drops. Per-hour bars need 5 minutes of play.",
             choices, chart, _histDetailCard);
     }
 

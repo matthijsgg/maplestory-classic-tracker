@@ -7,14 +7,13 @@ using MapleTracker.Core.Updates;
 namespace MapleTracker.App;
 
 /// <summary>
-/// Settings → Updates (and the header's "Update to vX" button): which version this is, whether a newer one is out, the switch for looking automatically (applies at
-/// once), "Check now", and what is sent. A new version is offered in <see cref="UpdateWindow"/>.
+/// Settings → Updates (and the header's "Update to vX" button): which version this is, whether a newer one is out, the switch for looking automatically, "Check now", and what is sent. A new version is offered in <see cref="UpdateWindow"/>.
 /// </summary>
 internal sealed partial class SettingsWindow
 {
     private readonly TextBlock _updateStatus = new() { FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 4) };
     private readonly TextBlock _updateDetail = new() { Foreground = Palette.TextDim, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 8) };
-    private readonly CheckBox _updateAuto = new() { Content = "Look for a new version at start and every 12 hours (applies at once)", Margin = new Thickness(0, 4, 0, 10) };
+    private readonly CheckBox _updateAuto = new() { Content = "Look for a new version at start and every 12 hours", Margin = new Thickness(0, 4, 0, 10) };
     private readonly Button _updateCheck = new() { Content = "Check now", Margin = new Thickness(0, 0, 8, 0) };
     private readonly Button _updateShow = new() { Content = "Update…", Style = Theme.Style("AccentButton"), Margin = new Thickness(0, 0, 8, 0) };
 

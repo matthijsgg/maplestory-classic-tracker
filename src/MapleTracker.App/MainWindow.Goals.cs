@@ -22,7 +22,7 @@ internal sealed partial class SettingsWindow
     private readonly TextBox _goalAmount = new() { Width = 160, HorizontalAlignment = HorizontalAlignment.Left };
     private readonly TextBlock _goalAmountLabel = new() { Foreground = Palette.TextDim, Margin = new Thickness(0, 0, 0, 6) };
     private readonly StackPanel _goalAmountField = new() { Margin = new Thickness(0, 4, 0, 10) };
-    private readonly CheckBox _goalInventory = new() { Content = "Use the inventory's meso count when known (includes what you spend at NPCs)", Margin = new Thickness(0, 4, 0, 6) };
+    private readonly CheckBox _goalInventory = new() { Content = "Use the inventory's meso count when known", Margin = new Thickness(0, 4, 0, 6) };
     private readonly StackPanel _goalMesoOptions = new();
     private readonly CheckBox _goalOnlySession = new() { Content = "Count only this session", Margin = new Thickness(0, 4, 0, 10) };
     private readonly TextBlock _goalError = new() { Foreground = Palette.Bad, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 8), Visibility = Visibility.Collapsed };
@@ -38,20 +38,18 @@ internal sealed partial class SettingsWindow
         _goalAmountField.Children.Add(_goalAmountLabel);
         _goalAmountField.Children.Add(_goalAmount);
         _goalMesoOptions.Children.Add(_goalInventory);
-        _goalMesoOptions.Children.Add(Hint("Worth = mesos picked up + value of the items looted − cost of the potions used. Items " +
-                                           "count at NPC or FM per kind, as chosen on the Prices tab; items without a price count as 0."));
+        _goalMesoOptions.ToolTip = Tip("Worth = mesos picked up + value of the items looted − cost of the potions used. " +
+                                       "Items without a price count as 0.");
         var add = new Button { Content = "Add goal", Style = Theme.Style("AccentButton"), HorizontalAlignment = HorizontalAlignment.Left };
         add.Click += (_, _) => AddGoal();
         _goalAmount.KeyDown += (_, e) => { if (e.Key == System.Windows.Input.Key.Enter) AddGoal(); };
         UpdateGoalForm();
 
-        var form = Card("New goal", "EXP and meso goals add up over sessions and restarts until reached or removed. " +
-                                    "The ETA uses the current rate and pauses with auto-pause.",
+        var form = Card("New goal", "EXP and meso goals add up over sessions and restarts until reached or removed.",
             _goalKind, new Border { Height = 10 }, _goalAmountField, _goalMesoOptions, _goalOnlySession, _goalError, add);
         var list = Card("Your goals", null, _goalNone, _goalList);
-        var items = Card("Items that don't count", "Ticked items are left out of meso goals, e.g. quest items you won't sell. " +
-                                                  "Items you looted this session and items on the Prices tab are listed.", _goalItems);
-        return Page("Goals", "When a goal is reached, the panels flash once and it is marked done.", form, list, items);
+        var items = Card("Items that don't count", "Ticked items are left out of meso goals, e.g. quest items you won't sell.", _goalItems);
+        return Page("Goals", (string?)null, form, list, items);
     }
 
     private void UpdateGoalForm()

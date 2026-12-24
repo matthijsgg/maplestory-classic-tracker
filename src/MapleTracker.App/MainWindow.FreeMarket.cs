@@ -19,7 +19,7 @@ namespace MapleTracker.App;
 internal sealed partial class SettingsWindow
 {
     private readonly TextBlock _fmStatus = new() { FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 8) };
-    private readonly CheckBox _fmOn = new() { Content = "Use Cozy Markets prices (applies at once)", Margin = new Thickness(0, 0, 0, 10) };
+    private readonly CheckBox _fmOn = new() { Content = "Use Cozy Markets prices", Margin = new Thickness(0, 0, 0, 10) };
     private readonly ComboBox _fmWorld = new() { Width = 200, HorizontalAlignment = HorizontalAlignment.Left };
     private readonly Button _fmCheck = new() { Content = "Check now", HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 2, 0, 0) };
     private readonly PasswordBox _fmKey = new();
@@ -80,17 +80,16 @@ internal sealed partial class SettingsWindow
         var check = new StackPanel { Orientation = Orientation.Horizontal };
         check.Children.Add(_fmCheck);
         var source = Card(null, null, _fmStatus, _fmOn,
-            Field("Server: each world has its own Free Market (applies at once)", _fmWorld),
-            check,
-            Hint("Prices are checked every few minutes but only downloaded when Cozy Markets has made new ones: every 6 hours " +
-                 "(00:00, 06:00, 12:00 and 18:00 UTC). \"Check now\" asks right away."));
+            Field("Server", _fmWorld),
+            check);
+        _fmCheck.ToolTip = Tip("New prices come every 6 hours and are downloaded by themselves; this asks right away.");
 
         var keyButtons = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 8, 0, 0) };
         keyButtons.Children.Add(_fmSaveKey);
         keyButtons.Children.Add(_fmRemoveKey);
         var key = Card("Your API key",
-            "Your own key from cozy.markets/developers (it starts with cozy_). It's saved on this PC only, encrypted for your " +
-            "Windows account, and sent only to cozy.markets. Making a new key there turns the old one off: paste the new one here.",
+            "Your own key from cozy.markets/developers (it starts with cozy_). It's saved on this PC only, encrypted, and sent only to " +
+            "cozy.markets. Making a new key there turns the old one off.",
             _fmKeyNote, _fmKey, keyButtons);
 
         var prices = Card("Prices", "Double-click an item to open it on cozy.markets.",

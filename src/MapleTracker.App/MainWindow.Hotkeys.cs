@@ -9,7 +9,7 @@ using MapleTracker.Core.Hotkeys;
 namespace MapleTracker.App;
 
 /// <summary>
-/// Settings → Hotkeys: one row per action, with a box that records the next key combination pressed while it has
+/// The Hotkeys tab: one row per action, with a box that records the next key combination pressed while it has
 /// focus (key events in this window only), and Clear. Saved with the other settings.
 /// <list type="bullet">
 /// <item>A combination needs Ctrl, Alt, Shift or Win, except F1–F12: a bare letter would fire while typing in the
@@ -24,10 +24,19 @@ internal sealed partial class SettingsWindow
     private readonly Dictionary<string, string?> _hotkeyEdits = new();
     private readonly List<(string Id, TextBox Box, TextBlock Note)> _hotkeyRows = new();
 
+    private UIElement HotkeysPage()
+    {
+        var page = Page("Hotkeys", (string?)null, HotkeysCards());
+        // Opening the tab focuses the first thing on it: the page, not the first box, which would start recording keys.
+        page.Focusable = page.IsTabStop = true;
+        page.FocusVisualStyle = null;
+        return page;
+    }
+
     private UIElement[] HotkeysCards()
     {
         var grid = new Grid();
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(190) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(230) });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(170) });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
@@ -74,9 +83,7 @@ internal sealed partial class SettingsWindow
             _hotkeyRows.Add((id, box, note));
         }
 
-        var card = Card("Hotkeys", "They work everywhere, also while the game is in front. Only arranging the panels and " +
-                                   "resetting the session have one at first, so no other key the game or another program " +
-                                   "uses is taken.", grid);
+        var card = Card(null, null, grid);
         var rules = Card("Rules", null, Bullets(
             "Use Ctrl, Alt, Shift or Win with a key. Only F1–F12 work on their own: a single letter would fire while you type in chat.",
             "Two actions can't have the same combination.",
@@ -178,7 +185,7 @@ internal sealed partial class SettingsWindow
 
     /// <summary>Why the hotkeys can't be saved as they are, or null.</summary>
     private string? HotkeyClash() =>
-        HotkeyActions.Duplicates(_hotkeyEdits).Count > 0 ? "Two actions have the same hotkey (Settings → Hotkeys): change one to save." : null;
+        HotkeyActions.Duplicates(_hotkeyEdits).Count > 0 ? "Two actions have the same hotkey (Hotkeys tab): change one to save." : null;
 
     private string HotkeysFingerprint() =>
         string.Join(";", HotkeyActions.All.Select(a => $"{a.Id}={_hotkeyEdits.GetValueOrDefault(a.Id)}"));

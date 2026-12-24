@@ -56,7 +56,8 @@ internal sealed partial class SettingsWindow
     };
     // The dashboard: three big tiles (rates and the level), then a row of small ones.
     private readonly Tile _expTile = new("EXP/h", Palette.SectionAccent("exp"));
-    private readonly Tile _levelTile = new("Level", Palette.SectionAccent("exp"), trend: false, bar: true);
+    private readonly Tile _levelTile = new("Level", Palette.SectionAccent("exp"), trend: false, bar: true,
+        tip: "Time to the next level, at the rate chosen in Settings → Display.");
     private readonly Tile _profitTile = new("Profit/h", Palette.SectionAccent("profit"));
     private readonly Tile _mesoTile = new("Mesos/h", Palette.SectionAccent("mesos"), trend: false, small: true,
         tip: "Mesos picked up per hour played, and in total this session. Net: the change in the inventory's meso count.");
@@ -131,9 +132,11 @@ internal sealed partial class SettingsWindow
         _ovGoalsCard.Child = CardContent("Goals", null, _ovGoals, manage);
         StyleCard(_ovGoalsCard);
 
-        var timers = Card("Timers", null, _ovNoTimers, _ovTimers);
+        var timersLink = new Button { Content = "Timers…", Style = Theme.Style("QuietButton"), HorizontalAlignment = HorizontalAlignment.Left };
+        timersLink.Click += (_, _) => SelectTab("Timers");
+        var timers = Card("Timers", null, _ovNoTimers, _ovTimers, timersLink);
 
-        var stack = new StackPanel { Margin = new Thickness(28, 22, 28, 28), MaxWidth = 860, HorizontalAlignment = HorizontalAlignment.Left };
+        var stack = new StackPanel { Margin = new Thickness(28, 22, 28, 28) };
         var title = new DockPanel();
         _ovIdle.Margin = new Thickness(12, 0, 0, 0);
         DockPanel.SetDock(_ovIdle, Dock.Right);
@@ -149,7 +152,7 @@ internal sealed partial class SettingsWindow
         stack.Children.Add(_ovMapsCard);
         stack.Children.Add(_ovGoalsCard);
         stack.Children.Add(timers);
-        return Scrolling.Page(stack);
+        return Scrolling.Page(AtMost(916, stack));
     }
 
     private void RefreshOverview(LiveView v)
@@ -181,13 +184,7 @@ internal sealed partial class SettingsWindow
         }.Where(x => x is not null));
         _levelTile.Show(e.CurrentPercent is { } pct ? Format.Percent(pct) : "–",
             s.Level is { } lv ? $"of level {lv}" : "",
-            (levelLine.Length > 0 ? levelLine : "the EXP needed is learned from the status bar") + " · " +
-            _settings.Overlay.LevelEta switch
-            {
-                LevelEtaBasis.Recent => "at the last 5 minutes' rate",
-                LevelEtaBasis.Session => "at the session's rate",
-                var b => $"at timer {b - LevelEtaBasis.Timer1 + 1}'s rate",
-            },
+            levelLine.Length > 0 ? levelLine : "learned while you play",
             null, fraction: e.CurrentPercent is { } f ? (double)f / 100 : 0);
 
         // Per hour only after a minute played, as EXP/h: a 30-second session's +50K/h means nothing. Until 5 minutes, "rough".
@@ -205,16 +202,16 @@ internal sealed partial class SettingsWindow
             (m.NetChange is { } net ? $" · net {(net >= 0 ? "+" : "")}{Format.Compact(net)}" : ""), null);
         _shareTile.Show(ExpInsight.LevelPercentPerHour(e.PerHourRecent, ExpInsight.Requirement(e)) is { } share ? Format.Decimal(share) + "%" : "–", "",
             ExpInsight.LevelPercentPerHour(e.PerHourSession, ExpInsight.Requirement(e)) is { } sessionShare
-                ? $"session {Format.Decimal(sessionShare)}%/h" : "of a level per hour", null);
+                ? $"session {Format.Decimal(sessionShare)}%/h" : "", null);
         _perExpTile.Show(ExpInsight.CostPerExp(p.PotionCost, e.GainedSession) is { } costPerExp ? Format.Cost(costPerExp) : "–", "",
-            "mesos per EXP point", null);
+            "", null);
         _activeTile.Show(ExpInsight.ActiveShare(s.PlayTime, s.Idle) is { } active ? Format.Fraction(active) : "–", "",
             s.Idle is { AutoPauseOn: true } idleState
-                ? idleState.Total < TimeSpan.FromMinutes(1) ? "no idle time" : $"{Format.ShortDuration(idleState.Total)} idle"
+                ? idleState.Total < TimeSpan.FromMinutes(1) ? "" : $"{Format.ShortDuration(idleState.Total)} idle"
                 : "auto-pause off", null);
         _deathTile.Show(Format.Number(e.Deaths), "",
             ExpInsight.DeathCost(e.LostSession, e.PerHourSession) is { } cost ? $"−{Format.Compact(e.LostSession)} EXP ≈ {Format.ShortDuration(cost)}"
-            : e.LostSession > 0 ? $"−{Format.Compact(e.LostSession)} EXP" : "no EXP lost", null);
+            : e.LostSession > 0 ? $"−{Format.Compact(e.LostSession)} EXP" : "", null);
 
         RefreshOverviewMaps(s);
         RefreshOverviewGoals(v);
@@ -292,20 +289,26 @@ internal sealed partial class SettingsWindow
 
     private void RefreshOverviewTimers(IReadOnlyList<StatTimerSnapshot> timers)
     {
-        if (_ovTimerCards.Count != timers.Count)
+        RefreshTimerCards(timers, _ovTimerCards, _ovTimers);
+        _ovNoTimers.Text = timers.Count == 0 ? "No timers yet." : "";
+        _ovNoTimers.Visibility = timers.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    /// <summary>The timers with their buttons, on the Overview and Timers tabs: one card each, kept while their number stays the same.</summary>
+    private void RefreshTimerCards(IReadOnlyList<StatTimerSnapshot> timers, List<StatsWindow.TimerCard> cards, StackPanel list)
+    {
+        if (cards.Count != timers.Count)
         {
-            _ovTimers.Children.Clear();
-            _ovTimerCards.Clear();
+            list.Children.Clear();
+            cards.Clear();
             for (var i = 0; i < timers.Count; i++)
             {
                 var card = new StatsWindow.TimerCard(i, _host.Actions.ToggleTimer, _host.Actions.ResetTimer);
-                _ovTimerCards.Add(card);
-                _ovTimers.Children.Add(card.Root);
+                cards.Add(card);
+                list.Children.Add(card.Root);
             }
         }
-        for (var i = 0; i < timers.Count; i++) _ovTimerCards[i].Show(timers[i]);
-        _ovNoTimers.Text = timers.Count == 0 ? "No timers. Add one in Settings → Timers." : "";
-        _ovNoTimers.Visibility = timers.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        for (var i = 0; i < timers.Count; i++) cards[i].Show(timers[i]);
     }
 
     /// <summary>
@@ -438,13 +441,14 @@ internal sealed partial class SettingsWindow
     }
 
     // Cards whose content is filled later.
-    private static StackPanel CardContent(string? heading, string? description, params UIElement[] children)
+    private static StackPanel CardContent(string? heading, string? about, params UIElement[] children)
     {
         var stack = new StackPanel();
         if (heading is not null)
-            stack.Children.Add(new TextBlock { Text = heading, FontSize = 14.5, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 0, 4) });
-        if (description is not null) stack.Children.Add(Hint(description));
-        if (heading is not null || description is not null) stack.Children.Add(new Border { Height = 8 });
+        {
+            stack.Children.Add(Heading(heading, 14.5, about));
+            stack.Children.Add(new Border { Height = 8 });
+        }
         foreach (var c in children) stack.Children.Add(c);
         return stack;
     }

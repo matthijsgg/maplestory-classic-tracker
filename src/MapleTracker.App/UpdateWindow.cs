@@ -20,6 +20,7 @@ namespace MapleTracker.App;
 /// <item>Not installed (a development build, an old single exe, a release from before the installer): <b>Open release page</b>,
 /// Not now, Skip this version, as before.</item>
 /// </list>
+/// While it downloads, the window shows only "Updating…" and the progress bar.
 /// The download goes through <see cref="GitHubReleaseSource"/>, so through the program's one network gate.
 /// </summary>
 internal sealed class UpdateWindow : Window
@@ -30,11 +31,11 @@ internal sealed class UpdateWindow : Window
     private readonly UpdateManager? _manager;
     private CancellationTokenSource? _download;
 
-    private readonly TextBlock _intro = new() { Foreground = Palette.TextDim, TextWrapping = TextWrapping.Wrap, LineHeight = 19, Margin = new Thickness(0, 12, 0, 12) };
+    private readonly TextBlock _intro = new() { Foreground = Palette.TextDim, TextWrapping = TextWrapping.Wrap, LineHeight = 19, Margin = new Thickness(0, 12, 0, 0) };
     private readonly StackPanel _progress = new() { Margin = new Thickness(0, 16, 0, 0), Visibility = Visibility.Collapsed };
     private readonly ScaleTransform _barFill = new(0, 1);
     private readonly TextBlock _status = new() { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 0) };
-    private readonly TextBlock _restartNote = new() { Foreground = Palette.TextMuted, FontSize = 12, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 10, 0, 0) };
+    private readonly StackPanel _notes = new() { Margin = new Thickness(0, 14, 0, 0) };
 
     private readonly Button _updateNow = new() { Content = "Update now", Style = Theme.Style("AccentButton"), MinWidth = 120, Margin = new Thickness(0, 0, 8, 0), IsDefault = true };
     private readonly Button _onClose = new() { Content = "When I close MapleTracker", Margin = new Thickness(0, 0, 8, 0) };
@@ -76,22 +77,14 @@ internal sealed class UpdateWindow : Window
         stack.Children.Add(head);
         stack.Children.Add(_intro);
 
-        if (!string.IsNullOrWhiteSpace(release.Notes))
-        {
-            stack.Children.Add(new TextBlock { Text = "What's new", FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 0, 6) });
-            stack.Children.Add(new TextBox
-            {
-                Text = release.Notes.Replace("\r\n", "\n").Trim(), IsReadOnly = true, TextWrapping = TextWrapping.Wrap,
-                MaxHeight = 200, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Foreground = Palette.TextDim,
-            });
-        }
+        if (!string.IsNullOrWhiteSpace(release.Notes)) _notes.Children.Add(ReleaseNotesView.Build(release.Notes, maxHeight: 260));
+        stack.Children.Add(_notes);
 
         var bar = new Border { Height = 6, CornerRadius = new CornerRadius(3), Background = Palette.Input, ClipToBounds = true };
         bar.Child = new Border { Background = Palette.Accent, CornerRadius = new CornerRadius(3), RenderTransform = _barFill };
         _progress.Children.Add(bar);
         _progress.Children.Add(_status);
         stack.Children.Add(_progress);
-        stack.Children.Add(_restartNote);
 
         var buttons = new DockPanel { Margin = new Thickness(0, 18, 0, 0), LastChildFill = false };
         DockPanel.SetDock(_skip, Dock.Right);
@@ -99,6 +92,8 @@ internal sealed class UpdateWindow : Window
         stack.Children.Add(buttons);
         Content = stack;
 
+        _updateNow.ToolTip = "Closes MapleTracker and opens the new version a few seconds later. This session is saved to History first.";
+        _onClose.ToolTip = "Downloads it now and installs it when you close MapleTracker.";
         _updateNow.Click += (_, _) => _ = UpdateAsync(now: true);
         _onClose.Click += (_, _) => _ = UpdateAsync(now: false);
         _open.Click += (_, _) => OpenReleasePage();
@@ -132,17 +127,9 @@ internal sealed class UpdateWindow : Window
 
     private void ShowOffer(string? problem = null)
     {
-        _intro.Text = _manager is not null
-            ? $"You have v{AppInfo.Version}. Update now, or let it install when you close MapleTracker. Your settings, prices, goals " +
-              "and history are kept in the data folder and stay as they are."
-            : $"You have v{AppInfo.Version}. Exit MapleTracker, then download MapleTracker-win-Setup.exe from the release page and " +
-              "run it: from then on, MapleTracker updates itself. Your settings, prices, goals and history are kept in the data " +
-              "folder and stay as they are.";
-        _restartNote.Text = _manager is not null
-            ? $"Update now closes MapleTracker and opens v{_release.Version} a few seconds later. This session is saved to History, " +
-              "and a new one starts."
-            : "";
-        _restartNote.Visibility = _manager is not null ? Visibility.Visible : Visibility.Collapsed;
+        // An installed copy needs no explanation; another one has to be told what to do on the release page.
+        SetIntro(_manager is not null ? "" : "Close MapleTracker, then download and run MapleTracker-win-Setup.exe from the release page.");
+        _notes.Visibility = Visibility.Visible;
 
         _progress.Visibility = problem is null ? Visibility.Collapsed : Visibility.Visible;
         _barFill.ScaleX = 0;
@@ -155,24 +142,32 @@ internal sealed class UpdateWindow : Window
         _open.Style = Theme.Style(_manager is not null ? "QuietButton" : "AccentButton");
     }
 
+    private void SetIntro(string text)
+    {
+        _intro.Text = text;
+        _intro.Visibility = text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+    }
+
     private void ShowDownloading()
     {
+        SetIntro("");
+        _notes.Visibility = Visibility.Collapsed;
         _progress.Visibility = Visibility.Visible;
         _status.Foreground = Palette.TextDim;
-        _status.Text = $"Downloading v{_release.Version}…";
+        _status.Text = "Updating…";
         _barFill.ScaleX = 0;
         Show([_cancel]);
     }
 
     private void ShowReady(string? why = null)
     {
-        _intro.Text = $"You have v{AppInfo.Version}. v{_release.Version} is downloaded.";
+        SetIntro("");
+        _notes.Visibility = Visibility.Collapsed;
         _progress.Visibility = Visibility.Visible;
         _barFill.ScaleX = 1;
         _status.Foreground = Palette.Good;
         _status.Text = (why is null ? "" : why + " ") +
-                       $"v{_release.Version} installs when you close MapleTracker; the next time you start it, it's the new version.";
-        _restartNote.Visibility = Visibility.Collapsed;
+                       $"v{_release.Version} installs when you close MapleTracker.";
         Show([_done]);
     }
 
@@ -226,7 +221,6 @@ internal sealed class UpdateWindow : Window
     {
         if (_download is null) return;
         _barFill.ScaleX = Math.Clamp(percent, 0, 100) / 100.0;
-        _status.Text = $"Downloading v{_release.Version}… {percent}%";
     }
 
     private void OpenReleasePage()
