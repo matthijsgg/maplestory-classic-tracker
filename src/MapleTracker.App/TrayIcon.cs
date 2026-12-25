@@ -104,7 +104,7 @@ internal sealed class TrayIcon : IDisposable
         {
             CheckOnClick = true,
             ToolTipText = "Stops counting play time (and the timers) when nothing happens in the game for a few minutes, " +
-                          "and starts again at the next kill, pickup or map change. The minutes are in MapleTracker → Display.",
+                          "and starts again at the next kill, pickup or map change. The minutes are in MapleTracker → Settings.",
         };
         autoPause.Click += (_, _) => a.SetAutoPause(autoPause.Checked);
         menu.Items.Add(autoPause);

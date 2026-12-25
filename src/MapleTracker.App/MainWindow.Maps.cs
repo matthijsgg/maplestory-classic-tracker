@@ -90,13 +90,11 @@ internal sealed partial class SettingsWindow
         levelRow.Children.Add(_mapLevelBox);
         levelRow.Children.Add(setLevel);
         _mapLevelPrompt.Child = CardContent("What level are you?",
-            "Raw EXP/h of different levels can't be compared, so this list keeps only data from around your level. " +
-            "MapleTracker reads your level from the status bar (the orange boxes next to \"LV.\") once the game is in " +
-            "front; until then you can type it here or in Settings → Display.", levelRow, levelError);
+            "This list keeps only data from around your level. MapleTracker reads it from the game's status bar once the game is in front.", levelRow, levelError);
         StyleCard(_mapLevelPrompt);
         _mapLevelPrompt.BorderBrush = Palette.Accent;
 
-        var levels = new StackPanel { Orientation = Orientation.Horizontal };
+        var levels = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 10) };
         levels.Children.Add(new TextBlock { Text = "Levels", Foreground = Palette.TextDim, VerticalAlignment = VerticalAlignment.Center, Width = 70 });
         levels.Children.Add(_mapFrom);
         levels.Children.Add(new TextBlock { Text = "to", Foreground = Palette.TextDim, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 8, 0) });
@@ -108,10 +106,7 @@ internal sealed partial class SettingsWindow
             Row("Rank by", _mapMetric),
             levels,
             _mapFilterNote,
-            Row("Played in", _mapDays),
-            Intro("Mesos/h is profit: mesos and items, minus potions.",
-                "Mesos picked up, plus items at NPC or FM per kind (as chosen on the Prices tab when each session was " +
-                "saved), minus potions used."));
+            Row("Played in", _mapDays));
 
         _mapTable.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(44) });
         _mapTable.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star), MinWidth = 140 });
@@ -119,9 +114,9 @@ internal sealed partial class SettingsWindow
             _mapTable.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(w) });
         var list = Card(null, null, _mapTable, new Border { Height = 8 }, _mapNotes);
 
-        var page = Page("Maps", Intro("Your maps, best first, by EXP or mesos per hour played.",
-                "Tiers are relative to your own best map: S at 90% of it or more, then A 70%, B 50%, C 30%, D below. A map " +
-                "needs 10 minutes of play to be ranked."),
+        var page = Page("Maps", 
+            "Your maps, best first. Tiers are relative to your own best map: S at 90% of it or more, then A 70%, B 50%, C 30%, " +
+            "D below. A map needs 10 minutes of play to be ranked. Mesos/h is profit: mesos and items, minus potions.",
             _mapLevelPrompt, choices, list, MonstersCard());
         Scrolling.Nest(page, _monsterGrid, reserve: 150);
         return page;
@@ -159,9 +154,7 @@ internal sealed partial class SettingsWindow
         if (!_mapFrom.IsKeyboardFocused) _mapFrom.Text = from?.ToString(CultureInfo.InvariantCulture) ?? "";
         if (!_mapTo.IsKeyboardFocused) _mapTo.Text = to?.ToString(CultureInfo.InvariantCulture) ?? "";
         _mapFrom.IsEnabled = _mapTo.IsEnabled = !m.AllLevels;
-        _mapFilterNote.Text = m.AllLevels ? "All levels, also data recorded before your level was set."
-            : from is null && to is null ? "Set your level to compare maps at your level; until then all levels are shown."
-            : "";
+        _mapFilterNote.Text = m.AllLevels ? "All levels, also data recorded before your level was set." : "";
         _mapFilterNote.Visibility = _mapFilterNote.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
 
         var history = _host.History();

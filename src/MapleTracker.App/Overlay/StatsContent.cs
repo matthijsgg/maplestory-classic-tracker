@@ -270,7 +270,7 @@ internal static class StatsContent
 
     /// <summary>
     /// What the HUD shows (<see cref="HudView"/>): EXP/h with time to the next level, profit/h with the session's profit,
-    /// mesos picked up with mesos/h, and the drops by count from <paramref name="drops"/>. Kept next to <see cref="Build"/> so they agree.
+    /// mesos picked up with mesos/h, and the drops by value from <paramref name="drops"/>. Kept next to <see cref="Build"/> so they agree.
     /// </summary>
     public static HudModel Hud(SessionSnapshot s, EngineStatus? status, StatsExtras extras, HudDrops drops)
     {

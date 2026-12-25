@@ -84,9 +84,9 @@ internal sealed record LiveView(
     string? Accuracy = null);
 
 /// <summary>
-/// The main window: opens when MapleTracker starts and shows whether the game is being read. Six tabs: Overview, Maps,
-/// History and Goals show what is tracked and update live; Prices holds your prices and Cozy Markets' Free Market
-/// prices; Settings holds everything else, in sections (<see cref="SettingsSections"/>). Privacy opens from the footer,
+/// The main window: opens when MapleTracker starts and shows whether the game is being read. Overview, Maps,
+/// History and Goals show what is tracked and update live; Timers runs and names the timers; Prices holds your prices and Cozy Markets' Free Market
+/// prices; Hotkeys has a row per action; Settings holds everything else, in sections (<see cref="SettingsSections"/>). Privacy opens from the footer,
 /// and a new version shows as a button in the header. Closing it
 /// exits MapleTracker (the tray icon stays while it runs). Settings apply when saved, and closing with unsaved
 /// changes asks first; the toggles that are also in the tray menu (where to show the stats, compact panels,
@@ -151,6 +151,9 @@ internal sealed partial class SettingsWindow : Window
     private readonly Button _levelConfirm = new() { Content = "My level is right", HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 0, 0, 8) };
 
     // Timers.
+    private readonly StackPanel _timerCardList = new();
+    private readonly List<StatsWindow.TimerCard> _timerCards = new();
+    private readonly Border _timerLive = new() { Visibility = Visibility.Collapsed };
     private readonly StackPanel _timerRows = new();
     private readonly List<TimerRow> _timerSlots = new();
     private readonly Button _addTimer = new() { Content = "+  Add timer", HorizontalAlignment = HorizontalAlignment.Left };
@@ -167,7 +170,7 @@ internal sealed partial class SettingsWindow : Window
 
     // Game data and monsters.
     private readonly TextBlock _gameDataStatus = new() { FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 8) };
-    private readonly CheckBox _gameDataOn = new() { Content = "Download game data from maplestory.io (applies at once)", Margin = new Thickness(0, 0, 0, 6) };
+    private readonly CheckBox _gameDataOn = new() { Content = "Download game data from maplestory.io", Margin = new Thickness(0, 0, 0, 6) };
     private readonly DataGrid _monsterGrid = new();
     private readonly TextBlock _monsterStatus = new() { Foreground = Palette.TextDim, TextWrapping = TextWrapping.Wrap };
 
@@ -178,8 +181,8 @@ internal sealed partial class SettingsWindow : Window
     private ScrollViewer _settingsPage = null!;
 
     // Troubleshooting: diagnostics, applied at once like the tray menu.
-    private readonly CheckBox _diag = new() { Content = "Diagnostics: save a log and screenshots (applies at once)", Margin = new Thickness(0, 4, 0, 6) };
-    private readonly CheckBox _record = new() { Content = "Record the pickup log for 3 minutes (applies at once)", Margin = new Thickness(0, 6, 0, 6) };
+    private readonly CheckBox _diag = new() { Content = "Diagnostics: save a log and screenshots", Margin = new Thickness(0, 4, 0, 6) };
+    private readonly CheckBox _record = new() { Content = "Record the pickup log for 3 minutes", Margin = new Thickness(0, 6, 0, 6) };
 
     private readonly DispatcherTimer _watch;
     private EngineStatus? _status;
@@ -211,10 +214,15 @@ internal sealed partial class SettingsWindow : Window
         _tabs.Items.Add(new TabItem { Header = "Maps", Content = MapsPage() });
         _tabs.Items.Add(new TabItem { Header = "History", Content = HistoryPage() });
         _tabs.Items.Add(new TabItem { Header = "Goals", Content = GoalsPage() });
+        _tabs.Items.Add(new TabItem { Header = "Timers", Content = TimersPage() });
         _tabs.Items.Add(new TabItem { Header = "Prices", Content = PricesPage() });
+        _tabs.Items.Add(new TabItem { Header = "Hotkeys", Content = HotkeysPage() });
         _tabs.Items.Add(new TabItem { Header = "Settings", Content = SettingsPage() });
         // Not in the menu: opened from the footer.
         _tabs.Items.Add(new TabItem { Header = "Privacy", Content = PrivacyPage(), Visibility = Visibility.Collapsed });
+        // The open tab's title is bold, and its page would inherit that.
+        foreach (var tab in _tabs.Items.OfType<TabItem>())
+            System.Windows.Documents.TextElement.SetFontWeight((DependencyObject)tab.Content, FontWeights.Normal);
         Scrolling.EnableSwipe(this);
 
         var root = new DockPanel();
@@ -291,7 +299,7 @@ internal sealed partial class SettingsWindow : Window
         {
             button.Content = a.EditMode() ? "Done" : hud ? "Move the HUD" : "Arrange panels";
             button.IsEnabled = a.Display() != StatsDisplay.Window;
-            button.ToolTip = (hud ? "Drag the HUD" : "Drag the panels") + " over the game; it then stays put relative to the game window." +
+            button.ToolTip = (hud ? "Drag the HUD" : "Drag the panels") + " over the game, then press Done. Snaps to a grid; hold Alt to place freely." +
                              (a.HotkeyText(HotkeyActions.Arrange) is { } key ? $" Hotkey: {key}." : "");
             if (a.EditMode()) button.Style = Theme.Style("AccentButton");
             else button.ClearValue(StyleProperty);
@@ -340,6 +348,10 @@ internal sealed partial class SettingsWindow : Window
             case "Goals":
                 RefreshGoals(live, rebuild: tabChanged);
                 break;
+            case "Timers":
+                RefreshTimerCards(live.Timers, _timerCards, _timerCardList);
+                _timerLive.Visibility = live.Timers.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+                break;
         }
     }
 
@@ -353,7 +365,7 @@ internal sealed partial class SettingsWindow : Window
     private string SelectedTab => (_tabs.SelectedItem as TabItem)?.Header as string ?? "";
 
     /// <summary>
-    /// Open a tab, or a section of the Settings tab ("Timers", "Hotkeys", …). The old tab names still work: "FM prices"
+    /// Open a tab, or a section of the Settings tab ("Display", "Updates", …). The old tab names still work: "FM prices"
     /// opens Prices, "Monsters" opens Maps, "Game data" and "Updates" open their sections in Settings.
     /// </summary>
     private void SelectTab(string header)
@@ -395,7 +407,7 @@ internal sealed partial class SettingsWindow : Window
         brand.Children.Add(Theme.Logo(34));
         var name = new StackPanel { Margin = new Thickness(12, 0, 22, 0), VerticalAlignment = VerticalAlignment.Center };
         name.Children.Add(new TextBlock { Text = "MapleTracker", FontSize = 17, FontWeight = FontWeights.SemiBold });
-        name.Children.Add(new TextBlock { Text = AppInfo.IsReleaseBuild ? $"Classic tracker · v{AppInfo.Version}" : "Classic tracker · development build", FontSize = 11.5, Foreground = Palette.TextMuted });
+        name.Children.Add(new TextBlock { Text = AppInfo.IsReleaseBuild ? $"v{AppInfo.Version}" : "development build", FontSize = 11.5, Foreground = Palette.TextMuted });
         brand.Children.Add(name);
 
         var pill = new StackPanel { Orientation = Orientation.Horizontal };
@@ -477,7 +489,7 @@ internal sealed partial class SettingsWindow : Window
         }
         else if (dirty)
         {
-            _footerText.Text = LiveTabs.Contains(SelectedTab) ? "You have unsaved changes on the Prices or Settings tab." : "You have unsaved changes.";
+            _footerText.Text = LiveTabs.Contains(SelectedTab) ? "You have unsaved changes on another tab." : "You have unsaved changes.";
             _footerText.Foreground = Palette.Warn;
         }
         else if (DateTime.UtcNow < _savedFlashUntil)
@@ -487,23 +499,22 @@ internal sealed partial class SettingsWindow : Window
         }
         else
         {
-            _footerText.Text = "Closing this window exits MapleTracker. Minimize it to keep tracking.";
-            _footerText.Foreground = Palette.TextMuted;
+            _footerText.Text = "";
         }
     }
 
     private UIElement[] DisplayCards()
     {
-        RadioOption(_showPanels, "Panels over the game", "Small panels on top of the game window, shown only while the game is in front.");
-        RadioOption(_showWindow, "Stats window", "A normal window you can put on a second screen. It stays visible when the game isn't in front.");
-        RadioOption(_showBoth, "Both", "Panels over the game and the stats window.");
+        RadioOption(_showPanels, "Panels over the game", "Shown only while the game is in front.");
+        RadioOption(_showWindow, "Stats window", "A normal window, e.g. for a second screen. It stays visible when the game isn't in front.");
+        RadioOption(_showBoth, "Both", null);
         foreach (var (radio, mode) in new[] { (_showPanels, StatsDisplay.Panels), (_showWindow, StatsDisplay.Window), (_showBoth, StatsDisplay.Both) })
             radio.Checked += (_, _) =>
             {
                 if (!_syncing) _host.Actions.SetDisplay(mode);
             };
         _windowTopmost.Margin = new Thickness(28, 6, 0, 0);
-        var where = Card("Where to show the stats", "Applies at once, like the tray menu.", _showPanels, _showWindow, _showBoth, _windowTopmost);
+        var where = Card("Where to show the stats", null, _showPanels, _showWindow, _showBoth, _windowTopmost);
 
         var sections = new UniformGrid { Columns = 2 };
         foreach (var (id, title) in Overlay.StatsContent.Sections)
@@ -515,7 +526,7 @@ internal sealed partial class SettingsWindow : Window
             _sectionBoxes.Add((id, box));
             sections.Children.Add(box);
         }
-        var shown = Card("Sections", "Which stats appear, in both the panels and the stats window.", sections);
+        var shown = Card("Sections", "Which stats appear, both over the game and in the stats window.", sections);
 
         _arrangeButton.Click += (_, _) => _host.Actions.ToggleEdit();
         _compact.Checked += (_, _) => { if (!_syncing) _host.Actions.SetCompact(true); };
@@ -525,22 +536,17 @@ internal sealed partial class SettingsWindow : Window
             Field("Show", _hudStyle),
             Field("HUD drops as", _hudDropIcons),
             SliderField("HUD drops", _hudDrops, v => $"{v:0} items"),
-            Hint("The HUD shows EXP/h, profit, mesos and your drops in one card; kills and goals are in the stats window. " +
-                 "Panels show every section, each in its own panel."),
             SliderField("Opacity", _opacity, v => $"{v * 100:0}%"),
             SliderField("Text size", _fontSize, v => $"{v:0} px"),
             _arrangeButton,
-            Hint("Press it, drag, then press Done. Snaps to a grid and other panels; hold Alt to place freely."),
             _compact,
             _strip,
-            Hint("Applies at once; also in the tray menu and on a hotkey. Compact panels keep their own places."),
             _trends,
-            Field("Rates in the panels (EXP/h, mesos/h, profit/h)", _rateWindow),
-            Hint("Applies at once (also on a hotkey). Last 5 minutes reacts fast but jumps with one good drop; the last " +
-                 "hour is steadier and still follows a change of map; the session is the steadiest. Until an hour has " +
-                 "been played, the last hour is the whole session. The stats window shows all three."),
-            Field("Time to next level is based on", _etaBasis),
-            Hint("Last 5 minutes reacts fast; the session is steadier; a timer uses the spot you are timing."));
+            Field("Rates over the game", _rateWindow,
+                "For EXP/h, mesos/h and profit/h. Last 5 minutes reacts fast but jumps with one good drop; the last hour is " +
+                "steadier; the session is the steadiest. The stats window shows all three."),
+            Field("Time to next level is based on", _etaBasis,
+                "Last 5 minutes reacts fast; the session is steadier; a timer uses the spot you are timing."));
         _rateWindow.Changed += w => { if (!_syncing) _host.Actions.SetRateWindow(w); };
 
         var streamSections = new UniformGrid { Columns = 2 };
@@ -556,13 +562,13 @@ internal sealed partial class SettingsWindow : Window
         var openStream = new Button { Content = "Open stream folder", HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 8, 0, 6) };
         openStream.Click += (_, _) => _host.Actions.OpenStreamFolder();
         var stream = Card("Stream view (OBS)",
-            "Shows your stats on stream without capturing the panels: MapleTracker writes them to files in the data " +
-            "folder's 'stream' folder once a second, and OBS reads them. Nothing is sent anywhere.",
-            _streamOn, streamSections, openStream,
+            "Shows your stats on stream without capturing the panels: MapleTracker writes them to files once a second, " +
+            "and OBS reads them. Nothing is sent anywhere.",
+            _streamOn, streamSections, openStream, Details("How to add it in OBS",
             Hint("OBS, styled: add a Browser source, tick \"Local file\" and pick stream.html (width 420, height 200). " +
                  "Add ?row to the file name for one line, ?size=20 for bigger text, ?bare for no background. The box " +
                  "fades when MapleTracker isn't running."),
-            Hint("OBS, plain: add a Text (GDI+) source, tick \"Read from file\" and pick stream.txt."));
+            Hint("OBS, plain: add a Text (GDI+) source, tick \"Read from file\" and pick stream.txt.")));
 
         _level.TextChanged += (_, _) => UpdateLevelNote();
         _levelConfirm.Click += (_, _) =>
@@ -575,28 +581,24 @@ internal sealed partial class SettingsWindow : Window
         _autoPause.Unchecked += (_, _) => { if (!_syncing) _host.Actions.SetAutoPause(false); };
         _idleMinutes.TextChanged += (_, _) => UpdateIdleControls();
         var autoPause = Card("Auto-pause", "When nothing happens in the game for a few minutes (no EXP, pickup or map " +
-                                           "change), play time and the rates stop counting, back to the last thing that " +
-                                           "happened, so standing AFK doesn't drag your EXP/h down. The next kill, pickup or " +
-                                           "map change starts them again. On/off applies at once (also in the tray menu, " +
-                                           "on the Overview tab and on a hotkey).",
+                                           "change), play time and the rates stop counting, so standing AFK doesn't drag " +
+                                           "your EXP/h down. The next kill, pickup or map change starts them again.",
             _autoPause,
             Field($"Idle after (minutes, {AutoPauseSettings.MinMinutes}–{AutoPauseSettings.MaxMinutes})", _idleMinutes), _idleNote,
-            _pauseTimers,
-            Hint("Off, AFK time counts as play time. Time with the game not in front never counts either way."));
+            _pauseTimers);
 
         var character = Card("Character", null,
-            Field("Your level", _level), _levelNote, _levelConfirm,
-            Hint("Read from the game's status bar (the orange boxes next to \"LV.\") while the game is in front. If that " +
-                 "can't be read, type it once: MapleTracker then adds one at every level-up it sees. Sessions are saved " +
-                 "with the level, so maps can be compared at your level."),
-            _splitByLevel,
-            Hint("On: a level-up starts a new line for the map you're on, so each line is one level. Off: one line per " +
-                 "map per session, at the level you had when you got there."));
+            Field("Your level", _level, "Read from the game's status bar. If that can't be read, type it once: MapleTracker " +
+                                        "then adds one at every level-up it sees."),
+            _levelNote, _levelConfirm, _splitByLevel);
+        _splitByLevel.ToolTip = Tip("On: a level-up starts a new line for the map you're on. Off: one line per map per session, " +
+                                    "at the level you had when you got there.");
 
         return [where, shown, look, stream, autoPause, character];
     }
 
-    private UIElement TimersCard()
+    /// <summary>The Timers tab: the timers with their buttons (live), and the list to add, rename and remove them (on Save).</summary>
+    private UIElement TimersPage()
     {
         _addTimer.Click += (_, _) =>
         {
@@ -608,20 +610,18 @@ internal sealed partial class SettingsWindow : Window
         add.Children.Add(_addTimer);
         add.Children.Add(_timerCount);
 
-        var card = Card("Your timers",
+        _timerLive.Child = _timerCardList;
+        StyleCard(_timerLive);
+        return Page("Timers",
             "Each timer counts EXP, kills, mesos, items and profit only while it runs: time a training spot, a buff or a " +
-            "party quest separately from the session. Start, pause and reset them on the Overview tab, in the stats window, " +
-            "in the tray menu or with hotkeys (see Hotkeys below). " +
-            $"Resetting the session doesn't reset them. Up to {StatTimers.Max}; there are none until you add one.",
-            _timerRows, add);
-        return card;
+            "party quest separately from the session. Resetting the session doesn't reset them.",
+            _timerLive, Card("Add or rename", null, _timerRows, add));
     }
 
     private UIElement[] GameWindowCards()
     {
         var match = Card("Recognise the game by",
-            "The tracker reads only the window that matches, and only while it is in front. Steam and Nexon Launcher " +
-            "builds may use different program names; add yours here.",
+            "Only needed when the game isn't found. Steam and Nexon Launcher builds may use different program names.",
             Field("Program names (comma separated)", _processNames),
             Field("…or exact window titles (comma separated)", _titlePrefixes));
 
@@ -640,7 +640,7 @@ internal sealed partial class SettingsWindow : Window
         var row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 10, 0, 0) };
         row.Children.Add(refresh);
         row.Children.Add(use);
-        var pick = Card("Pick from open windows", "Select the game and press \"Use this window\", then Save.", _windows, row);
+        var pick = Card("Pick from open windows", null, _windows, row);
         RefreshWindows();
         return [match, pick];
     }
@@ -668,29 +668,20 @@ internal sealed partial class SettingsWindow : Window
         _priceGrid.Columns.Add(new DataGridTextColumn { Header = "NPC buy", Binding = new Binding(nameof(PriceRow.NpcBuyPrice)) { TargetNullValue = "" }, Width = 100, EditingElementStyle = edit });
         _priceGrid.Columns.Add(new DataGridTextColumn { Header = "Free Market", Binding = new Binding(nameof(PriceRow.FreeMarketPrice)) { TargetNullValue = "" }, Width = 110, EditingElementStyle = edit });
 
-        var yours = Card("Your prices", null,
-            Intro("Prices you type win over the game data and Cozy Markets.",
-                "An NPC sell price typed here wins over the game data's, a Free Market price over Cozy Markets'. NPC buy " +
-                "prices of potions give what they cost. Select a row and press Delete to remove it."),
+        var yours = Card("Your prices",
+            "Prices you type win over the game data's and Cozy Markets'. NPC buy prices of potions give what they cost. " +
+            "Select a row and press Delete to remove it.",
             add, new Border { Height = 8 }, _priceGrid);
 
         var valued = Card("How items are valued", null, ValueChoices(), LeaveOutConsumables());
 
         var files = Card("Import and export", null,
-            CsvImportExport(),
-            Hint("Import CSV adds items from a file (columns Name, NpcSell, NpcBuy, FmPrice; all but Name optional) or " +
-                 "updates the ones already here; Export CSV saves the list in the same format."),
-            ConsumablesImportExport(),
-            Hint("The potion & food CSV (columns Name, Type, HP, MP, Buffs, Minutes, NpcSell, Shops) fills in what this " +
-                 "list leaves empty; it's saved right away. An item sold in several shops costs what the shop you last " +
-                 "restocked at asks."));
+            CsvImportExport(), ConsumablesImportExport());
 
         var cozy = SectionHeading("Free Market prices (Cozy Markets)");
-        var cozyIntro = Hint("What items usually sell for, worked out from real player shops. Everything here applies at once.");
-
         // The page scrolls; each table is about as tall as the window, so on a small screen it still shows a
         // screenful of rows (Scrolling.Nest).
-        var page = Page("Prices", (UIElement?)null, [yours, valued, files, cozy, cozyIntro, .. FreeMarketCards()]);
+        var page = Page("Prices", (string?)null, [yours, valued, files, cozy, .. FreeMarketCards()]);
         Scrolling.Nest(page, _priceGrid, reserve: 90);
         Scrolling.Nest(page, _fmGrid, reserve: 150);
         return page;
@@ -714,7 +705,7 @@ internal sealed partial class SettingsWindow : Window
         _leaveOutConsumables.IsChecked = _settings.Profit.LeaveOutConsumables;
         var panel = new StackPanel();
         panel.Children.Add(_leaveOutConsumables);
-        panel.Children.Add(Hint("Potions and food you pick up don't count as income. They still show under Drops. Applies at once."));
+        _leaveOutConsumables.ToolTip = Tip("Potions and food you pick up don't count as income. They still show under Drops.");
         return panel;
     }
 
@@ -746,9 +737,8 @@ internal sealed partial class SettingsWindow : Window
             grid.Children.Add(row);
         }
         var panel = new StackPanel { Margin = new Thickness(0, 10, 0, 0) };
-        panel.Children.Add(new TextBlock { Text = "Count items at", FontWeight = FontWeights.SemiBold });
+        panel.Children.Add(Heading("Count items at", 13, "Best: the Free Market price when it pays more than an NPC. With no FM price known, the NPC price counts."));
         panel.Children.Add(grid);
-        panel.Children.Add(Hint("Best: the Free Market price when it pays more than an NPC. With FM chosen and no FM price known, the NPC price counts. Applies at once."));
         return panel;
     }
 
@@ -763,6 +753,7 @@ internal sealed partial class SettingsWindow : Window
         var separator = System.Globalization.CultureInfo.CurrentCulture.TextInfo.ListSeparator is ";" ? ';' : ',';
 
         var import = new Button { Content = "Import CSV…", Margin = new Thickness(0, 0, 8, 0) };
+        import.ToolTip = Tip("Adds or updates items from a file with the columns Name, NpcSell, NpcBuy and FmPrice (all but Name optional).");
         import.Click += (_, _) =>
         {
             var dialog = new Microsoft.Win32.OpenFileDialog
@@ -872,6 +863,8 @@ internal sealed partial class SettingsWindow : Window
         }
 
         var import = new Button { Content = "Import potions & food CSV…", Margin = new Thickness(0, 0, 8, 0) };
+        import.ToolTip = Tip("Columns: Name, Type, HP, MP, Buffs, Minutes, NpcSell, Shops. Fills in what your own prices leave empty; saved right " +
+                             "away. An item sold in several shops costs what the shop you last restocked at asks.");
         import.Click += (_, _) =>
         {
             if (_host.Prices.Consumables is not { } catalog) return;
@@ -961,9 +954,7 @@ internal sealed partial class SettingsWindow : Window
         _monsterStatus.Margin = new Thickness(0, 0, 0, 8);
         ShowMonsters();
         return Card("Monsters",
-            "Kills are named from the monsters that spawn on the map you're on, with the EXP each gives a solo player. " +
-            "They come from the game data (Settings → Game data); there is nothing to import. EXP shows here for the " +
-            "monsters of maps you have visited.",
+            "Kills are named from the monsters that spawn on the map you're on. EXP shows for the monsters of maps you have visited.",
             Field("Find a monster", _monsterFilter), _monsterStatus, _monsterGrid);
     }
 
@@ -1001,11 +992,8 @@ internal sealed partial class SettingsWindow : Window
     {
         _gameDataOn.Checked += (_, _) => SetGameData(true);
         _gameDataOn.Unchecked += (_, _) => SetGameData(false);
-        var status = Card(null, null, _gameDataStatus, _gameDataOn, Hint(
-            "Monsters and their EXP per map (to name your kills), what NPCs pay for items, real item names (to fix " +
-            "misread pickups) and potion data come from maplestory.io, which serves the Classic World game files. " +
-            "MapleTracker picks the newest release build at every start (never a beta). Off, nothing is sent; what is " +
-            "already on this PC is still used."));
+        var status = Card(null, null, _gameDataStatus, _gameDataOn);
+        _gameDataOn.ToolTip = Tip("Monsters and their EXP, NPC prices, item names and potion data. Off, nothing is sent; what is already on this PC is still used.");
         var network = Card("What is sent", null, Bullets(
             "only GET requests to https://maplestory.io/api/, one at a time, at least a second apart",
             $"a User-Agent naming this program and its project page ({AppInfo.ProjectUrl}); no email or anything about you",
@@ -1018,7 +1006,7 @@ internal sealed partial class SettingsWindow : Window
             System.IO.Directory.CreateDirectory(GameDataClient.DefaultCacheRoot);
             System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("explorer.exe", $"\"{GameDataClient.DefaultCacheRoot}\"") { UseShellExecute = true });
         };
-        var cache = Card("Cache", "Each build has its own folder; an older build's is removed once a newer one has loaded.",
+        var cache = Card("Cache", null,
             new TextBox { Text = GameDataClient.DefaultCacheRoot, IsReadOnly = true }, open);
         UpdateGameDataControls();
         return [status, Details("What is sent, and the cache", network, cache), Hint($"{GameDataClient.Attribution} — {GameDataClient.AttributionUrl}")];
@@ -1056,7 +1044,7 @@ internal sealed partial class SettingsWindow : Window
 
     /// <summary>The Settings tab's sections, in order: each is also a place the tray menu and SelectTab can open.</summary>
     private static readonly string[] SettingsSections =
-        ["Display", "Timers", "Hotkeys", "Game window", "Game data", "Updates", "Troubleshooting"];
+        ["Display", "Game window", "Game data", "Updates", "Troubleshooting"];
 
     /// <summary>
     /// Everything that is set once, on one page: the sections that used to be tabs of their own. A row of buttons at
@@ -1064,15 +1052,13 @@ internal sealed partial class SettingsWindow : Window
     /// </summary>
     private UIElement SettingsPage()
     {
-        var parts = new Dictionary<string, (string? Intro, UIElement[] Cards)>
+        var parts = new Dictionary<string, UIElement[]>
         {
-            ["Display"] = ("How and where MapleTracker shows what it tracks.", DisplayCards()),
-            ["Timers"] = (null, new[] { TimersCard() }),
-            ["Hotkeys"] = ("Click a box and press the combination you want, then Save.", HotkeysCards()),
-            ["Game window"] = ("Only needed when the game isn't found.", GameWindowCards()),
-            ["Game data"] = (null, GameDataCards()),
-            ["Updates"] = (null, UpdatesCards()),
-            ["Troubleshooting"] = (null, new[] { DiagnosticsCard() }),
+            ["Display"] = DisplayCards(),
+            ["Game window"] = GameWindowCards(),
+            ["Game data"] = GameDataCards(),
+            ["Updates"] = UpdatesCards(),
+            ["Troubleshooting"] = [DiagnosticsCard()],
         };
 
         var jump = new WrapPanel { Margin = new Thickness(0, 0, 0, 4) };
@@ -1086,12 +1072,10 @@ internal sealed partial class SettingsWindow : Window
             var heading = SectionHeading(name);
             _sections[name] = heading;
             children.Add(heading);
-            var (intro, cards) = parts[name];
-            if (intro is not null) children.Add(Hint(intro));
-            children.AddRange(cards);
+            children.AddRange(parts[name]);
         }
 
-        _settingsPage = Page("Settings", "Changes apply when you press Save, unless they say they apply at once.", children.ToArray());
+        _settingsPage = Page("Settings", (string?)null, children.ToArray());
         Scrolling.Nest(_settingsPage, _windows);
         return _settingsPage;
     }
@@ -1121,7 +1105,7 @@ internal sealed partial class SettingsWindow : Window
             new TextBox { Text = AppInfo.SettingsDirectory, IsReadOnly = true }, open);
         var back = new Button { Content = "Diagnostics are in Settings → Troubleshooting", Style = Theme.Style("QuietButton"), HorizontalAlignment = HorizontalAlignment.Left };
         back.Click += (_, _) => SelectTab("Troubleshooting");
-        return Page("Privacy", "What MapleTracker does and doesn't do on your PC and on the network.", never, does, data, back);
+        return Page("Privacy", (string?)null, never, does, data, back);
     }
 
     /// <summary>Diagnostics, for Settings → Troubleshooting. Applies at once, like the tray menu.</summary>
@@ -1131,15 +1115,11 @@ internal sealed partial class SettingsWindow : Window
         _diag.Unchecked += (_, _) => { if (!_syncing) _host.Actions.SetDiagnostics(false); };
         _record.Checked += (_, _) => { if (!_syncing) _host.Actions.SetRecording(true); };
         _record.Unchecked += (_, _) => { if (!_syncing) _host.Actions.SetRecording(false); };
-        var diagnostics = Card("Diagnostics", "For finding out why something isn't read right. Both write local files in " +
-                                              "the data folder; nothing is sent anywhere. Also in the tray menu.",
-            _diag,
-            Hint("Writes what MapleTracker reads to diag.log every 5 seconds, and saves screenshots of the game window at " +
-                 "useful moments (pickups, inventory, potions, new map, level-up) to diag-frames. Each start begins a new " +
-                 "diag.log; the one before is kept as diag.previous.log (also when it passes 5 MB). Stays on until you untick it."),
-            _record,
-            Hint("Saves every read of the pickup log (the picture and what was read) in the 'recordings' folder, to " +
-                 "measure and improve reading. Stops by itself after 3 minutes."));
+        _diag.ToolTip = Tip("Writes what MapleTracker reads to diag.log every 5 seconds, and saves screenshots of the game window at useful " +
+                            "moments to diag-frames. Stays on until you untick it.");
+        _record.ToolTip = Tip("Saves every read of the pickup log (the picture and what was read) in the 'recordings' folder. Stops by itself after 3 minutes.");
+        var diagnostics = Card("Diagnostics", "For finding out why something isn't read right. Both write files in the data folder; " +
+                                              "nothing is sent anywhere.", _diag, _record);
         return diagnostics;
     }
 
@@ -1284,7 +1264,7 @@ internal sealed partial class SettingsWindow : Window
             : unchanged && _host.Level.NeedsCheck
                 ? ("Check your level: the EXP needed for it doesn't match what MapleTracker saw before, so a level-up " +
                    "may have happened while it wasn't running. Correct it and save, or confirm it.", Palette.Bad)
-            : typed is null ? ("Not set yet: it is read from the status bar once the game is in front.", Palette.TextMuted)
+            : typed is null ? ("Not set yet", Palette.TextMuted)
             : unchanged && _host.Level.FromScreen ? ("✓ Read from the game's status bar.", Palette.Good)
             : !unchanged && _host.Level.FromScreen ? ("The game's status bar shows another level; it will set it back " +
                                                       "while it can be read.", Palette.Warn)
@@ -1358,21 +1338,52 @@ internal sealed partial class SettingsWindow : Window
     private static string[] Split(string s) =>
         s.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 
-    private static TextBlock PageTitle(string title) =>
-        new() { Text = title, FontSize = 22, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 0, 4) };
+    private static TextBlock PageTitle(string title, string? about = null) => Heading(title, 22, about);
 
-    /// <summary>A tab's page: it scrolls (also by swiping).</summary>
-    private static ScrollViewer Page(string title, string? intro, params UIElement[] children) =>
-        Page(title, intro is null ? null : Hint(intro), children);
-
-    private static ScrollViewer Page(string title, UIElement? intro, params UIElement[] children)
+    /// <summary>
+    /// A title. What it needs explained is behind the ⓘ after it, on hover: the pages show controls and numbers, not
+    /// paragraphs, since an explanation is only needed once.
+    /// </summary>
+    private static TextBlock Heading(string title, double size, string? about = null)
     {
-        var stack = new StackPanel { Margin = new Thickness(28, 22, 28, 28), MaxWidth = 760, HorizontalAlignment = HorizontalAlignment.Left };
-        stack.Children.Add(PageTitle(title));
-        if (intro is not null) stack.Children.Add(intro);
+        var text = new TextBlock
+        {
+            FontSize = size, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 0, 4), HorizontalAlignment = HorizontalAlignment.Left,
+        };
+        text.Inlines.Add(new System.Windows.Documents.Run(title));
+        if (about is not null) AddTip(text, about);
+        return text;
+    }
+
+    /// <summary>An ⓘ at the end of a line of text; hovering over the line shows <paramref name="about"/>.</summary>
+    private static void AddTip(TextBlock text, string about)
+    {
+        text.Inlines.Add(new System.Windows.Documents.Run("  ⓘ") { Foreground = Palette.TextMuted, FontSize = 13, FontWeight = FontWeights.Normal });
+        text.ToolTip = Tip(about);
+        text.Cursor = System.Windows.Input.Cursors.Help;
+        ToolTipService.SetInitialShowDelay(text, 150);
+        ToolTipService.SetShowDuration(text, 60_000);
+    }
+
+    private static TextBlock Tip(string text) => new() { Text = text, TextWrapping = TextWrapping.Wrap, MaxWidth = 380 };
+
+    /// <summary>A tab's page: it scrolls (also by swiping). <paramref name="about"/> is behind the title's ⓘ.</summary>
+    private static ScrollViewer Page(string title, string? about, params UIElement[] children)
+    {
+        var stack = new StackPanel { Margin = new Thickness(28, 22, 28, 28) };
+        stack.Children.Add(PageTitle(title, about));
         stack.Children.Add(new Border { Height = 10 });
         foreach (var c in children) stack.Children.Add(c);
-        return Scrolling.Page(stack);
+        return Scrolling.Page(AtMost(816, stack));
+    }
+
+    /// <summary>As wide as the window up to a width, on the left: cards line up however little is in them.</summary>
+    private static Grid AtMost(double width, UIElement content)
+    {
+        var grid = new Grid();
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star), MaxWidth = width });
+        grid.Children.Add(content);
+        return grid;
     }
 
     /// <summary>The heading of a part of a page (a section of Settings, Free Market prices on Prices).</summary>
@@ -1404,39 +1415,12 @@ internal sealed partial class SettingsWindow : Window
         return panel;
     }
 
-    private static Border Card(string? heading, string? description, params UIElement[] children)
+    /// <summary>A box with a heading. <paramref name="about"/> is behind the heading's ⓘ.</summary>
+    private static Border Card(string? heading, string? about, params UIElement[] children)
     {
-        var stack = new StackPanel();
-        if (heading is not null)
-            stack.Children.Add(new TextBlock { Text = heading, FontSize = 14.5, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 0, 4) });
-        if (description is not null) stack.Children.Add(Hint(description));
-        if (heading is not null || description is not null) stack.Children.Add(new Border { Height = 8 });
-        foreach (var c in children) stack.Children.Add(c);
-        return new Border
-        {
-            Background = Palette.Surface,
-            BorderBrush = Palette.Line,
-            BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(10),
-            Padding = new Thickness(18, 16, 18, 16),
-            Margin = new Thickness(0, 0, 0, 14),
-            Child = stack,
-        };
-    }
-
-    /// <summary>
-    /// One short line, with the rest behind an ⓘ: hover over the line to read it. Keeps the pages' tops short, since
-    /// the explanation is only needed once.
-    /// </summary>
-    private static TextBlock Intro(string line, string more)
-    {
-        var text = Hint(line);
-        text.Inlines.Add(new System.Windows.Documents.Run("  ⓘ") { Foreground = Palette.TextMuted });
-        text.ToolTip = new TextBlock { Text = more, TextWrapping = TextWrapping.Wrap, MaxWidth = 380 };
-        text.Cursor = System.Windows.Input.Cursors.Help;
-        ToolTipService.SetInitialShowDelay(text, 150);
-        ToolTipService.SetShowDuration(text, 60_000);
-        return text;
+        var card = new Border { Child = CardContent(heading, about, children) };
+        StyleCard(card);
+        return card;
     }
 
     private static TextBlock Hint(string text) => new()
@@ -1448,10 +1432,13 @@ internal sealed partial class SettingsWindow : Window
         Margin = new Thickness(0, 0, 0, 4),
     };
 
-    private static UIElement Field(string label, FrameworkElement input)
+    private static UIElement Field(string label, FrameworkElement input, string? about = null)
     {
         var stack = new StackPanel { Margin = new Thickness(0, 4, 0, 10) };
-        stack.Children.Add(new TextBlock { Text = label, Foreground = Palette.TextDim, Margin = new Thickness(0, 0, 0, 6) });
+        var name = new TextBlock { Foreground = Palette.TextDim, Margin = new Thickness(0, 0, 0, 6), HorizontalAlignment = HorizontalAlignment.Left };
+        name.Inlines.Add(new System.Windows.Documents.Run(label));
+        if (about is not null) AddTip(name, about);
+        stack.Children.Add(name);
         stack.Children.Add(input);
         return stack;
     }
@@ -1471,14 +1458,12 @@ internal sealed partial class SettingsWindow : Window
         return row;
     }
 
-    private static void RadioOption(RadioButton radio, string title, string description)
+    private static void RadioOption(RadioButton radio, string title, string? about)
     {
-        var content = new StackPanel();
-        content.Children.Add(new TextBlock { Text = title, FontWeight = FontWeights.SemiBold });
-        content.Children.Add(new TextBlock { Text = description, Foreground = Palette.TextDim, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 0, 0) });
-        radio.Content = content;
+        radio.Content = title;
+        if (about is not null) radio.ToolTip = Tip(about);
         radio.GroupName = "display";
-        radio.Margin = new Thickness(0, 4, 0, 8);
+        radio.Margin = new Thickness(0, 4, 0, 4);
     }
 
     private static UIElement Bullets(params string[] lines)

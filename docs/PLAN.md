@@ -68,7 +68,7 @@ switched on; it was removed on 2026-12-13.)
 - Panels are positioned relative to the game window and move with it. They are hidden when the game is not in front.
 - Edit mode (tray icon, or Ctrl+Shift+F10): panels get a border and can be dragged, and you can show or hide each one.
   Leaving edit mode saves the layout.
-- The main window's tabs: Overview, Maps, History, Goals, Prices and Settings (see ROADMAP, step 5).
+- The main window's tabs: Overview, Maps, History, Goals, Timers, Prices, Hotkeys and Settings (see ROADMAP, step 5).
 
 ## Findings from the screenshots so far
 

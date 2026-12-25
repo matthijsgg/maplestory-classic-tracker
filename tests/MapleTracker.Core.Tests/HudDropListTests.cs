@@ -7,10 +7,22 @@ public class HudDropListTests
 {
     private static readonly DateTimeOffset T0 = new(2026, 12, 23, 12, 0, 0, TimeSpan.Zero);
 
-    private static DropLine Drop(string item, long count, bool known = true) => new(item, count, null, null) { Known = known };
+    private static DropLine Drop(string item, long count, bool known = true, long? value = null) =>
+        new(item, count, null, null, Value: value) { Known = known };
 
     [Fact]
-    public void Rows_are_the_most_picked_up_first_and_the_rest_is_counted()
+    public void Rows_are_the_most_valuable_first_and_unpriced_items_last()
+    {
+        var hud = new HudDropList().Update(
+            [Drop("Horny Mushroom Cap", 23, value: 460), Drop("Firewood", 40), Drop("Opal Ore", 1, value: 1000), Drop("Quest Item", 2, value: 0), Drop("Wild Boar Tooth", 50)],
+            T0, maxRows: 4);
+
+        Assert.Equal(["Opal Ore", "Horny Mushroom Cap", "Quest Item", "Wild Boar Tooth"], hud.Rows.Select(r => r.Item));
+        Assert.Equal(1, hud.MoreItems);
+    }
+
+    [Fact]
+    public void Unpriced_rows_are_the_most_picked_up_first_and_the_rest_is_counted()
     {
         var list = new HudDropList();
         var hud = list.Update([Drop("Blue Potion", 3), Drop("Horny Mushroom Cap", 23), Drop("Orange Potion", 5), Drop("Firewood", 1)], T0, maxRows: 3);
@@ -86,7 +98,7 @@ public class HudDropListTests
     }
 
     [Fact]
-    public void A_new_item_is_lit_and_shown_even_below_the_most_picked_up()
+    public void A_new_item_is_lit_and_shown_even_below_the_top_rows()
     {
         var list = new HudDropList();
         list.Update([Drop("Horny Mushroom Cap", 23), Drop("Orange Potion", 5)], T0, maxRows: 2);

@@ -124,7 +124,7 @@ version, the small download for installed copies. Tags must be plain versions (`
   it wasn't running), it asks you to check it. *Keep each map's stats per level* (on by default) gives a map a
   separate line for each level played there; off, one line per map per session.
 - **Timers** count EXP, kills, mesos, items and profit only while they run, e.g. one per training spot or buff.
-  There are none at first: add up to five, rename or remove them in main window → *Settings* → *Timers*. Start, pause and
+  There are none at first: add up to five, rename or remove them in main window → *Timers*. Start, pause and
   reset them on the Overview page, in the stats window, the tray menu, or with hotkeys. Resetting the session doesn't reset them.
 - **Mesos picked up** come from the "You have gained mesos" messages. A message missed now and then is filled in
   when you open the inventory: if the meso count rose a little more than the messages since the last look add up to,
@@ -178,7 +178,7 @@ version, the small download for installed copies. Tags must be plain versions (`
   `stream.txt` and `stream.html` in the data folder's `stream` folder once a second, for OBS. Use `stream.html` as a
   Browser source (local file; `?row` for one line, `?size=20`, `?bare`) or `stream.txt` as a Text source read from a
   file. The panels can stay hidden from capture.
-- **Hotkeys** (main window → *Settings* → *Hotkeys*): click a box and press a combination, for arranging, resetting the session,
+- **Hotkeys** (main window → *Hotkeys*): click a box and press a combination, for arranging, resetting the session,
   showing/hiding the panels, compact on/off, auto-pause on/off, the stats window, the rate window, and starting/pausing or resetting
   each timer. Only the first two have a key at first. A combination needs Ctrl, Alt, Shift or Win (F1–F12 may go
   without), two actions can't share one, and one another program already has is marked "in use by another program".

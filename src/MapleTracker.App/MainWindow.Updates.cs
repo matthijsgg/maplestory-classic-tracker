@@ -7,14 +7,13 @@ using MapleTracker.Core.Updates;
 namespace MapleTracker.App;
 
 /// <summary>
-/// Settings → Updates (and the header's "Update to vX" button): which version this is, whether a newer one is out, the switch for looking automatically (applies at
-/// once), "Check now", and what is sent. A new version is offered in <see cref="UpdateWindow"/>.
+/// Settings → Updates (and the header's "Update to vX" button): which version this is, whether a newer one is out, the switch for looking automatically, "Check now", and what is sent. A new version is offered in <see cref="UpdateWindow"/>.
 /// </summary>
 internal sealed partial class SettingsWindow
 {
     private readonly TextBlock _updateStatus = new() { FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 4) };
     private readonly TextBlock _updateDetail = new() { Foreground = Palette.TextDim, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 8) };
-    private readonly CheckBox _updateAuto = new() { Content = "Look for a new version at start and every 12 hours (applies at once)", Margin = new Thickness(0, 4, 0, 10) };
+    private readonly CheckBox _updateAuto = new() { Content = "Look for a new version at start and every 12 hours", Margin = new Thickness(0, 4, 0, 10) };
     private readonly Button _updateCheck = new() { Content = "Check now", Margin = new Thickness(0, 0, 8, 0) };
     private readonly Button _updateShow = new() { Content = "Update…", Style = Theme.Style("AccentButton"), Margin = new Thickness(0, 0, 8, 0) };
 
@@ -38,15 +37,7 @@ internal sealed partial class SettingsWindow
         buttons.Children.Add(releases);
         var status = Card(null, null, _updateStatus, _updateDetail, _updateAuto, buttons);
 
-        var how = Card("How updating works", null, Bullets(
-            "when a new version is out, MapleTracker asks: Update now, When I close MapleTracker, Not now, or Skip this version",
-            "Update now downloads the update, closes MapleTracker and opens the new version a few seconds later; the session is " +
-            "saved to History first",
-            "When I close MapleTracker downloads it now and installs it when you exit",
-            "nothing is downloaded until you choose to update; the update is checked against the release's checksums before it's installed",
-            "your settings and data are in the data folder, not next to the program, so they are kept",
-            "a copy that wasn't installed with MapleTracker-win-Setup.exe can't update itself: it opens the release page instead"));
-        var network = Card("What is sent", null, Bullets(
+        var network = Card(null, null, Bullets(
             $"one GET request to api.github.com for this project's newest release, with a User-Agent naming this program; no key and nothing about you",
             "at start and every 12 hours while it's ticked, and when you click Check now",
             "when you update: GET requests for that release's files from github.com (which sends the download on to " +
@@ -54,7 +45,7 @@ internal sealed partial class SettingsWindow
             "draft and pre-release versions are never offered"));
 
         UpdateUpdateControls();
-        return [status, Details("How updating works, and what is sent", how, network)];
+        return [status, Details("What is sent", network)];
     }
 
     /// <summary>A check finished, or a setting changed.</summary>
