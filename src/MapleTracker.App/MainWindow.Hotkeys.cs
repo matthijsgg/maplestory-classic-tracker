@@ -84,12 +84,7 @@ internal sealed partial class SettingsWindow
         }
 
         var card = Card(null, null, grid);
-        var rules = Card("Rules", null, Bullets(
-            "Use Ctrl, Alt, Shift or Win with a key. Only F1–F12 work on their own: a single letter would fire while you type in chat.",
-            "Two actions can't have the same combination.",
-            "If another program already uses a combination, Windows doesn't let MapleTracker have it: the row then says so, and the other hotkeys still work.",
-            "MapleTracker only asks Windows to tell it when these combinations are pressed. It doesn't read other keys and never sends keys to the game."));
-        return [card, Details("Rules for hotkeys", rules)];
+        return [card];
     }
 
     private void RecordHotkey(string id, TextBox box, KeyEventArgs e, ref string? before)

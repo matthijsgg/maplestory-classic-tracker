@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Windows;
 using System.Windows.Controls;
@@ -13,10 +14,10 @@ internal static class ReleaseNotesView
 {
     private static readonly FontFamily Mono = new("Consolas");
 
-    public static UIElement Build(string markdown, double maxHeight)
+    public static UIElement Build(IReadOnlyList<NoteBlock> blocks, double maxHeight)
     {
         var stack = new StackPanel();
-        foreach (var block in ReleaseNotes.Parse(markdown)) stack.Children.Add(Block(block, first: stack.Children.Count == 0));
+        foreach (var block in blocks) stack.Children.Add(Block(block, first: stack.Children.Count == 0));
         return new Border
         {
             Background = Palette.Input,

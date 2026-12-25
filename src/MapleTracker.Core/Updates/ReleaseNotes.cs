@@ -19,6 +19,17 @@ public sealed record NoteBlock(NoteBlockKind Kind, IReadOnlyList<NoteSpan> Spans
 /// </summary>
 public static partial class ReleaseNotes
 {
+    /// <summary>
+    /// The notes for someone who has MapleTracker already: without the "New here?" paragraph the release workflow puts
+    /// first, which says how to install it.
+    /// </summary>
+    public static IReadOnlyList<NoteBlock> ForUpdate(string markdown)
+    {
+        var blocks = Parse(markdown);
+        return blocks is [{ Kind: NoteBlockKind.Paragraph, Spans: [var first, ..] }, ..] &&
+               first.Text.StartsWith("New here?", StringComparison.Ordinal) ? blocks.Skip(1).ToList() : blocks;
+    }
+
     public static IReadOnlyList<NoteBlock> Parse(string markdown)
     {
         var blocks = new List<NoteBlock>();

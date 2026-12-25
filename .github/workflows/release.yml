@@ -69,6 +69,5 @@ jobs:
           body: |
             **New here?** Download **MapleTracker-win-Setup.exe** below and run it. It installs MapleTracker for your Windows account (no admin rights needed) and adds it to the Start menu.
             Rather not install? Download **MapleTracker-win-Portable.zip**, unzip it anywhere and run MapleTracker.exe.
-            The `.nupkg` and `.json` files are for the updater: you don't need them.
           generate_release_notes: true
           overwrite_files: true

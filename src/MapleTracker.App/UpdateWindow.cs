@@ -77,7 +77,7 @@ internal sealed class UpdateWindow : Window
         stack.Children.Add(head);
         stack.Children.Add(_intro);
 
-        if (!string.IsNullOrWhiteSpace(release.Notes)) _notes.Children.Add(ReleaseNotesView.Build(release.Notes, maxHeight: 260));
+        if (ReleaseNotes.ForUpdate(release.Notes) is { Count: > 0 } notes) _notes.Children.Add(ReleaseNotesView.Build(notes, maxHeight: 260));
         stack.Children.Add(_notes);
 
         var bar = new Border { Height = 6, CornerRadius = new CornerRadius(3), Background = Palette.Input, ClipToBounds = true };

@@ -94,7 +94,7 @@ internal sealed partial class SettingsWindow
         StyleCard(_mapLevelPrompt);
         _mapLevelPrompt.BorderBrush = Palette.Accent;
 
-        var levels = new StackPanel { Orientation = Orientation.Horizontal };
+        var levels = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 10) };
         levels.Children.Add(new TextBlock { Text = "Levels", Foreground = Palette.TextDim, VerticalAlignment = VerticalAlignment.Center, Width = 70 });
         levels.Children.Add(_mapFrom);
         levels.Children.Add(new TextBlock { Text = "to", Foreground = Palette.TextDim, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 8, 0) });
@@ -154,9 +154,7 @@ internal sealed partial class SettingsWindow
         if (!_mapFrom.IsKeyboardFocused) _mapFrom.Text = from?.ToString(CultureInfo.InvariantCulture) ?? "";
         if (!_mapTo.IsKeyboardFocused) _mapTo.Text = to?.ToString(CultureInfo.InvariantCulture) ?? "";
         _mapFrom.IsEnabled = _mapTo.IsEnabled = !m.AllLevels;
-        _mapFilterNote.Text = m.AllLevels ? "All levels, also data recorded before your level was set."
-            : from is null && to is null ? "Set your level to compare maps at your level; until then all levels are shown."
-            : "";
+        _mapFilterNote.Text = m.AllLevels ? "All levels, also data recorded before your level was set." : "";
         _mapFilterNote.Visibility = _mapFilterNote.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
 
         var history = _host.History();

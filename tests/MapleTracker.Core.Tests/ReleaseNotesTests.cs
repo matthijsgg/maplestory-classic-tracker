@@ -27,6 +27,14 @@ public class ReleaseNotesTests
     }
 
     [Fact]
+    public void An_update_leaves_out_how_to_install_but_nothing_else()
+    {
+        Assert.Equal(["What's Changed"], ReleaseNotes.ForUpdate("**New here?** Download it.\nRather not?\n\n## What's Changed").Select(Text));
+        Assert.Equal(["Fixes.", "New"], ReleaseNotes.ForUpdate("Fixes.\n\n## New").Select(Text));
+        Assert.Empty(ReleaseNotes.ForUpdate(""));
+    }
+
+    [Fact]
     public void Lists_nest_and_keep_their_numbers()
     {
         var blocks = ReleaseNotes.Parse("- one\n  - two\n1. first\n2. second");

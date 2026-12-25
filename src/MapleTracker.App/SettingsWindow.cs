@@ -499,8 +499,7 @@ internal sealed partial class SettingsWindow : Window
         }
         else
         {
-            _footerText.Text = "Closing exits MapleTracker; minimize to keep tracking.";
-            _footerText.Foreground = Palette.TextMuted;
+            _footerText.Text = "";
         }
     }
 
@@ -1265,7 +1264,7 @@ internal sealed partial class SettingsWindow : Window
             : unchanged && _host.Level.NeedsCheck
                 ? ("Check your level: the EXP needed for it doesn't match what MapleTracker saw before, so a level-up " +
                    "may have happened while it wasn't running. Correct it and save, or confirm it.", Palette.Bad)
-            : typed is null ? ("Not set yet: it is read from the status bar once the game is in front.", Palette.TextMuted)
+            : typed is null ? ("Not set yet", Palette.TextMuted)
             : unchanged && _host.Level.FromScreen ? ("✓ Read from the game's status bar.", Palette.Good)
             : !unchanged && _host.Level.FromScreen ? ("The game's status bar shows another level; it will set it back " +
                                                       "while it can be read.", Palette.Warn)
