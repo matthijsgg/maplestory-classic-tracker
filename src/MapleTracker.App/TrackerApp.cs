@@ -566,7 +566,7 @@ internal sealed class TrackerApp : Application
             mesos = s.Mesos,
             drops = s.Drops,
             kills = s.Kills is { } k
-                ? new { k.Seen, k.EstimatedMissed, k.Exp, k.OtherExp, k.OverCountedExp, k.BonusUnread, k.Party, k.MobsDoNotFit, k.Lines }
+                ? new { k.Seen, k.EstimatedMissed, k.Exp, k.OtherExp, k.OverCountedExp, k.BonusUnread, k.MissedUnknown, k.Party, k.MobsDoNotFit, k.Lines }
                 : null,
             map = s.MapName,
             idle = s.Idle,

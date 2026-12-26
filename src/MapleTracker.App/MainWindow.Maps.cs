@@ -174,7 +174,7 @@ internal sealed partial class SettingsWindow
             var levels = r.LevelLow is { } lo && r.LevelHigh is { } hi ? lo == hi ? $"{lo}" : $"{lo}–{hi}" : "–";
             AddMapRow(TierBadge(r.Tier), name,
                 Cell(levels),
-                Cell(r.ExpPerHour > 0 ? Format.Compact(r.ExpPerHour) : "–", bold: !m.ShowMesos),
+                Cell(r.ExpPerHour > 0 ? Format.Exp(r.ExpPerHour, r.ExpApproximate) : "–", bold: !m.ShowMesos),
                 Cell(Format.Compact(r.MesosPerHour), bold: m.ShowMesos),
                 Cell(r.KillsPerHour > 0 ? Format.Compact(r.KillsPerHour) : "–"),
                 Cell(Hours(r.PlayTime)));
@@ -195,7 +195,9 @@ internal sealed partial class SettingsWindow
             notes.Add($"{Hours(result.LeftOutNoLevel)} h played without a known level is left out (from before your level was set). " +
                       "Tick \"All levels\" to include it.");
         if (result.Ranked.Any(r => r.Approximate))
-            notes.Add("≈ includes sessions from older versions, which only saved the last map of each session.");
+            notes.Add("≈ after a map's name: includes sessions from older versions, which only saved the last map of each session.");
+        if (result.Ranked.Any(r => r.ExpApproximate))
+            notes.Add("≈ before EXP/h: worked out from the bar's percentage, which is all the game shows from about level 57.");
         if (result.Ranked.Any(r => r.IncludesCurrent)) notes.Add("● includes the running session.");
         if (history.SkippedLines > 0) notes.Add($"{history.SkippedLines} line(s) of sessions.jsonl couldn't be read and are skipped.");
         _mapNotes.Text = string.Join("\n", notes);

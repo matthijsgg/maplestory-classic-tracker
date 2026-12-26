@@ -115,6 +115,12 @@ public sealed record KillStats(
     /// <summary>Party bonus EXP the bar showed without a bonus line read for it (reader gaps).</summary>
     public long BonusUnread { get; init; }
 
+    /// <summary>
+    /// For some of the kills the bar showed only a percentage. What was missed then isn't known:
+    /// <see cref="EstimatedMissed"/>, <see cref="OtherExp"/> and <see cref="BonusUnread"/> are only of the rest.
+    /// </summary>
+    public bool MissedUnknown { get; init; }
+
     /// <summary>How many times the bar showed a party bonus whose line wasn't read.</summary>
     public long BonusUnreadCount { get; init; }
 
@@ -271,6 +277,24 @@ public sealed class KillTracker(TimeProvider? time = null)
 
     private long _bonusUnreadExp;
 
+    private bool _barIsExact = true;
+
+    /// <summary>
+    /// The status bar shows the exact EXP. While it shows only a percentage (from about level 57) messages wait for nothing:
+    /// what the bar doesn't confirm is then no misread, and missed kills and unread bonuses aren't known.
+    /// </summary>
+    public bool BarIsExact
+    {
+        get => _barIsExact;
+        set
+        {
+            if (_barIsExact == value) return;
+            Settle(_time.GetUtcNow());
+            _barIsExact = value;
+            _messageCredit.Clear();
+        }
+    }
+
     /// <summary>One EXP message read from the pickup log: one kill.</summary>
     /// <param name="bonus">The party bonus line read with it; 0 when known to have none; null when not known (yet).</param>
     /// <param name="partner">A party member's kill: its EXP line was yellow. Always shared.</param>
@@ -283,7 +307,7 @@ public sealed class KillTracker(TimeProvider? time = null)
         var kill = new KillRecord(m, now, exp)
         {
             Bonus = bonus, Partner = partner,
-            LitOthers = PanelLitOthers(now), Members = PanelMembers(now), NoPanel = PanelAbsent(now),
+            BarExact = _barIsExact, LitOthers = PanelLitOthers(now), Members = PanelMembers(now), NoPanel = PanelAbsent(now),
         };
         if (bonus is > 0 || partner) PartyProven(now);
         m.Kills.Add(kill);
@@ -453,7 +477,7 @@ public sealed class KillTracker(TimeProvider? time = null)
             var (names, multiplier) = PartyNaming.Identify(m.Kills, mobs);
             var one = mobs.Select(x => x.Name).ToHashSet(); // "X or Y" is no one monster
             maps.Add(new MapKillLog(m.Name, multiplier,
-                m.Kills.Select((k, i) => new NamedKill(k.At, names[i].Mob is { } mob && one.Contains(mob) ? mob : null, k.Regime)).ToList(),
+                m.Kills.Select((k, i) => new NamedKill(k.At, names[i].Mob is { } mob && one.Contains(mob) ? mob : null, k.Regime, k.BarExact)).ToList(),
                 m.Misses.ToList()));
         }
         return maps;
@@ -521,6 +545,7 @@ public sealed class KillTracker(TimeProvider? time = null)
             BonusUnreadCount = BonusUnreadCount,
             PartyBonusExp = _maps.Values.Sum(m => m.Kills.Sum(k => k.Bonus ?? 0)) + _orphanBonusExp,
             PartnerKills = partnerKills,
+            MissedUnknown = _maps.Values.Any(m => m.Kills.Any(k => !k.BarExact)),
             OwnKills = own,
             PartyKillsPerHour = PerHour(total - own),
             MobsDoNotFit = misfits,
@@ -648,7 +673,7 @@ public sealed class KillTracker(TimeProvider? time = null)
             }
             node = previous;
         }
-        if (rest > 0) _messageCredit.AddLast((now, rest));
+        if (rest > 0 && _barIsExact) _messageCredit.AddLast((now, rest));
     }
 
     private void Settle(DateTimeOffset now)
@@ -878,6 +903,9 @@ internal sealed class KillRecord(KillTracker.MapKills owner, DateTimeOffset at, 
 
     /// <summary>A party member's kill: its EXP line was yellow.</summary>
     public bool Partner { get; init; }
+
+    /// <summary>The status bar showed the exact EXP at the kill, so a missed one around it would have been noticed.</summary>
+    public bool BarExact { get; init; } = true;
 
     /// <summary>The party bonus; 0 when known to have none; null when not known.</summary>
     public long? Bonus { get; set; }

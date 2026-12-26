@@ -334,6 +334,7 @@ internal sealed partial class SettingsWindow : Window
         // The level was read from the screen (or counted up): show it, unless something here is being edited.
         if (_host.Level.Level != _loadedLevel && !_level.IsKeyboardFocused && !IsDirty(commitGridEdit: false)) LoadValues();
         if (!IsVisible || WindowState == WindowState.Minimized) return;
+        UpdateLevelNote(); // the level boxes may start to disagree while playing
         switch (SelectedTab)
         {
             case "Overview":
@@ -1261,6 +1262,9 @@ internal sealed partial class SettingsWindow : Window
         _levelConfirm.Visibility = unchanged && _host.Level.NeedsCheck ? Visibility.Visible : Visibility.Collapsed;
         (_levelNote.Text, _levelNote.Foreground) =
             !valid ? ("Enter a level from 1 to 250, or leave it empty.", Palette.Bad)
+            : unchanged && _host.Level is { NeedsCheck: true, ScreenDisagrees: { } shown }
+                ? ($"Check your level: the game's status bar seems to show {shown}. From about level 57 EXP is worked out from " +
+                   "your level, so none is counted until you correct it and save, or confirm it.", Palette.Bad)
             : unchanged && _host.Level.NeedsCheck
                 ? ("Check your level: the EXP needed for it doesn't match what MapleTracker saw before, so a level-up " +
                    "may have happened while it wasn't running. Correct it and save, or confirm it.", Palette.Bad)

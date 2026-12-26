@@ -121,8 +121,14 @@ version, the small download for installed copies. Tags must be plain versions (`
 - **Your level** is read from the status bar (the orange boxes next to "LV.") while the game is in front, and
   sessions are saved with it. If it can't be read, type it in *Settings* → *Display*: MapleTracker then adds one at
   every level-up it sees, and if the EXP needed for your level doesn't match what it saw before (you levelled while
-  it wasn't running), it asks you to check it. *Keep each map's stats per level* (on by default) gives a map a
-  separate line for each level played there; off, one line per map per session.
+  it wasn't running), it asks you to check it. From level 55 it also asks when the level read is neither the one it
+  knew nor the next: some digits aren't confirmed yet, and there EXP depends on the level.
+  *Keep each map's stats per level* (on by default) gives a map a separate line for each level played there; off, one line per map per session.
+- **From about level 57** (when a level needs 1M EXP or more) the game's EXP bar shows only a percentage. EXP is then that
+  percentage of what your level needs (NiaDB's EXP table), refined by the EXP messages in between, and marked "≈"
+  everywhere, also in the saved sessions. It needs your level: while that isn't certain you see % of a level per hour and
+  a note to set or check it. Missed kills and unread party bonuses can't be told from such a bar, so they aren't estimated.
+  A drop, or a jump of more than 1%, counts once the next change (or the level boxes) confirms it.
 - **Timers** count EXP, kills, mesos, items and profit only while they run, e.g. one per training spot or buff.
   There are none at first: add up to five, rename or remove them in main window → *Timers*. Start, pause and
   reset them on the Overview page, in the stats window, the tray menu, or with hotkeys. Resetting the session doesn't reset them.
@@ -261,8 +267,9 @@ version, the small download for installed copies. Tags must be plain versions (`
 | Game window detection (process name or title, browsers excluded) | Works (tested with a stand-in window) |
 | Screen capture of the game window only, overlay excluded | Works (checked: a panel changes 0 captured pixels). Earlier builds did *not* exclude the panels (they covered the pickup log); diag.log now lists any overlay window Windows refuses to hide (`overlayInCapture`) |
 | **EXP, HP, MP from the status bar** | Works on all 16 usable screenshots (8 live Classic frames at 1366×768, 4 at 1920×1080), with English and Dutch Windows OCR. This includes 2 old-GMS screenshots the digit templates were *not* built from (one HP digit misread there, EXP exact) |
-| EXP/hour, time to level, level-ups, deaths | Works (unit tests). EXP needed per level is learned from the screen, so no EXP table is needed. A reading whose EXP and % disagree (a misread digit) is never counted as a gain. No rate is shown for the first minute |
+| EXP/hour, time to level, level-ups, deaths | Works (unit tests). EXP needed per level is learned from the screen, so no EXP table is needed while the bar shows the number. A reading whose EXP and % disagree (a misread digit) is never counted as a gain. No rate is shown for the first minute |
 | Overlay panels, arrange mode, tray, settings | Works (end-to-end run against a screenshot) |
+| EXP from level 57 (percentage only) | Works in tests and simulations (an hour at level 60 within 1%). Not seen on a real level 57+ screen yet: the exact text and the level it starts at come from another tracker |
 | Pickup log (mesos, EXP, items) | Reads live Classic lines at 1366×768 with its own glyph reader (Windows OCR can't read this pixel font), also over grass and hay. Knows every letter and digit: the log is Arial 12px, so the characters no screenshot showed yet are drawn in that font (`Calibrate build-pickup`). Over near-white clouds some capitals (W, N, A) break apart and show as `?`; such item lines still count. Lines with scenery right in front of them can be missed. A fixed word with one unreadable letter ("rece?ved") still counts; an unreadable amount never does. At 1920×1080: about 3 in 4 of the lines read at 1366×768 (tested on live frames stretched the way the game does) |
 | Character level (the "LV." boxes) | Works on 7 live Classic frames (levels 22 and 25, also in the 1920×1080 mode) and a level-100 screenshot. Digits 0, 1, 2, 3 and 5 are checked against screenshots; 4, 6, 7, 8 and 9 are drawn in the same style and not confirmed yet. A digit that fits no template is never guessed: the level then stays as typed or counted, and diagnostics save a screenshot (`level-unknown-digit`) |
 | Inventory meso count | Works on 3 live Classic frames (1366×768), English and Dutch OCR |

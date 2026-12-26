@@ -10,6 +10,12 @@ public static class ExpTable
     /// <summary>The highest level the table goes to.</summary>
     public const int MaxLevel = 100;
 
+    /// <summary>
+    /// The least a level needs for the status bar to show only a percentage. That starts at about 1M (level 57: 1,031,036);
+    /// this is a little lower, as where exactly isn't confirmed. A bar without a number at a lower level is no such bar.
+    /// </summary>
+    public const long MinPercentOnly = 900_000;
+
     // EXP from level i + 1 to i + 2.
     private static readonly long[] Need =
     [
