@@ -1,3 +1,5 @@
+using MapleTracker.Core.Party;
+
 namespace MapleTracker.Core.Tracking;
 
 /// <summary>
@@ -115,7 +117,8 @@ internal static class KillRegimes
 
     /// <summary>
     /// A new episode starts at the first shared kill after a non-shared one, when the party's size changes, and when
-    /// the bonus read from the yellow lines changes by a step (+5%).
+    /// the bonus read from the yellow lines changes by a step (+5%). With all levels known it starts when any level changes or
+    /// someone comes or goes instead: the bonus also changes with who hit the monster, which says nothing about the levels.
     /// </summary>
     private static void NumberEpisodes(IReadOnlyList<KillRecord> kills)
     {
@@ -123,6 +126,8 @@ internal static class KillRegimes
         var inShared = false;
         int? members = null;
         double? ratio = null;
+        FillUnreadLevels(kills);
+        PartyLevels? levels = null;
         foreach (var k in kills)
         {
             if (k.Regime != KillRegime.Shared)
@@ -131,7 +136,8 @@ internal static class KillRegimes
                 k.Episode = 0;
                 continue;
             }
-            var next = !inShared;
+            var next = !inShared || !PartyLevels.Same(levels, k.Levels);
+            levels = k.Levels;
             if (k.Members is { } mem)
             {
                 if (members is { } before && mem != before) next = true;
@@ -140,7 +146,7 @@ internal static class KillRegimes
             if (k is { Bonus: > 0, BonusInferred: false } && k.Amount >= PartyNaming.MinShareForRatio)
             {
                 var step = Math.Round(k.Bonus.Value / (double)k.Amount * 20) / 20;
-                if (ratio is { } r && Math.Abs(step - r) >= 0.05 - 1e-9) next = true;
+                if (levels is null && ratio is { } r && Math.Abs(step - r) >= 0.05 - 1e-9) next = true;
                 ratio = step;
             }
             if (next)
@@ -152,6 +158,28 @@ internal static class KillRegimes
             }
             inShared = true;
             k.Episode = episode;
+        }
+    }
+
+    /// <summary>
+    /// Kills made while the panel couldn't be read (the inventory over it) get the levels known before and after, when those
+    /// are the same. Otherwise somebody came, went or levelled at an unknown kill: their levels stay unknown.
+    /// </summary>
+    private static void FillUnreadLevels(IReadOnlyList<KillRecord> kills)
+    {
+        PartyLevels? before = null;
+        for (var i = 0; i < kills.Count; i++)
+        {
+            if (!kills[i].LevelsUnread)
+            {
+                before = kills[i].Levels;
+                continue;
+            }
+            var end = i;
+            while (end < kills.Count && kills[end].LevelsUnread) end++;
+            var levels = end < kills.Count && PartyLevels.Same(before, kills[end].Levels) ? before : null;
+            for (; i < end; i++) kills[i].Levels = levels;
+            i--;
         }
     }
 }

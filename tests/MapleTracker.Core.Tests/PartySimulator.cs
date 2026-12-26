@@ -53,7 +53,7 @@ internal sealed class PartySimulator(FakeTimeProvider time, KillTracker tracker,
 {
     private readonly Random _rng = new(seed);
 
-    public int MyLevel { get; init; } = 25;
+    public int MyLevel { get; set; } = 25;
     public int PartnerLevel { get; init; } = 25;
     public double BonusRatio { get; init; } = 0.1;
 
@@ -61,10 +61,16 @@ internal sealed class PartySimulator(FakeTimeProvider time, KillTracker tracker,
     public int Members { get; init; } = 2;
 
     /// <summary>The other members' real levels; null: <see cref="Members"/> − 1 of <see cref="PartnerLevel"/>. Needs <see cref="PartnerKills"/>.</summary>
-    public IReadOnlyList<int>? OtherLevels { get; init; }
+    public IReadOnlyList<int>? OtherLevels { get; set; }
 
     /// <summary>Which of <see cref="OtherLevels"/> are AFK (lit, but not eligible) in the next stretch. At least one must not be.</summary>
     public IReadOnlyCollection<int> AfkOthers { get; set; } = [];
+
+    /// <summary>
+    /// The others' levels as the roster has them (null: not known), which may be wrong; the panel then says who is who.
+    /// Null: the panel gives only counts, as before the roster.
+    /// </summary>
+    public IReadOnlyList<int?>? KnownLevels { get; set; }
 
     /// <summary>Chance that you do all the damage on a kill of yours.</summary>
     public double OneShots { get; init; }
@@ -88,11 +94,11 @@ internal sealed class PartySimulator(FakeTimeProvider time, KillTracker tracker,
         {
             var mob = mobs[_rng.Next(mobs.Count)];
             var party = OtherLevels?.Count + 1 ?? Members;
-            tracker.PartyPanel(phase switch
+            var lit = phase == PartyPhase.Away ? 1 : party;
+            tracker.PartyPanel(phase == PartyPhase.NoParty ? null : new PartyPanelState(party, lit)
             {
-                PartyPhase.NoParty => null,
-                PartyPhase.Away => new PartyPanelState(party, 1),
-                _ => new PartyPanelState(party, party),
+                YourLevel = MyLevel,
+                Others = KnownLevels?.Select((level, m) => new PartyMemberState($"id{m}", lit > 1, level)).ToList(),
             });
 
             long share, bonus;

@@ -1,8 +1,8 @@
 # Honest party stats: plan
 
 Builds on [PARTY-EXP-PLAN.md](PARTY-EXP-PLAN.md) (how shared EXP is recognised today). That plan estimates the party's levels from the
-EXP amounts. This one **knows** them: your level, and each member's name and level. Status: P1 (the maths) is built and tested with
-the simulator, not yet used by the app or checked against a real session.
+EXP amounts. This one **knows** them: your level, and each member's name and level. Status: P1 (the maths) and P2 (members and
+levels) are built and tested with the simulator, not yet connected to the panel reader or checked against a real session.
 
 ## What the player gets
 
@@ -115,8 +115,31 @@ the true damage share lay within the margin in 97–100 of 100 seeds. You 40, pa
   5, and mostly outside the margin. 1 off is never reported there and costs under 1 point. **For P4:** in a party of 3+, mark the figure "≈" without a ± until about 120 kills.
 
 **P2. Members.** The roster file, and `r` from known levels in place of `PlausibleR`; the estimate stays for unknown members and mixes with known ones. Include level changes.
-Done when the simulator shows no more wrong names than today for sizes 2–6 and fewer "X or Y", all `PartyKillTests` pass, and without
-levels nothing changes.
+Done when the simulator shows no more wrong names than today for sizes 2–6, more kills with one name and fewer without any, all `PartyKillTests`
+pass, and without levels nothing changes. (First version: "and fewer X or Y". That can't be met honestly, see below.)
+
+*Built (2026-12-26):* `PartyRoster` (who, and their level), `PartyLevels` (who can have been eligible), `PartyStretch` (what `PartyShare.Totals` takes) and
+`PartyLevelCheck` (does a level still fit). In the simulator (you 25, others 28, 24, 31, 26 and 33; four lists of 2–7 mobs of 10–200 EXP, 20 runs of 160 kills each):
+
+| Members | One name, today → known levels | "X or Y" | No name | Wrong names, of 12,800 |
+|---|---|---|---|---|
+| 2 | 32% → 60% | 32% → 38% | 36% → 3% | 7 → 0 |
+| 3 | 16% → 29% | 31% → 40% | 53% → 31% | 0 → 0 (one AFK half the time: 232 → 0) |
+| 4 | 15% → 23% | 24% → 26% | 61% → 51% | 0 → 0 (36 → 0) |
+| 5 | 12% → 18% | 15% → 33% | 73% → 49% | 2 → 0 (29 → 0) |
+| 6 | 12% → 20% | 15% → 25% | 73% → 55% | 0 → 0 (27 → 0) |
+
+- **"X or Y" goes up** where kills had no name before. In parties of 5 and 6 with only two mobs (40 and 70 EXP) it also takes from the single names (46% → 39%, 45% → 37%).
+  Today's estimate takes one r for the whole stretch there, and is sometimes wrong when someone goes AFK (27–28 of 3,200).
+- **Every set of lit members counts for a name**, also those the kills around speak against. Leaving those out gives about 5 points more single names, but also
+  wrong ones whenever someone is AFK for only a few kills, which leaves no trace. The stretches do narrow the sets, over 20 kills in a row.
+- **A level more than known is allowed for in names**: nobody sees at once that a member levelled, and with the exact level one level more gave up to 9% wrong names
+  on one of the lists. A level further off can still give wrong names until the check below notices: over the same lists 2% of a duo's kills when 2 too low, 6% when 4 too
+  low, under 1% when 1 too high.
+- **One unknown member on the map**: the estimate, as today. The known levels rule nothing out then, since each of them may be AFK and the unknown one can have any level.
+- **Stale levels**: in a duo on 200 EXP mobs 1, 3 or 5 levels more were found right in 59–60 of 60 runs after 60 kills. With smaller or mixed mobs several levels often fit: then the
+  player is asked. In a party of 3+ any member can be the one, so there it nearly always asks. With 10–42 EXP mobs a few levels don't show at all (nor do they change names).
+  In 1,800 runs with right levels there were 2 false alarms (party of 4, mixed mobs), and a wrong level was only inferred once in 9,000 other runs, for a level typed too high.
 
 **P3. Recognition.** From each `PartyPanelRow`, cut the name, make it independent of the background (the map shows through) and of grey (member away),
 and compare. Unsure is "unknown", never the nearest. Done when the same name matches over different backgrounds, lit and grey, and similar names (Bo / B0) don't.

@@ -175,11 +175,17 @@ public static class PartyShare
         {
             var members = Enumerable.Range(0, litLevels.Count).Where(i => (mask & (1 << i)) != 0).ToList();
             var r = R(yourLevel, members.Select(i => litLevels[i]));
-            var misfits = known.Count(k => !Fits(k, r));
-            if (misfits <= MaxMisfits * known.Count) sets.Add(new EligibleSet(members, r, misfits, Floor(known, r)));
+            if (Judge(known, r) is { } fit) sets.Add(new EligibleSet(members, r, fit.Misfits, fit.Floor));
         }
         return sets.OrderBy(s => s.Floor switch { FloorSign.Seen => 0, FloorSign.None => 1, _ => 2 })
             .ThenBy(s => s.Members.Count).ToList();
+    }
+
+    /// <summary>How well this r explains the kills (all with a known mob); null when over <see cref="MaxMisfits"/> of them misfit.</summary>
+    internal static (int Misfits, FloorSign Floor)? Judge(IReadOnlyList<PartyKill> known, double r)
+    {
+        var misfits = known.Count(k => !Fits(k, r));
+        return misfits <= MaxMisfits * known.Count ? (misfits, Floor(known, r)) : null;
     }
 
     /// <summary>Totals of a stretch with one r.</summary>
