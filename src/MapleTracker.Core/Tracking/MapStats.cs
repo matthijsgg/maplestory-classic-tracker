@@ -34,6 +34,9 @@ public sealed record MapLine(
     long ItemsValue = 0,
     long ConsumablesValue = 0)
 {
+    /// <summary>Some of <see cref="Exp"/> was worked out from the bar's percentage (<see cref="ExpStats.Approximate"/>).</summary>
+    public bool ExpApproximate { get; init; }
+
     /// <summary>Mesos + items (as profit counts them) − potions, as the Maps tab counts a map's mesos.</summary>
     public long Profit(bool leaveOutConsumables) =>
         Mesos + ItemsValue - (leaveOutConsumables ? ConsumablesValue : 0) - PotionCost;
@@ -97,7 +100,7 @@ public sealed class MapStats(TimeProvider? time = null)
                 var potions = e.Potions.Sum(p => (prices.Get(p.Key)?.NpcBuyPrice ?? 0) * p.Value);
                 return new MapLine(e.Map, e.Level, e.ExpRequirement, e.PlayTime, e.Exp, e.Mesos, npc,
                     anyFm ? fm : null, potions, e.Kills, unpriced, consumablesNpc, anyConsumableFm ? consumablesFm : null,
-                    value, consumablesValue);
+                    value, consumablesValue) { ExpApproximate = e.ExpApproximate };
             })
             .OrderByDescending(l => l.PlayTime)
             .ToList();
@@ -109,6 +112,7 @@ public sealed class MapStats(TimeProvider? time = null)
         public long? ExpRequirement { get; set; }
         public TimeSpan PlayTime { get; set; }
         public long Exp { get; set; }
+        public bool ExpApproximate { get; set; }
         public long Mesos { get; set; }
         public long Kills { get; set; }
         public DropTracker Drops { get; } = new(time);

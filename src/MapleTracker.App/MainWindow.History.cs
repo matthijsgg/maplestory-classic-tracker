@@ -70,8 +70,8 @@ internal sealed partial class SettingsWindow
         var all = _histBars.SelectMany(b => b.Sessions).Distinct().ToList();
         var total = HistoryChart.Value(all, h.Metric);
         _histTotal.Text = h.Metric is HistoryMetric.ExpPerHour or HistoryMetric.MesosPerHour
-            ? $"Over the range: {MetricText(h.Metric, total)} · {all.Count} session{(all.Count == 1 ? "" : "s")}"
-            : $"Total: {MetricText(h.Metric, total)} · {all.Count} session{(all.Count == 1 ? "" : "s")}";
+            ? $"Over the range: {Approx(h.Metric, all)}{MetricText(h.Metric, total)} · {all.Count} session{(all.Count == 1 ? "" : "s")}"
+            : $"Total: {Approx(h.Metric, all)}{MetricText(h.Metric, total)} · {all.Count} session{(all.Count == 1 ? "" : "s")}";
         DrawHistory();
         ShowHistoryDetail();
     }
@@ -167,7 +167,7 @@ internal sealed partial class SettingsWindow
 
     private static string BarTip(HistoryBar b, HistoryMetric metric)
     {
-        var lines = new List<string> { BarLabel(b) + (b.IsCurrent ? " (running)" : ""), MetricText(metric, b.Value) };
+        var lines = new List<string> { BarLabel(b) + (b.IsCurrent ? " (running)" : ""), Approx(metric, b.Sessions) + MetricText(metric, b.Value) };
         if (b.Day is not null && b.Sessions.Count > 0) lines.Add($"{b.Sessions.Count} session{(b.Sessions.Count == 1 ? "" : "s")}");
         if (b.Maps.Count > 0) lines.Add(string.Join(", ", b.Maps.Take(3)) + (b.Maps.Count > 3 ? $" +{b.Maps.Count - 3} more" : ""));
         if (b.Sessions.Count == 0) lines.Add("not played");
@@ -175,6 +175,10 @@ internal sealed partial class SettingsWindow
             lines.Add("Profit as counted when saved (with \"Remove consumables from profit\" as it was then)");
         return string.Join("\n", lines);
     }
+
+    /// <summary>"≈ " before EXP of sessions where some of it was worked out from the bar's percentage.</summary>
+    private static string Approx(HistoryMetric metric, IEnumerable<SessionRecord> sessions) =>
+        metric is HistoryMetric.ExpGained or HistoryMetric.ExpPerHour && sessions.Any(s => s.ExpApproximate) ? "≈ " : "";
 
     private static string MetricText(HistoryMetric metric, double value) => metric switch
     {
@@ -204,7 +208,7 @@ internal sealed partial class SettingsWindow
         });
         var facts = new List<string>
         {
-            $"{Format.Compact(s.ExpGained)} EXP ({Format.Compact(s.ExpPerHour)}/h)",
+            $"{Format.Exp(s.ExpGained, s.ExpApproximate)} EXP ({Format.Compact(s.ExpPerHour)}/h)",
             $"{Format.Compact(s.MesosPickedUp)} mesos picked up",
             $"{Format.Compact(s.Profit)} profit",
         };
@@ -218,7 +222,7 @@ internal sealed partial class SettingsWindow
             _histDetail.Children.Add(SubHeading("Maps"));
             foreach (var m in maps.OrderByDescending(m => m.PlayMinutes))
                 _histDetail.Children.Add(Hint($"{m.Map}{(m.Level is { } lv ? $" (level {lv})" : "")}{(m.Approximate ? " ≈" : "")}: " +
-                                              $"{m.PlayMinutes:0} min, {Format.Compact(m.ExpGained)} EXP, {Format.Compact(m.MesosPickedUp)} mesos" +
+                                              $"{m.PlayMinutes:0} min, {Format.Exp(m.ExpGained, m.ExpApproximate)} EXP, {Format.Compact(m.MesosPickedUp)} mesos" +
                                               (m.Kills > 0 ? $", {Format.Number(m.Kills)} kills" : "")));
         }
         if (s.Drops is { Count: > 0 } drops)

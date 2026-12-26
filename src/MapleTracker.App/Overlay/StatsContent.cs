@@ -69,15 +69,16 @@ internal static class StatsContent
         // stats window says more (the session's rate, all three windows, kills to level).
         var expRows = new List<StatRow>
         {
-            StatRow.Hero(rate.Exp is > 0 and var expRate ? Format.Compact(expRate) : "–",
+            StatRow.Hero(ExpRate(rate, exp),
                 idle ? "/h · idle"
-                : $"/h · {RateSet.Short(w)}" + (window && w != RateWindow.Session && exp.PerHourSession > 0 ? $" · session {Format.Compact(exp.PerHourSession)}" : ""),
+                : $"/h · {RateSet.Short(w)}" + (window && w != RateWindow.Session && exp.PerHourSession > 0 ? $" · session {Format.Exp(exp.PerHourSession, exp.Approximate)}" : ""),
                 ExpInsight.Trend(exp, s.PlayTime, idle)),
         };
-        if (window) expRows.Add(StatRow.Stat("EXP/h", RatesText(rates, r => r.Exp)));
+        if (window) expRows.Add(StatRow.Stat("EXP/h", (exp.Approximate ? "≈ " : "") + RatesText(rates, r => r.Exp)));
+        if (exp.NeedsLevel) expRows.Add(StatRow.Note(NeedsLevelText(s)));
         if (trends && extras.ExpTrend is { Count: > 1 } expTrend) expRows.Add(StatRow.TrendLine(expTrend));
         expRows.Add(StatRow.Stat("Level in", NextLevel(extras.Eta, window)));
-        expRows.Add(StatRow.Stat("Gained", Format.Compact(exp.GainedSession) + " · " + Format.Clock(s.PlayTime) +
+        expRows.Add(StatRow.Stat("Gained", Format.Exp(exp.GainedSession, exp.Approximate) + " · " + Format.Clock(s.PlayTime) +
                                            (exp.LevelUps > 0 ? $" · +{exp.LevelUps} lv" : "") +
                                            (exp.Deaths > 0 ? $" · {exp.Deaths} death{(exp.Deaths == 1 ? "" : "s")}" : "")));
         if (PartyExp(s.Kills, exp.GainedSession, window) is { } partyExp) expRows.Add(StatRow.Stat("Party", partyExp));
@@ -149,6 +150,18 @@ internal static class StatsContent
         // Over the game, no diagnostics prompt: it is on the Overview tab and in the stats window.
         return window ? WithAccuracy(sections, extras) : sections;
     }
+
+    /// <summary>
+    /// EXP/h, "≈ 1.24M" when worked out from the bar's percentage; "1.25%" of a level while that has no level to go by;
+    /// "–" when there is no rate.
+    /// </summary>
+    public static string ExpRate(WindowRates rate, ExpStats exp) =>
+        exp.NeedsLevel ? exp.PercentPerHour is > 0 and var percent ? Format.Decimal(percent, "0.0#") + "%" : "–"
+        : rate.Exp is > 0 and var r ? Format.Exp(r, exp.Approximate)
+        : exp.PercentPerHour is > 0 and var p ? Format.Decimal(p, "0.0#") + "%" : "–";
+
+    /// <summary>What to do while the bar shows only a percentage and the level isn't sure.</summary>
+    public static string NeedsLevelText(SessionSnapshot s) => (s.Level is null ? "Set" : "Check") + " your level in Settings for EXP";
 
     /// <summary>The Overview tab's line while the tracking is off: what is off, and how to record it.</summary>
     public static string? AccuracyText(AccuracyAlert? alert, string? recordHint) =>
@@ -233,7 +246,7 @@ internal static class StatsContent
         var arrow = StatRowsView.Arrow(ExpInsight.Trend(s.Exp, s.PlayTime, idle)) is { } a ? " " + a.Glyph : "";
         var rate = extras.Rate;
         var tag = WindowTag(extras.Window);
-        var exp = (rate.Exp is > 0 and var expRate ? Format.Compact(expRate) + "/h" + tag + arrow : "–/h") +
+        var exp = (ExpRate(rate, s.Exp) is var expRate && expRate != "–" ? expRate + "/h" + tag + arrow : "–/h") +
                   (idle ? " · idle, paused" : " · Lv " + Format.ShortDuration(extras.Eta?.Time));
         var expGoal = Goals(extras, expGoals: true).FirstOrDefault();
         if (expGoal is not null) exp += " · goal " + Format.Fraction(expGoal.Fraction);
@@ -280,6 +293,7 @@ internal static class StatsContent
         string expSub;
         if (idle) expSub = "Idle, paused";
         else if (s.PlayTime < ExpTracker.MinRateTime) expSub = "Rates start after a minute of play";
+        else if (s.Exp.NeedsLevel) expSub = NeedsLevelText(s);
         else if (extras.Eta is { Time: { } t })
             expSub = (s.Level is { } lv ? $"Level {lv + 1} in " : "Next level in ") + Format.Spoken(t);
         else expSub = "";
@@ -291,7 +305,7 @@ internal static class StatsContent
         var items = drops.Rows.Select(r => new HudItem(r.Item, r.Count, r.Added, extras.Icons?.Invoke(r.Item), DropDetail(r.Line))).ToList();
         return new HudModel(
             ExpLabel: w == RateWindow.Recent ? "EXP / HOUR" : $"EXP / HOUR · {RateSet.Label(w).ToUpperInvariant()}",
-            ExpRate: rate.Exp is > 0 and var e ? Format.Compact(e) : "–",
+            ExpRate: ExpRate(rate, s.Exp).Replace(" ", ""), // large: no room for the space after "≈"
             Arrow: ExpInsight.Trend(s.Exp, s.PlayTime, idle),
             ExpSub: expSub,
             ProfitRate: profit,
@@ -472,7 +486,7 @@ internal static class StatsContent
 
     public static IEnumerable<StatRow> TimerDetailRows(StatTimerSnapshot t)
     {
-        yield return StatRow.Sub("EXP", Format.Compact(t.Exp) + (t.ExpPerHour > 0 ? $" ({Format.Compact(t.ExpPerHour)}/h)" : ""));
+        yield return StatRow.Sub("EXP", Format.Exp(t.Exp, t.ExpApproximate) + (t.ExpPerHour > 0 ? $" ({Format.Compact(t.ExpPerHour)}/h)" : ""));
         yield return StatRow.Sub("Kills", Format.Number(t.Kills) + (t.KillsPerHour > 0 ? $" ({Format.Compact(t.KillsPerHour)}/h)" : ""));
         yield return StatRow.Sub("Mesos", Format.Compact(t.Mesos) + (t.MesosPerHour > 0 ? $" ({Format.Compact(t.MesosPerHour)}/h)" : ""));
         yield return StatRow.Sub("Profit", Format.Compact(t.Profit) + (t.ProfitPerHour != 0 ? $" ({Format.Compact(t.ProfitPerHour)}/h)" : "") +

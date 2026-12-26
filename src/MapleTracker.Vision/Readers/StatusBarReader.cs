@@ -34,7 +34,11 @@ public sealed record StatusBarReading(
     long? Exp, decimal? ExpPercent, int? Hp, int? HpMax, int? Mp, int? MpMax,
     string RawHp, string RawMp, string RawExp, LevelReading? Level = null)
 {
-    public bool HasExp => Exp is not null && ExpPercent is not null;
+    /// <summary>The EXP field was read. From about level 57 it shows only a percentage: see <see cref="HasExactExp"/>.</summary>
+    public bool HasExp => ExpPercent is not null;
+
+    /// <summary>The EXP field was read, and it shows the exact number.</summary>
+    public bool HasExactExp => Exp is not null && ExpPercent is not null;
 }
 
 public sealed class StatusBarReader(GlyphClassifier classifier)
@@ -116,8 +120,15 @@ public sealed class StatusBarReader(GlyphClassifier classifier)
         // In the 1920×1080 mode (shrunk back to 1366×768) the lime-green brackets blur to about the ink cut-off and
         // break apart ("?P5.682?12.03%?"). A field that doesn't parse is read once more with a lower cut-off, which
         // keeps them whole; it is only used when it parses. (Lower still and the digits start to break.)
-        if (exp is null && StatusTextParser.ParseExp(ReadText(frame, layout.Exp, cutFraction: LowCut)) is { } lowExp)
-            exp = lowExp;
+        // Also when only a percentage was read: a number that shows up with the lower cut-off was there.
+        if (exp?.Exp is null)
+        {
+            var lowText = ReadText(frame, layout.Exp, cutFraction: LowCut);
+            var lowExp = StatusTextParser.ParseExp(lowText);
+            if (exp is null || lowExp?.Exp is not null) exp = lowExp ?? exp;
+            if (exp is null && StatusTextParser.ParsePercentOnly(ReadText(frame, layout.Exp, cutFraction: LabelCut), lowText) is { } percent)
+                exp = (null, percent);
+        }
         if (hp is null && layout.Hp is { } hpLow) hp = StatusTextParser.ParseRatio(ReadText(frame, hpLow, cutFraction: LowCut));
         if (mp is null && layout.Mp is { } mpLow) mp = StatusTextParser.ParseRatio(ReadText(frame, mpLow, cutFraction: LowCut));
 
@@ -140,6 +151,12 @@ public sealed class StatusBarReader(GlyphClassifier classifier)
 
     /// <summary>Ink cut-off for a second read of a field that didn't parse (the default is 0.35).</summary>
     private const double LowCut = 0.30;
+
+    /// <summary>
+    /// Ink cut-off at which the label "EXP" keeps apart when no number follows it (1920×1080 mode). The cut-off is relative
+    /// to the field's brightest ink, so without the number the default loses the label.
+    /// </summary>
+    private const double LabelCut = 0.40;
 
     public string ReadText(Frame frame, PixelRect region, double maxGapFactor = 1.6, double cutFraction = 0.35)
     {

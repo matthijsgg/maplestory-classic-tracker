@@ -58,6 +58,10 @@ public sealed class Goal
     public int LevelUpsBaseline { get; set; }
     public bool LevelPassed { get; set; }
 
+    /// <summary>EXP goal: some of it was worked out from the bar's percentage (<see cref="ExpStats.Approximate"/>).</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Approximate { get; set; }
+
     /// <summary>Adds up what sessions gain (EXP, worth), rather than following a state (%, level).</summary>
     [JsonIgnore]
     public bool Cumulative => Kind is GoalKind.GainExp or GoalKind.MesoWorth;
@@ -173,6 +177,7 @@ public sealed class GoalBook
             g.OpenBaseline = 0;
             g.OpenAmount = 0;
             g.LevelUpsBaseline = 0;
+            if (g.OnlyThisSession) g.Approximate = false;
         }
         if (s.Exp.LevelUps > g.LevelUpsBaseline) g.LevelPassed = true;
 
@@ -185,6 +190,7 @@ public sealed class GoalBook
             case GoalKind.MesoWorth:
             {
                 g.OpenAmount = SessionAmount(g, s) - g.OpenBaseline;
+                if (g.Kind == GoalKind.GainExp && s.Exp.Approximate && g.OpenAmount > 0) g.Approximate = true;
                 current = g.Carried + g.OpenAmount;
                 var rate = g.Kind == GoalKind.GainExp ? c.ExpRate : WorthPerHour(g, s);
                 if (rate > 0 && current < target) eta = LevelEtas.Hours((target - current) / rate);
@@ -196,6 +202,8 @@ public sealed class GoalBook
                 // Past the level it was set for: done. Otherwise the % into the level.
                 var passed = g.LevelPassed || (c.Level is { } lv && g.StartLevel is { } start && lv > start);
                 current = passed ? target : (double)(s.Exp.CurrentPercent ?? 0);
+                if (!passed && s.Exp is { ExpToLevel: null, PercentPerHour: > 0 and var percentRate } && target > current)
+                    eta = LevelEtas.Hours((target - current) / percentRate); // the level isn't known: by the percentage alone
                 if (!passed && s.Exp is { CurrentExp: { } exp, ExpToLevel: { } toGo } && c.ExpRate > 0)
                 {
                     var need = target / 100 * (exp + toGo) - exp;

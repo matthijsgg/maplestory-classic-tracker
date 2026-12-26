@@ -18,6 +18,13 @@ public sealed record SessionRecord
 
     public long ExpGained { get; init; }
     public double ExpPerHour { get; init; }
+
+    /// <summary>
+    /// Some of the EXP was worked out from the bar's percentage, not read (from about level 57). Only written when true.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool ExpApproximate { get; init; }
+
     public int LevelUps { get; init; }
     public int Deaths { get; init; }
     public long MesosPickedUp { get; init; }
@@ -70,6 +77,7 @@ public sealed record SessionRecord
         Map = s.MapName,
         ExpGained = s.Exp.GainedSession,
         ExpPerHour = Math.Round(s.Exp.PerHourSession),
+        ExpApproximate = s.Exp.Approximate,
         LevelUps = s.Exp.LevelUps,
         Deaths = s.Exp.Deaths,
         MesosPickedUp = s.Mesos.PickedUp,
@@ -88,6 +96,7 @@ public sealed record SessionRecord
                 EstimatedMissed = k.EstimatedMissed,
                 ExpFromKills = k.Exp,
                 OtherExp = k.OtherExp,
+                MissedUnknown = k.MissedUnknown,
                 ByMob = k.Lines.Select(l => new SessionKillLine
                 {
                     Mob = l.Mob, ExpEach = l.ExpEach, Kills = l.Kills, Exp = l.Exp, Probable = l.Probable, Estimated = l.Estimated,
@@ -117,6 +126,7 @@ public sealed record SessionRecord
             ExpRequirement = m.ExpRequirement,
             PlayMinutes = Math.Round(m.PlayTime.TotalMinutes, 2),
             ExpGained = m.Exp,
+            ExpApproximate = m.ExpApproximate,
             MesosPickedUp = m.Mesos,
             ItemsNpcValue = m.ItemsNpcValue,
             ItemsFmValue = m.ItemsFreeMarketValue,
@@ -143,6 +153,10 @@ public sealed record SessionMapRecord
     public long? ExpRequirement { get; init; }
     public double PlayMinutes { get; init; }
     public long ExpGained { get; init; }
+
+    /// <summary>As <see cref="SessionRecord.ExpApproximate"/>, for this map.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool ExpApproximate { get; init; }
     public long MesosPickedUp { get; init; }
 
     /// <summary>Items looted, at NPC sell prices as known when the session was saved.</summary>
@@ -191,6 +205,13 @@ public sealed record SessionKills
     public long EstimatedMissed { get; init; }
     public long ExpFromKills { get; init; }
     public long OtherExp { get; init; }
+
+    /// <summary>
+    /// For some of the kills the bar showed only a percentage, so <see cref="EstimatedMissed"/> and <see cref="OtherExp"/>
+    /// leave out what was missed then. Only written when true.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool MissedUnknown { get; init; }
     public List<SessionKillLine>? ByMob { get; init; }
     public Dictionary<string, Dictionary<string, long>>? ExpAmountsByMap { get; init; }
     public Dictionary<string, Dictionary<string, long>>? SoloAmountsByMap { get; init; }

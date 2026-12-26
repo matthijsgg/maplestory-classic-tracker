@@ -205,13 +205,18 @@ public sealed class TrackerSession
         lock (_lock)
         {
             UpdateIdle();
+            if (percent is null) Exp.Unread();
+            else if (exp is null) FeedPercentOnly(percent.Value);
             if (exp is { } e && percent is { } p)
             {
                 var (gained, played, levelUps) = (Exp.GainedSession, Exp.PlayTime, Exp.LevelUps);
                 var (lost, deaths) = (Exp.LostSession, Exp.Deaths);
+                var exact = !Exp.PercentOnly;
+                Exp.ExactLevel = Level?.Trusted;
                 Exp.Feed(e, p);
                 var gain = Exp.GainedSession - gained;
-                Kills.BarGain(gain, MapName);
+                Kills.BarIsExact = !Exp.PercentOnly;
+                if (exact) Kills.BarGain(gain, MapName);
 
                 // A level-up's gain still belongs to the level it finished.
                 var map = CurrentMap;
@@ -232,6 +237,43 @@ public sealed class TrackerSession
     }
 
     /// <summary>
+    /// A bar that shows only a percentage (from about level 57): EXP is worked out from it and the level. Never fed to the
+    /// kill tracker as the bar's gain: it isn't exact enough to tell a missed kill.
+    /// </summary>
+    private void FeedPercentOnly(decimal percent)
+    {
+        var now = _time.GetUtcNow();
+        var shown = _levelCandidate is { } l && now - _levelCandidateAt <= LevelIsFresh && l != Level?.Settings.ScreenMisread ? l : (int?)null;
+        var contradictions = Exp.Contradictions;
+        DerivedExp(() => Exp.FeedPercent(percent, Level?.Trusted, shown));
+        Kills.BarIsExact = !Exp.PercentOnly;
+        if (Exp.PercentOnly && Exp.Contradictions != contradictions) Level?.Doubt();
+    }
+
+    /// <summary>Books what a step of the EXP tracker gained, as <see cref="FeedStatus"/> does for the exact number.</summary>
+    private void DerivedExp(Action step)
+    {
+        var (gained, played, levelUps, percent) = (Exp.GainedSession, Exp.PlayTime, Exp.LevelUps, Exp.PercentGained);
+        var (lost, deaths) = (Exp.LostSession, Exp.Deaths);
+        step();
+        var gain = Exp.GainedSession - gained;
+        var map = CurrentMap; // a level-up's gain still belongs to the level it finished
+        map.PlayTime += Exp.PlayTime - played;
+        map.Exp += gain;
+        if (Exp.PercentOnly)
+        {
+            map.ExpApproximate = true;
+            if (Level?.Trusted is { } at && at == map.Level) map.ExpRequirement ??= ExpTable.ToNext(at);
+        }
+        for (var i = levelUps; i < Exp.LevelUps; i++) Level?.LevelUp(certain: true);
+        if (gain > 0 || Exp.PercentGained > percent || Exp.LevelUps != levelUps || Exp.LostSession != lost || Exp.Deaths != deaths) MarkActivity();
+    }
+
+    /// <summary>The bar shows only a percentage, and the level it is a percentage of isn't known for certain.</summary>
+    private bool NeedsLevel => Exp.PercentOnly && Level?.Trusted is not >= ExpTable.MaxLevel &&
+                               !(Level?.Trusted is { } l && ExpTable.ToNext(l) >= ExpTable.MinPercentOnly);
+
+    /// <summary>
     /// The level shown in the status bar's level boxes. A level counts once it is read the same twice in a row, so a
     /// box caught half redrawn never changes it.
     /// </summary>
@@ -239,12 +281,45 @@ public sealed class TrackerSession
     {
         lock (_lock)
         {
-            if (level == _levelCandidate) Level?.Read(level);
+            var now = _time.GetUtcNow();
+            if (level == _levelCandidate) ReadLevel(level, now);
             _levelCandidate = level;
+            _levelCandidateAt = now;
         }
     }
 
     private int? _levelCandidate;
+    private DateTimeOffset _levelCandidateAt;
+    private DateTimeOffset? _levelAheadSince;
+
+    /// <summary>How long a reading of the level boxes still says what they show now.</summary>
+    private static readonly TimeSpan LevelIsFresh = TimeSpan.FromSeconds(5);
+
+    /// <summary>How long the level boxes may show the next level without the EXP bar having dropped.</summary>
+    private static readonly TimeSpan LevelAheadTime = TimeSpan.FromSeconds(10);
+
+    private void ReadLevel(int level, DateTimeOffset now)
+    {
+        if (Level is null) return;
+        if (Exp.PercentOnly && Level.Level == level - 1)
+        {
+            if (level == Level.Settings.ScreenMisread) return;
+            // A level-up empties the bar. Without that, a digit is misread, and the EXP would be worked out for the wrong level.
+            var fits = false;
+            var levelUps = Exp.LevelUps;
+            DerivedExp(() => fits = Exp.LevelRead(level));
+            if (!fits)
+            {
+                _levelAheadSince ??= now;
+                if (now - _levelAheadSince > LevelAheadTime) Level.Doubt(level);
+                return;
+            }
+            _levelAheadSince = null;
+            if (Exp.LevelUps != levelUps) return; // counted, and the level with it
+        }
+        _levelAheadSince = null;
+        Level.Read(level);
+    }
 
     /// <summary>
     /// The pickup log as currently on screen, top to bottom, its last line at the log's bottom row
@@ -290,22 +365,33 @@ public sealed class TrackerSession
                     case PickupKind.Exp:
                         // One message per kill. The EXP total itself comes from the status bar, which is exact.
                         Kills.Kill(ev.Amount, MapName);
+                        DerivedMessage(ev.Amount);
                         if (ev.Amount > 0) CurrentMap.Kills++;
                         break;
                     case PickupKind.ExpPartner:
                         // A party member's kill (its EXP line is yellow): it gave you EXP, but it isn't your kill, so the
                         // kill tracker counts it apart and the map's kills (the tier list's kills/h) leave it out.
                         Kills.Kill(ev.Amount, MapName, partner: true);
+                        DerivedMessage(ev.Amount);
                         break;
                     case PickupKind.ExpBonus:
                         // The party bonus line under a kill's EXP line (the tracker counts that line first).
                         Kills.Bonus(ev.Amount, MapName);
+                        DerivedMessage(ev.Amount);
                         break;
                 }
             }
             foreach (var exp in _pickupLog.ExpWithoutBonus) Kills.NoBonus(exp, MapName);
             return events;
         }
+    }
+
+    /// <summary>An EXP message while the bar shows only a percentage: what was gained since its last step.</summary>
+    private void DerivedMessage(long amount)
+    {
+        var gained = Exp.GainedSession;
+        Exp.Message(amount);
+        CurrentMap.Exp += Exp.GainedSession - gained;
     }
 
     /// <summary>
@@ -492,7 +578,7 @@ public sealed class TrackerSession
         {
             UpdateIdle();
             RetryUnmatched();
-            var exp = Exp.Stats();
+            var exp = Exp.Stats() with { NeedsLevel = NeedsLevel };
             var mesos = Mesos.Stats(Exp.PlayTime);
 
             var leaveOut = _profit.LeaveOutConsumables;

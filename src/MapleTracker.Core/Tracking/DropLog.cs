@@ -58,9 +58,10 @@ public sealed record DropStretch
 
     /// <summary>
     /// Kills whose message was missed, estimated from the status bar. Item messages are missed about as often, so a rate
-    /// per kill <em>read</em> is the fair one.
+    /// per kill <em>read</em> is the fair one. Null when not known: the bar showed only a percentage for some of the
+    /// stretch (from about level 57).
     /// </summary>
-    public long MissedKills { get; init; }
+    public long? MissedKills { get; init; }
 
     public List<DropCount> Drops { get; init; } = [];
 
@@ -85,7 +86,8 @@ public sealed record DropCount(string Item, long Times, long Quantity);
 internal sealed record MapKillLog(string Map, double Multiplier, IReadOnlyList<NamedKill> Kills, IReadOnlyList<(DateTimeOffset At, long Count)> Missed);
 
 /// <param name="Mob">Null when it can't be told, also when it is one of two.</param>
-internal sealed record NamedKill(DateTimeOffset At, string? Mob, KillRegime Regime);
+/// <param name="BarExact">The status bar showed the exact EXP then, so missed kills around it are known.</param>
+internal sealed record NamedKill(DateTimeOffset At, string? Mob, KillRegime Regime, bool BarExact = true);
 
 /// <summary>
 /// Remembers when each pickup of a session was made, and puts pickups and kills together as <see cref="DropStretch"/>es
@@ -171,7 +173,7 @@ internal sealed class DropLog(DateTimeOffset startedAt)
                         : DropStretch.Unknown,
                     Kills = kills,
                     UnnamedKills = g.Count(k => k.Mob is null),
-                    MissedKills = missed[g.Key].Sum(),
+                    MissedKills = g.All(k => k.BarExact) ? missed[g.Key].Sum() : null,
                     Drops = items.Where(p => p.Known).GroupBy(p => p.Item!, StringComparer.OrdinalIgnoreCase)
                         .Select(x => new DropCount(x.Key, x.Count(), x.Sum(p => p.Amount)))
                         .OrderBy(d => d.Item, StringComparer.OrdinalIgnoreCase).ToList(),

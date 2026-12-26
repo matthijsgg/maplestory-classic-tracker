@@ -27,6 +27,9 @@ public sealed record MapTierRow(
 {
     public double ExpPerHour { get; init; }
 
+    /// <summary>Some of the EXP was worked out from the bar's percentage (<see cref="SessionRecord.ExpApproximate"/>).</summary>
+    public bool ExpApproximate { get; init; }
+
     /// <summary>Mesos/h as the query counts mesos (with <see cref="MapTierQuery.MesosWithItems"/>: profit/h).</summary>
     public double MesosPerHour { get; init; }
 
@@ -130,6 +133,7 @@ public static class MapTierList
                     g.Any(l => l.Line.Approximate), g.Any(l => l.Current))
                 {
                     ExpPerHour = exp,
+                    ExpApproximate = g.Any(l => l.Line.ExpApproximate),
                     MesosPerHour = mesos,
                     LevelLow = levels.Count > 0 ? levels.Min() : null,
                     LevelHigh = levels.Count > 0 ? levels.Max() : null,

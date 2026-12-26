@@ -118,6 +118,12 @@ public sealed class CharacterSettings
     /// <summary>The level may be wrong (a level-up while the tracker was off): ask the player to check it.</summary>
     public bool NeedsCheck { get; set; }
 
+    /// <summary>
+    /// What the level boxes read as when the player said the level is <see cref="Level"/> all the same: that reading is wrong
+    /// at this level, and is ignored.
+    /// </summary>
+    public int? ScreenMisread { get; set; }
+
     /// <summary>The level was last read from the status bar's level boxes, rather than typed.</summary>
     public bool ReadFromScreen { get; set; }
 }

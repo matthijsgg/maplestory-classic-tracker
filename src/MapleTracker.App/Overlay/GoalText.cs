@@ -44,7 +44,7 @@ internal static class GoalText
         var g = p.Goal;
         return g.Kind switch
         {
-            GoalKind.GainExp => $"{Format.Compact(p.Current)} / {Format.Compact(p.Target)} EXP",
+            GoalKind.GainExp => $"{Format.Exp(p.Current, g.Approximate)} / {Format.Compact(p.Target)} EXP",
             GoalKind.ReachPercent => $"{p.Current.ToString("0.00", CultureInfo.InvariantCulture)}% / {p.Target.ToString("0.##", CultureInfo.InvariantCulture)}%",
             GoalKind.ReachLevel when p.Current <= 0 => $"level ? / {p.Target:0}",
             GoalKind.ReachLevel => $"level {Math.Floor(p.Current):0} ({((p.Current - Math.Floor(p.Current)) * 100).ToString("0.00", CultureInfo.InvariantCulture)}%) / {p.Target:0}",

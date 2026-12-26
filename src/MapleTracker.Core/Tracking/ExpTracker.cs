@@ -10,7 +10,20 @@ public sealed record ExpStats(
     double PerHourSession,
     TimeSpan? TimeToLevel,
     int LevelUps,
-    int Deaths);
+    int Deaths)
+{
+    /// <summary>
+    /// Some of the EXP was worked out from the bar's percentage and the EXP the level needs (<see cref="ExpTable"/>), not
+    /// read: show it with "≈".
+    /// </summary>
+    public bool Approximate { get; init; }
+
+    /// <summary>The level gained per hour, in percent, over the last minutes; only while the bar shows nothing but a percentage.</summary>
+    public double? PercentPerHour { get; init; }
+
+    /// <summary>The bar shows only a percentage and the level isn't known for certain: no EXP until the player gives it.</summary>
+    public bool NeedsLevel { get; init; }
+}
 
 /// <summary>
 /// Tracks EXP from status-bar readings (EXP number + percentage).
@@ -21,8 +34,9 @@ public sealed record ExpStats(
 /// read twice in a row.</item>
 /// <item>A big drop in percentage is a level-up; a small drop is a death (EXP loss).</item>
 /// </list>
+/// From about level 57 the bar shows only the percentage: see <see cref="FeedPercent"/>.
 /// </summary>
-public sealed class ExpTracker(TimeProvider? time = null)
+public sealed partial class ExpTracker(TimeProvider? time = null)
 {
     public static readonly TimeSpan RecentWindow = TimeSpan.FromMinutes(5);
 
@@ -60,7 +74,7 @@ public sealed class ExpTracker(TimeProvider? time = null)
     }
 
     /// <summary>Best estimate of the EXP needed for the current level, once known.</summary>
-    public long? Requirement => double.IsPositiveInfinity(_requirementHigh) || _requirementLow <= 0
+    public long? Requirement => PercentOnly ? _segment.Need : double.IsPositiveInfinity(_requirementHigh) || _requirementLow <= 0
         ? null
         : (long)Math.Round((_requirementLow + _requirementHigh) / 2);
 
@@ -68,16 +82,15 @@ public sealed class ExpTracker(TimeProvider? time = null)
     /// The requirement once known to within 1%, else null: precise enough to compare with another level's
     /// (see <see cref="CharacterLevel"/>).
     /// </summary>
-    public long? SettledRequirement => Requirement is { } req && _requirementHigh / _requirementLow <= 1.01 ? req : null;
+    public long? SettledRequirement => !PercentOnly && Requirement is { } req && _requirementHigh / _requirementLow <= 1.01 ? req : null;
 
     /// <summary>Feed one reading. Returns false if it was rejected (or held back for confirmation).</summary>
     public bool Feed(long exp, decimal percent)
     {
-        var now = _time.GetUtcNow();
-        if (!Paused && _lastReadingAt is { } last && now - last <= MaxGap) _playTime += now - last;
-        _lastReadingAt = now;
-
+        CountPlayTime();
         if (percent < 0 || percent > 100 || exp < 0) return false;
+        _pendingPercent = null;
+        if (PercentOnly) return BackToExact(exp, percent);
 
         if (_current is null)
         {
@@ -146,8 +159,16 @@ public sealed class ExpTracker(TimeProvider? time = null)
         return true;
     }
 
+    private void CountPlayTime()
+    {
+        var now = _time.GetUtcNow();
+        if (!Paused && _lastReadingAt is { } last && now - last <= MaxGap) _playTime += now - last;
+        _lastReadingAt = now;
+    }
+
     public ExpStats Stats()
     {
+        if (PercentOnly || _uncounted > TimeSpan.Zero) return PercentStats();
         while (_recentGains.Count > 0 && _playTime - _recentGains.Peek().At > RecentWindow) _recentGains.Dequeue();
         // No rate for the first minute: one kill in the first seconds would extrapolate to a huge number.
         var hasRate = _playTime >= MinRateTime;
@@ -159,7 +180,7 @@ public sealed class ExpTracker(TimeProvider? time = null)
         TimeSpan? ttl = toLevel is { } t && perHourRecent > 0 ? TimeSpan.FromHours(t / perHourRecent) : null;
 
         return new ExpStats(_current?.Exp, _current?.Pct, toLevel, GainedSession, LostSession,
-            perHourRecent, perHourSession, ttl, LevelUps, Deaths);
+            perHourRecent, perHourSession, ttl, LevelUps, Deaths) { Approximate = _derived };
     }
 
     /// <summary>

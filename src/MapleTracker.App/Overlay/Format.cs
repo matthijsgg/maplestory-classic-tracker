@@ -28,6 +28,9 @@ internal static class Format
         return "−" + abs.ToString(abs < 1 ? "0.00" : abs < 10 ? "0.0#" : "#,0", Inv);
     }
 
+    /// <summary>"≈ 1.24M" for an EXP number worked out from the bar's percentage rather than read (from about level 57).</summary>
+    public static string Exp(double value, bool approximate) => (approximate ? "≈ " : "") + Compact(value);
+
     public static string Number(long value) => value.ToString("#,0", Inv);
 
     /// <summary>
