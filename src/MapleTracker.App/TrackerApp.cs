@@ -152,6 +152,8 @@ internal sealed class TrackerApp : Application
             OpenDataFolder: OpenDataFolder,
             AutoPause: () => _settings.AutoPause.Enabled,
             SetAutoPause: SetAutoPause,
+            FullLoot: () => _session.FullLoot,
+            SetFullLoot: on => _session.FullLoot = on,
             Hud: () => _settings.Overlay.Hud,
             SetHud: SetHud,
             Compact: () => _settings.Overlay.Compact,

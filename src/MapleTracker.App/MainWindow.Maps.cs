@@ -137,6 +137,7 @@ internal sealed partial class SettingsWindow
     /// <summary>Redraws the list; from the running session every 5 seconds, or at once after a change.</summary>
     private void RefreshMaps(LiveView v, bool force)
     {
+        SyncFullLoot();
         if (!force && DateTime.UtcNow - _mapsShownAt < TimeSpan.FromSeconds(5)) return;
         _mapsShownAt = DateTime.UtcNow;
         RefreshDropRates(force);

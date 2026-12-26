@@ -55,7 +55,7 @@ internal static class PartyNaming
             if (k.Regime == KillRegime.Shared) continue;
             if (ExactMob(k.Amount, mobs, best) is { } exact)
             {
-                names[i] = (exact.Name, false);
+                names[i] = (exact, false);
                 continue;
             }
             // Lowered by someone outside the party: at most the mob's EXP.
@@ -183,19 +183,32 @@ internal static class PartyNaming
     /// <summary>Candidates for r scoring within this share of the episode's kills of the best are kept.</summary>
     private const double PlausibleSlack = 0.2;
 
-    public static MobInfo? ExactMob(long amount, IReadOnlyList<MobInfo> mobs, double k)
+    /// <summary>
+    /// The mob that gives exactly this EXP. Mobs that give the same EXP can't be told apart: "X or Y", always in the same
+    /// order (Lupin and Fire Boar both give 56 on Warrior's Rocky Mountain). Null when none does, or mobs of different EXP
+    /// round to it.
+    /// </summary>
+    public static string? ExactMob(long amount, IReadOnlyList<MobInfo> mobs, double k)
     {
-        MobInfo? found = null;
+        var found = new List<MobInfo>();
         foreach (var mob in mobs)
         {
             var scaled = mob.Exp * k;
             // The game rounds halves up (7.5 → 8); some versions drop the fraction instead.
             if (amount != (long)Math.Floor(scaled) && amount != RoundHalfUp(scaled)) continue;
-            if (found is not null && found.Exp != mob.Exp) return null; // two mobs give the same EXP: can't tell
-            found = mob;
+            if (found.Count > 0 && found[0].Exp != mob.Exp) return null;
+            found.Add(mob);
         }
-        return found;
+        return found.Count == 0 ? null : JoinNames(found.Select(m => m.Name));
     }
+
+    private const string Or = " or ";
+
+    private static string JoinNames(IEnumerable<string> names) =>
+        string.Join(Or, names.Distinct().Order(StringComparer.Ordinal));
+
+    /// <summary>The mobs a name stands for: "X or Y" is two.</summary>
+    public static string[] MobsIn(string name) => name.Split(Or);
 
     public static long RoundHalfUp(double value) => (long)Math.Round(value, MidpointRounding.AwayFromZero);
 }
