@@ -9,6 +9,7 @@ using MapleTracker.App.Overlay;
 using MapleTracker.Core.Hotkeys;
 using MapleTracker.Core.Parsing;
 using MapleTracker.Core.Settings;
+using MapleTracker.Core.Sharing;
 using MapleTracker.Core.Tracking;
 
 namespace MapleTracker.App;
@@ -43,6 +44,7 @@ internal sealed partial class SettingsWindow
     private readonly Segmented<bool> _ovStyle = new((true, "HUD"), (false, "Panels"));
     private readonly CheckBox _ovCompact = new() { Content = "Compact panels", Margin = new Thickness(0, 0, 18, 8), VerticalAlignment = VerticalAlignment.Center };
     private readonly CheckBox _ovAutoPause = new() { Content = "Auto-pause", Margin = new Thickness(0, 0, 18, 8), VerticalAlignment = VerticalAlignment.Center };
+    private readonly Button _ovShare = new() { Content = "Share picture…", Margin = new Thickness(0, 0, 8, 8), ToolTip = ShareTip };
     private readonly Border _ovIdle = new()
     {
         Background = Palette.AccentSoft,
@@ -104,8 +106,13 @@ internal sealed partial class SettingsWindow
                 a.ResetSession();
         };
 
+        _ovShare.Click += (_, _) =>
+        {
+            if (_live is { } live) SharePicture(PictureSession.Now(live.SessionStarted, live.Snapshot, live.Party));
+        };
+
         var bar = new WrapPanel();
-        foreach (var e in new UIElement[] { _ovDisplay, _ovStyle, _ovCompact, _ovArrange, _ovAutoPause, stats, reset })
+        foreach (var e in new UIElement[] { _ovDisplay, _ovStyle, _ovCompact, _ovArrange, _ovAutoPause, stats, _ovShare, reset })
             bar.Children.Add(e);
         // Below the numbers, quieter than a card: the controls are set once, the numbers looked at all the time.
         var actions = new Border
@@ -166,6 +173,7 @@ internal sealed partial class SettingsWindow
         var idle = s.Idle is { IsIdle: true };
         _ovIdle.Visibility = idle ? Visibility.Visible : Visibility.Collapsed;
         var trends = _settings.Overlay.ShowTrends;
+        _ovShare.IsEnabled = s.PlayTime > TimeSpan.Zero;
 
         var e = s.Exp;
         var arrow = ExpInsight.Trend(e, s.PlayTime, idle);

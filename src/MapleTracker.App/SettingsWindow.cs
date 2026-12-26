@@ -44,6 +44,7 @@ public sealed class PriceRow
 /// <param name="GoalsChanged">A goal was added or removed, or an item excluded: save goals.json.</param>
 /// <param name="Party">Who was seen in the party. It saves itself after a change.</param>
 /// <param name="GameData">The game data, once loaded.</param>
+/// <param name="Icons">An item's icon, by name; null while it isn't there.</param>
 /// <param name="LoadGameData">Load the game data (in the background), e.g. once downloading is switched on.</param>
 /// <param name="History">The saved sessions (read once, again after a session ends).</param>
 /// <param name="CozyMarkets">Free Market prices from Cozy Markets: its world, switch and status.</param>
@@ -53,6 +54,7 @@ internal sealed record SettingsHost(
     AppActions Actions,
     PriceBook Prices,
     Func<GameDataStore?> GameData,
+    Func<string, ImageSource?> Icons,
     GameDataClient GameDataClient,
     Action LoadGameData,
     CozyMarketsClient CozyMarkets,
@@ -1114,7 +1116,8 @@ internal sealed partial class SettingsWindow : Window
             "reads text from them with Windows' built-in OCR, on this PC."));
         var open = new Button { Content = "Open data folder", HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 6, 0, 0) };
         open.Click += (_, _) => _host.Actions.OpenDataFolder();
-        var data = Card("Your data", "Settings, prices, goals, party members and the session log (with the kills and drops for drop rates) stay on this PC, in:",
+        var data = Card("Your data", "Settings, prices, goals, party members and the session log (with the kills and drops for drop rates) stay on this PC. A picture you make with " +
+            "Share picture has no names, chat or clock time in it, and goes only to the clipboard or the file you choose. Your data is in:",
             new TextBox { Text = AppInfo.SettingsDirectory, IsReadOnly = true }, open);
         var back = new Button { Content = "Diagnostics are in Settings → Troubleshooting", Style = Theme.Style("QuietButton"), HorizontalAlignment = HorizontalAlignment.Left };
         back.Click += (_, _) => SelectTab("Troubleshooting");

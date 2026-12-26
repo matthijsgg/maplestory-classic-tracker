@@ -103,7 +103,7 @@ public static class PartyText
     {
         var about = string.Join(" · ", new[]
         {
-            p.Members > 1 ? $"up to {p.Members} together" : null,
+            Together(p),
             $"{Count(p.Kills)} party kill{(p.Kills == 1 ? "" : "s")}",
             p.Used > 0 && p.Used < p.Kills ? $"figures from {Count(p.Used)}" : null,
             p.ReadPercent is { } read ? $"read {Math.Floor(read).ToString("0", Inv)}% of kills" : null,
@@ -117,6 +117,24 @@ public static class PartyText
                 (f.Gain is { } g ? $" · party gave you {Gain(g, f.MarginKnown, margin: true)}" : ""),
         ];
     }
+
+    /// <summary>
+    /// A saved session's party for a shared picture, in the same words: its size, what it gave, and how many of the party kills that
+    /// is from when not all. Null without figures. Never who they were.
+    /// </summary>
+    public static IReadOnlyList<string>? Picture(SessionParty p)
+    {
+        if (p.Figures() is not { } f) return null;
+        var parts = new[]
+        {
+            Together(p),
+            f.Gain is { } g ? $"party gave you {Gain(g, f.MarginKnown, margin: true)}" : null,
+            f.Gain is not null && p.Used < p.Kills ? $"figures from {Count(p.Used)} of {Count(p.Kills)} party kills" : null,
+        }.OfType<string>().ToList();
+        return parts.Count > 0 ? parts : null;
+    }
+
+    private static string? Together(SessionParty p) => p.Members > 1 ? $"up to {p.Members} together" : null;
 
     private static double Width(ValueRange r) => r.High - r.Low;
 

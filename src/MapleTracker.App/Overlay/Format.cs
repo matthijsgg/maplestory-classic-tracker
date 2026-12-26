@@ -1,5 +1,6 @@
 using System;
 using System.Globalization;
+using MapleTracker.Core.Display;
 
 namespace MapleTracker.App.Overlay;
 
@@ -8,17 +9,7 @@ internal static class Format
     private static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
 
     /// <summary>1234 → "1,234"; 1234567 → "1.23M".</summary>
-    public static string Compact(double value)
-    {
-        var abs = Math.Abs(value);
-        return abs switch
-        {
-            >= 1_000_000_000 => (value / 1_000_000_000).ToString("0.##", Inv) + "B",
-            >= 1_000_000 => (value / 1_000_000).ToString("0.##", Inv) + "M",
-            >= 100_000 => (value / 1_000).ToString("0.#", Inv) + "K",
-            _ => value.ToString("#,0", Inv),
-        };
-    }
+    public static string Compact(double value) => DisplayText.Compact(value);
 
     /// <summary>A cost per EXP point: "−0.12", "−3.1", "−45"; "0" when nothing was spent.</summary>
     public static string Cost(double value)
@@ -29,9 +20,9 @@ internal static class Format
     }
 
     /// <summary>"≈ 1.24M" for an EXP number worked out from the bar's percentage rather than read (from about level 57).</summary>
-    public static string Exp(double value, bool approximate) => (approximate ? "≈ " : "") + Compact(value);
+    public static string Exp(double value, bool approximate) => DisplayText.Exp(value, approximate);
 
-    public static string Number(long value) => value.ToString("#,0", Inv);
+    public static string Number(long value) => DisplayText.Number(value);
 
     /// <summary>
     /// A number with decimals, always with a decimal point ("0.2", never "0,2"), like every other number the app shows:
@@ -50,11 +41,7 @@ internal static class Format
     public static string Average(double value) => Math.Abs(value) < 100 ? value.ToString("0.#", Inv) : Compact(value);
 
     /// <summary>"Victoria Road: The Forest East of Henesys" → "The Forest East of Henesys".</summary>
-    public static string ShortMap(string map)
-    {
-        var split = map.LastIndexOf(": ", StringComparison.Ordinal);
-        return split >= 0 ? map[(split + 2)..] : map;
-    }
+    public static string ShortMap(string map) => DisplayText.ShortMap(map);
 
     /// <summary>Same notation as the game: "2.08%".</summary>
     public static string Percent(decimal value) => value.ToString("0.00", Inv) + "%";
@@ -102,11 +89,5 @@ internal static class Format
         _ => status.Detail + ": showing the last values",
     };
 
-    public static string Duration(TimeSpan? t)
-    {
-        if (t is not { } d) return "–";
-        if (d.TotalDays >= 2) return $"{(int)d.TotalDays}d";
-        if (d.TotalHours >= 1) return $"{(int)d.TotalHours}h {d.Minutes:00}m";
-        return $"{d.Minutes}m {d.Seconds:00}s";
-    }
+    public static string Duration(TimeSpan? t) => DisplayText.Duration(t);
 }

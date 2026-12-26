@@ -186,6 +186,7 @@ internal sealed class TrackerApp : Application
             Actions: actions,
             Prices: _prices,
             GameData: () => _gameData,
+            Icons: _icons.For,
             GameDataClient: _gameDataClient,
             LoadGameData: () => _ = LoadGameDataAsync(),
             CozyMarkets: _cozy,

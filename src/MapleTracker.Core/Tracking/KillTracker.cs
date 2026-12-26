@@ -160,6 +160,12 @@ public sealed record KillStats(
 
     public double PartyKillsPerHour { get; init; }
 
+    /// <summary>
+    /// Your own kills. Missed kills can't be told apart: they are split between you and the party as the kills read were.
+    /// </summary>
+    public static long OwnOf(long seen, long missed, long partnerKills) =>
+        seen - partnerKills + (seen > 0 ? (long)Math.Round(missed * (double)(seen - partnerKills) / seen) : missed);
+
     /// <summary><see cref="OwnKills"/>, or all kills for stats made without it.</summary>
     public long Own => OwnKills >= 0 ? OwnKills : Total;
 
@@ -547,8 +553,7 @@ public sealed class KillTracker(TimeProvider? time = null)
 
         var total = Seen + EstimatedMissed;
         var partnerKills = _maps.Values.Sum(m => m.Kills.Count(k => k.Partner));
-        // Missed kills can't be told apart: they are split between you and the party as the kills read were.
-        var own = Seen - partnerKills + (Seen > 0 ? (long)Math.Round(EstimatedMissed * (double)(Seen - partnerKills) / Seen) : EstimatedMissed);
+        var own = KillStats.OwnOf(Seen, EstimatedMissed, partnerKills);
         var hours = playTime.TotalHours;
         double PerHour(long n) => hours >= 1.0 / 60 ? n / hours : 0;
         var merged = MergeLines(lines);

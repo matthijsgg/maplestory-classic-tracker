@@ -233,6 +233,13 @@ public sealed record SessionKills
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public long? PartnerKills { get; init; }
 
+    /// <summary>Your own kills as the Kills panel counts them (<see cref="KillStats.Own"/>), and the party's.</summary>
+    [JsonIgnore]
+    public long Own => KillStats.OwnOf(Seen, EstimatedMissed, PartnerKills ?? 0);
+
+    [JsonIgnore]
+    public long OfParty => Math.Max(0, Seen + EstimatedMissed - Own);
+
     /// <summary>Stretches of shared kills with one party, so their mobs can be named later (docs/PARTY-EXP-PLAN.md, 3.4).</summary>
     public List<SessionPartyEpisode>? PartyEpisodes { get; init; }
 }

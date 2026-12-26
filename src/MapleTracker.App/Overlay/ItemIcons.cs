@@ -9,7 +9,8 @@ namespace MapleTracker.App.Overlay;
 
 /// <summary>
 /// Item icons for the Drops grid, from the game data (the PNG that comes with an item's details), decoded once per
-/// item. Only ever shown in MapleTracker's own windows. Use from the UI thread.
+/// item. Only shown in MapleTracker's own windows, and in a session picture the player makes
+/// (<see cref="SessionPicturePainter"/>). Use from the UI thread.
 /// </summary>
 internal sealed class ItemIcons(Func<GameDataStore?> data)
 {

@@ -8,6 +8,7 @@ using System.Windows.Media;
 using System.Windows.Shapes;
 using MapleTracker.App.Overlay;
 using MapleTracker.Core.Party;
+using MapleTracker.Core.Sharing;
 using MapleTracker.Core.Tracking;
 
 namespace MapleTracker.App;
@@ -27,6 +28,9 @@ internal sealed partial class SettingsWindow
     private readonly Canvas _histCanvas = new() { Height = 240, ClipToBounds = true, Background = Brushes.Transparent };
     private readonly TextBlock _histTotal = new() { Foreground = Palette.TextDim, Margin = new Thickness(0, 0, 0, 10), TextWrapping = TextWrapping.Wrap };
     private readonly StackPanel _histDetail = new();
+    // Next to the details, not in them: those are rebuilt every few seconds, which would lose a click.
+    private readonly Button _histShare = new() { Content = "Share picture…", HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 14, 0, 0) };
+    private SessionPictureWindow? _pictureWindow;
     private readonly Border _histDetailCard = new() { Visibility = Visibility.Collapsed };
     private IReadOnlyList<HistoryBar> _histBars = [];
     private SessionRecord? _histSelected;
@@ -54,7 +58,12 @@ internal sealed partial class SettingsWindow
 
         var choices = Card(null, null, Row("Show", _histMetric), Row("Group", _histBySession), Row("Range", _histDays));
         var chart = Card(null, null, _histTotal, _histCanvas);
-        _histDetailCard.Child = CardContent(null, null, _histDetail);
+        _histDetailCard.Child = CardContent(null, null, _histDetail, _histShare);
+        _histShare.ToolTip = ShareTip;
+        _histShare.Click += (_, _) =>
+        {
+            if (_histSelected is { } s) SharePicture(new PictureSession(s));
+        };
         StyleCard(_histDetailCard);
         return Page("History", "Hover over a bar for the details; by session, click one to see its maps and drops. Per-hour bars need 5 minutes of play.",
             choices, chart, _histDetailCard);
@@ -243,6 +252,20 @@ internal sealed partial class SettingsWindow
             _histDetail.Children.Add(SubHeading("Potions used"));
             _histDetail.Children.Add(Hint(string.Join(", ", potions.Select(p => $"{Format.Number(p.Value)}× {p.Key}"))));
         }
+    }
+
+    private const string ShareTip = "This session as a picture, to copy or save. You see it first; nothing is uploaded.";
+
+    /// <summary>Opens the picture of a session, in place of one still open.</summary>
+    private void SharePicture(PictureSession session)
+    {
+        _pictureWindow?.Close();
+        _pictureWindow = new SessionPictureWindow(session, _host.Prices, _settings.Profit, _host.Icons, _settings.SessionPicture, _host.Save) { Owner = this };
+        _pictureWindow.Closed += (sender, _) =>
+        {
+            if (_pictureWindow == sender) _pictureWindow = null;
+        };
+        _pictureWindow.Show();
     }
 
     private static TextBlock SubHeading(string text) =>
