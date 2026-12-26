@@ -13,7 +13,7 @@ One brief per agent. Each can be handed over on its own: "do docs/tasks/01-perce
 
 The party stats have their own plan, with tasks P1–P5: [PARTY-STATS-PLAN.md](../PARTY-STATS-PLAN.md).
 
-Party stats: P1 is done; P3's reader is built, to be wired into `TrackerEngine` and checked on a screenshot; P2 is under way, then P4.
+Party stats: P1 and P2 are done; P3's reader is built, to be wired into `TrackerEngine` and checked on a screenshot; then P4.
 
 ## Rules for every task
 

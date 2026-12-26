@@ -141,14 +141,13 @@ public sealed class PartyNameReader
     /// <summary>
     /// Whether two fingerprints are the same name. Same: every pixel of the letters is. Different: at least 4 pixels differ however
     /// they are laid over each other. In between (an i and an l differ by 1 pixel, an h and an n by 2, a C and an O by 3), and for a
-    /// fingerprint of another version: unsure. An averaged copy against the game's own pixels is the same or unsure, never different.
+    /// fingerprint of another version: unsure. How the window was captured makes no difference: the letters come out the same.
     /// Names that differ only in a capital I for a small l are the same picture, so they count as the same.
     /// </summary>
     public static PartyNameMatch Compare(string a, string b)
     {
-        if (Decode(a) is not var (first, kindA) || Decode(b) is not var (second, kindB)) return PartyNameMatch.Unsure;
+        if (Decode(a) is not var (first, _) || Decode(b) is not var (second, _)) return PartyNameMatch.Unsure;
         if (first.SameAs(second)) return PartyNameMatch.Same;
-        if (kindA != kindB && (kindA == Kind.Averaged || kindB == Kind.Averaged)) return PartyNameMatch.Unsure;
         for (var dy = -2; dy <= 2; dy++)
         for (var dx = -2; dx <= 2; dx++)
             if (first.Differences(second, dx, dy) < SurelyDifferent) return PartyNameMatch.Unsure;

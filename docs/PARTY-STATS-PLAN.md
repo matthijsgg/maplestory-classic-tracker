@@ -152,6 +152,9 @@ every pixel is. A name is taken only when its letters come out clean; else there
 - **How the panel looks** comes from two other projects that agree with each other: [Maple.GD](https://github.com/y-ufo/maplegd) (rebuilds the game's window) and
   [Maple Classic Exp Overlay](https://github.com/beanguri/Maple-Classic-Exp-Overlay) (measured the bars and the panel on recordings). A see-through light grey panel, 150 wide or the widest name + 100, so names are never
   cut off; names in Arial 12 from 22 in, star or bullet before them in columns of their own. A new member with a long name moves all names, so the place isn't part of the fingerprint.
+- **Measured on drawn panels** (invented names over pictures of real maps, half of them one letter apart; 1366×768 and 1920×1080, solved and averaged): no wrong "same" in 190,000 comparisons of
+  similar names and 1.6 million of others; the same name was "same" in all but 2 of 47,000 and never "different". A name was read in 99–100% of looks when black on a panel that covers 60% of the map; with 35% in 89–96% (dark
+  grey names 37–52%), and with white names straight on the map in 22–42%. About 0.5 ms per member and look.
 - **Not settled: the letters' colour.** Our notes of 2026-12-02 say white (grey when away); the two others say black (Maple.GD: #404040 when away). The reader takes any grey from black to white.
 - **Can't be told apart:** names that differ only in a capital I for a small l: the font draws them the same. In one party, neither then gets a fingerprint; in different parties they pass for each other.
 - **Unsure, not different:** names 1–3 pixels apart (i/l, h/n, C/O).

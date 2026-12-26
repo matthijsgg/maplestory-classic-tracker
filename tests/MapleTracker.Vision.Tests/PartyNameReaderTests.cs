@@ -69,6 +69,7 @@ public class PartyNameReaderTests(ITestOutputHelper output)
     [InlineData(Window.Solved, Window.Solved)]
     [InlineData(Window.Solved, Window.Native)]
     [InlineData(Window.Averaged, Window.Averaged)]
+    [InlineData(Window.Averaged, Window.Native)]
     [InlineData(Window.AveragedBicubic, Window.AveragedBicubic)]
     public void The_star_the_colour_and_the_hp_change_nothing(Window one, Window other)
     {
@@ -104,12 +105,12 @@ public class PartyNameReaderTests(ITestOutputHelper output)
     public void A_name_that_is_nearly_the_same_is_never_the_same(string one, string other, bool sure)
     {
         foreach (var window in new[] { Window.Native, Window.Solved, Window.Averaged })
+        foreach (var also in new[] { Window.Native, Window.Averaged })
         {
-            var match = PartyNameReader.Compare(Print(one, window), Print(other, window));
+            var match = PartyNameReader.Compare(Print(one, window), Print(other, also));
             Assert.NotEqual(PartyNameMatch.Same, match);
             if (sure) Assert.Equal(PartyNameMatch.Different, match);
         }
-        Assert.Equal(PartyNameMatch.Unsure, PartyNameReader.Compare(Print(one, Window.Averaged), Print(other)));
     }
 
     [Fact]
