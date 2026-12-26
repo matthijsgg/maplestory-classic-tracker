@@ -73,7 +73,9 @@ public sealed record UiLook(UiDisplay? Display, (int Width, int Height) Drawn,
         var fits = StretchChooser.Measure(windowWidth, windowHeight, candidates, capture);
         if (fits.Count > 0 && fits[0].Fit.Fits == true) return new UiLook(UiDisplay.Stretched, fits[0].Drawn, fits);
         if (fits.Count == 0 || fits.Any(f => f.Fit.Fits is null)) return new UiLook(null, default, fits);
-        if (IsDoubled(windowWidth, windowHeight, capture)) return new UiLook(UiDisplay.Ideal2x, default, fits);
+        var doubled = IsDoubled(windowWidth, windowHeight, capture);
+        // Unsure is no reason to go on: 2× is close to the Default size in some windows (1.88 at 1440 lines) and could pass for that.
+        if (doubled != false) return new UiLook(doubled is null ? null : UiDisplay.Ideal2x, default, fits);
 
         var own = LevelAt(new GameView(new PixelRect(0, 0, windowWidth, windowHeight), windowWidth, windowHeight), capture);
         var (width, height) = candidates[^1]; // of 768 lines, or the only one there is
@@ -81,9 +83,6 @@ public sealed record UiLook(UiDisplay? Display, (int Width, int Height) Drawn,
         var atDefault = LevelAt(averaged, capture) is not null;
         if (own?.Level is not null) return new UiLook(atDefault ? null : UiDisplay.Ideal1x, default, fits, atDefault);
         if (!atDefault) return new UiLook(UiDisplay.Unknown, default, fits);
-        // 2× is close to the Default size in some windows (1.88 at 1440 lines): with part of the bar covered it can pass for that.
-        if (windowWidth % 2 == 0 && windowHeight % 2 == 0 && LevelAt(new GameView(new PixelRect(0, 0, windowWidth, windowHeight),
-                windowWidth / 2, windowHeight / 2, Doubled: true), capture)?.Level is not null) return new UiLook(null, default, fits, atDefault);
         var white = WhiteShare(windowWidth, windowHeight, (double)windowHeight / height, capture);
         return new UiLook(white > FilteredWhite ? UiDisplay.Filtered : UiDisplay.Unknown, default, fits, atDefault, white);
     }
@@ -100,9 +99,10 @@ public sealed record UiLook(UiDisplay? Display, (int Width, int Height) Drawn,
 
     /// <summary>
     /// Whether the status bar is made of 2×2 blocks of one colour. Looked at in pieces side by side, as the stretch is: most of
-    /// those with sharp edges in them must be. Any other stretch leaves blended pixels at every edge.
+    /// those with sharp edges in them must be. Any other stretch leaves blended pixels at every edge. Null when only some pieces
+    /// are: something covers part of it.
     /// </summary>
-    public static bool IsDoubled(int windowWidth, int windowHeight, Func<PixelRect, Frame?> capture)
+    public static bool? IsDoubled(int windowWidth, int windowHeight, Func<PixelRect, Frame?> capture)
     {
         if (windowWidth % 2 != 0 || windowHeight % 2 != 0) return false;
         int left = windowWidth / 8 * 2, width = windowWidth / 4 * 2;
@@ -123,7 +123,7 @@ public sealed record UiLook(UiDisplay? Display, (int Width, int Height) Drawn,
             if (uneven * 200 > blocks) broken++; // half a percent: the mouse pointer
             else if (edges >= MinEdges) whole++;
         }
-        return whole >= MinPieces && whole > broken;
+        return whole >= MinPieces && whole > broken ? true : whole > 0 ? null : false;
     }
 
     /// <summary>

@@ -136,14 +136,10 @@ public class UiDisplayTests
                 if (shown != Shown.Filtered) Assert.NotEqual(UiDisplay.Filtered, seen);
             }
         }
-        // Ideal at 2×, nearly the Default size at 1440 lines, with a grey window over the labels' right end.
-        foreach (var right in new[] { 1250, 1450, 1700 })
-        {
-            var twice = Window(2560, 1440, Shown.Ideal2x);
-            QuickSlotReaderTests.Fill(twice, right, 1300, 900, 140, 128, 128, 128);
-            var seen = Look(twice).Display;
-            Assert.True(seen is null or UiDisplay.Unknown or UiDisplay.Ideal2x, $"2x, covered from {right}: {seen}");
-        }
+        // Ideal at 2×, nearly the Default size at 1440 lines, with a light window over the bar's lower right: once taken for the filter.
+        var twice = Window(2560, 1440, Shown.Ideal2x, new Scene(Level: "110", Exp: "7.541[20.93%]", Seed: 19));
+        QuickSlotReaderTests.Fill(twice, 1307, 1411, 817, 29, 250, 250, 250);
+        Assert.Null(Look(twice).Display);
         // White scenery without any status bar (the cash shop, a cut scene).
         var bright = Window(1920, 1080, Shown.Stretched, new Scene(Bright: true));
         var noBar = new Frame(1920, 1080, bright.Bgra.ToArray());

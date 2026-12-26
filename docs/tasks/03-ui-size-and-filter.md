@@ -37,7 +37,7 @@ One place decides: `StretchChooser`, which now asks `UiLook.At` (`Vision/Capture
 looks, as before. A look asks in this order, and the first yes wins:
 
 1. A bilinear stretch explains the status bar (task 02's residual): `Stretched`, exactly as before.
-2. The status bar is made of uniform 2×2 blocks: `Ideal2x`. `GameView.Doubled` takes one pixel of each.
+2. The status bar is made of uniform 2×2 blocks: `Ideal2x`. `GameView.Doubled` takes one pixel of each. Only part of it: can't tell.
 3. The level's boxes and digits read at 1× and aren't there at the Default size: `Ideal1x`.
 4. The boxes are there at the Default size and over 4.5% around the labels is white: `Filtered`.
 

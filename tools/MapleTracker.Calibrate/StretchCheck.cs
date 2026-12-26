@@ -101,7 +101,12 @@ internal static class StretchCheck
         var clock = System.Diagnostics.Stopwatch.StartNew();
         var look = UiLook.At(w, h, candidates, window.Crop);
         var took = clock.Elapsed.TotalMilliseconds;
-        Console.WriteLine($"Blocks:     {(UiLook.IsDoubled(w, h, window.Crop) ? "the status bar is made of 2x2 blocks (Ideal at 2x)" : "no 2x2 blocks")}");
+        Console.WriteLine($"Blocks:     {UiLook.IsDoubled(w, h, window.Crop) switch
+        {
+            true => "the status bar is made of 2x2 blocks (Ideal at 2x)",
+            null => "part of the status bar is made of 2x2 blocks: is something over the rest?",
+            _ => "no 2x2 blocks",
+        }}");
         Console.WriteLine($"Level:      at 1x {Level(new GameView(new PixelRect(0, 0, w, h), w, h))}, " +
                           $"at the Default size {Level(new GameView(new PixelRect(0, 0, w, h), candidates[^1].Width, candidates[^1].Height))}");
         Console.WriteLine("White:      " + (UiLook.WhiteShare(w, h, (double)h / candidates[^1].Height, window.Crop) is { } white
