@@ -69,6 +69,8 @@ So the yellow line's wording and colour are **still unknown**. This session did,
   Your own row has a white name and a red bar. A member who can't share (another map or channel, or
   offline) has a **grey name and an empty grey bar**. It's still unknown how a member on your map looks;
   probably a white name and their own red bar. See 3.2, signal 0.
+  (2026-12-26: two other projects say the names are **black** on a see-through light grey panel, and dark grey when away.
+  To be settled by a screenshot; see P3 in [PARTY-STATS-PLAN.md](PARTY-STATS-PLAN.md).)
 - **Chat system lines** `'Senithz' has joined the party.` / `'Senithz' have left the party.` (sic, "have")
   in salmon/pink in the chat box. They mark when the party changes, but the chat can scroll or be hidden.
 

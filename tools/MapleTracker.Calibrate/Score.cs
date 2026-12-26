@@ -45,7 +45,7 @@ internal static class Score
             if (!File.Exists(path)) continue;
             var name = Path.GetFileName(path);
             var font = GlyphClassifier.PickupFont(pickup.Where(t => GlyphScore.FrameOf(t) != name).ToList(), margin);
-            var frame = GameView.ShrinkWindowFrame(await Frame.LoadAsync(path));
+            var frame = StretchCheck.AsRead(await Frame.LoadAsync(path));
             var area = PickupLogReader.DefaultSearch(frame.Width, frame.Height);
             var a = GlyphScore.ReadLines(frame, area, entry.Lines, font);
             var b = frame is { Width: 1366, Height: 768 } ? GlyphScore.ReadLines(GlyphScore.Stretched(frame), area, entry.Lines, font) : null;
@@ -103,7 +103,7 @@ internal static class Score
         int frames = 0, lines = 0, differ = 0, unknownA = 0, unknownB = 0;
         foreach (var path in Directory.GetFiles(dir, "*.png").Order())
         {
-            var frame = GameView.ShrinkWindowFrame(await Frame.LoadAsync(path));
+            var frame = StretchCheck.AsRead(await Frame.LoadAsync(path));
             var area = PickupLogReader.DefaultSearch(frame.Width, frame.Height);
             frames++;
             foreach (var yellow in new[] { false, true })

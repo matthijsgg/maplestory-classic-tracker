@@ -11,6 +11,7 @@ namespace MapleTracker.Vision.Diagnostics;
 /// <summary>One read of the pickup log in a recording: reads.jsonl has one per line, its crop is <c>NNNNN.png</c>.</summary>
 /// <param name="Area">Where the crop was taken, in the game window: [x, y, width, height].</param>
 /// <param name="Counted">What the tracker counted after this read (<see cref="PickupScore.Describe"/>).</param>
+/// <param name="Blurred">Whether the crop was averaged down from a stretched window; null in recordings from before this was kept.</param>
 public sealed record PickupRecord(
     int Index,
     DateTimeOffset At,
@@ -18,7 +19,8 @@ public sealed record PickupRecord(
     int FrameWidth,
     int FrameHeight,
     List<PickupRecordLine> Lines,
-    List<string> Counted)
+    List<string> Counted,
+    bool? Blurred = null)
 {
     public PixelRect AreaRect => new(Area[0], Area[1], Area[2], Area[3]);
     public string ImageName => $"{Index:00000}.png";
@@ -46,7 +48,7 @@ public sealed class PickupRecorder(string directory, DateTimeOffset startedAt, T
 
     /// <summary>Saves one read. Returns false once the recording is finished (time or size limit, or a write error).</summary>
     public async Task<bool> AddAsync(DateTimeOffset at, PixelRect area, int frameWidth, int frameHeight, Frame crop,
-        IReadOnlyList<PickupLogLine> lines, IReadOnlyList<PickupEvent> counted)
+        IReadOnlyList<PickupLogLine> lines, IReadOnlyList<PickupEvent> counted, bool? blurred = null)
     {
         if (Finished) return false;
         if (at - startedAt > _maxDuration || _bytes > maxBytes) return Stop();
@@ -55,7 +57,7 @@ public sealed class PickupRecorder(string directory, DateTimeOffset startedAt, T
             System.IO.Directory.CreateDirectory(Directory);
             var record = new PickupRecord(Reads, at, [area.X, area.Y, area.Width, area.Height], frameWidth, frameHeight,
                 lines.Select(l => new PickupRecordLine(l.Row, l.Text, l.Yellow)).ToList(),
-                counted.Select(PickupScore.Describe).ToList());
+                counted.Select(PickupScore.Describe).ToList(), blurred);
             var image = Path.Combine(Directory, record.ImageName);
             await crop.SavePngAsync(image);
             var json = JsonSerializer.Serialize(record, Json) + Environment.NewLine;
@@ -139,7 +141,8 @@ public static class PickupReplay
 
     /// <param name="keepCrops">Keep each step's crop (for drawing them); otherwise <see cref="Step.Crop"/> is null.</param>
     /// <param name="font">The glyph reader to replay with; the app's pickup font when null.</param>
-    /// <param name="stretch">How the recorded game stretched its picture (the recording doesn't say); null when it didn't.</param>
+    /// <param name="stretch">How the recorded game stretched its picture ; null when it didn't. Not used for reads
+    /// recorded as the game's own pixels (<see cref="PickupRecord.Blurred"/> false).</param>
     /// <param name="itemNames">The item names to read item lines' names as (<see cref="PickupLogReader.ItemNames"/>).</param>
     public static async Task<Result> RunAsync(string directory, PickupPatterns? patterns = null,
         Ocr.TextFinder? ocr = null, bool keepCrops = false, GlyphClassifier? font = null, StretchModel? stretch = null, IReadOnlyDictionary<string, IReadOnlyCollection<string>>? itemNames = null)
@@ -155,6 +158,7 @@ public static class PickupReplay
             var path = Path.Combine(directory, r.ImageName);
             if (!File.Exists(path)) continue;
             time.Now = r.At;
+            reader.Stretch = r.Blurred == false ? null : stretch;
             var crop = await Frame.LoadAsync(path);
             var lines = await reader.ReadAreaAsync(crop, r.AreaRect, r.FrameWidth, r.FrameHeight, r.At);
             var grid = reader.GridPhase ?? Glyphs.ShadowTextLines.DefaultGridPhase(r.FrameHeight);

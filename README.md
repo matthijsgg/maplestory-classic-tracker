@@ -35,8 +35,15 @@ Requires Windows 10/11, the .NET 10 SDK, and the game in **windowed** mode. An o
 exclusive fullscreen.
 
 **1366×768 reads best.** The game's 1920×1080 mode draws the same 1366×768 picture and stretches it to fill the
-window, which blurs all text. The tracker shrinks what it copies back to 1366×768 before reading, so it works
-there too, but the pickup log reads less well (about 3 in 4 lines a 1366×768 window gives).
+window, which blurs all text. The tracker brings what it copies back to 1366×768 before reading. It checks on the
+status bar whether the stretch can be undone exactly; then it reads the game's own pixels, also in other window shapes
+such as 1920×1200 (not yet confirmed in live play). Otherwise it averages the window down, and the pickup log reads less
+well (about 3 in 4 lines a 1366×768 window gives).
+
+**The game's UI Size setting.** "Default" (above) and "Ideal" are both read; "Ideal" isn't stretched, so it reads like
+1366×768 (recognised on drawn pictures only, not yet confirmed on a real one). Turn **"Filter Applied"** off: it sharpens the
+picture and turns light text plain white, which can't be undone. When the filter keeps the tracker from reading, the panels say
+so. Settings → Game window shows which setting the tracker sees.
 
 ```
 dotnet run --project src/MapleTracker.App
@@ -98,7 +105,7 @@ version, the small download for installed copies. Tags must be plain versions (`
   show what is tracked and update live: **Overview** (everything the tray menu does, a dashboard: EXP/h with its
   trend arrow and line, the level bar and time to next level, profit/h, then mesos/h, level/h, cost per EXP, the
   share of time active and what deaths cost, this session's maps, goals and timers), **Maps** (a tier list of your maps, and drop rates per monster), **History** (a bar chart
-  per day or session; the game data's monsters are at the bottom of Maps) and **Goals**. **Prices** holds your own prices
+  per day or session; the game data's monsters are at the bottom of Maps) and **Goals**, and **Party** once somebody was seen in your party. **Prices** holds your own prices
   and Cozy Markets' Free Market prices; **Settings** holds everything else in sections (Display, Timers, Hotkeys,
   Game window, Game data, Updates, Troubleshooting), with buttons at the top to jump to each. Changes apply when you
   press *Save*, unless they say they apply at once. *Privacy & your data* is in the footer, and when a new version is
@@ -121,8 +128,14 @@ version, the small download for installed copies. Tags must be plain versions (`
 - **Your level** is read from the status bar (the orange boxes next to "LV.") while the game is in front, and
   sessions are saved with it. If it can't be read, type it in *Settings* → *Display*: MapleTracker then adds one at
   every level-up it sees, and if the EXP needed for your level doesn't match what it saw before (you levelled while
-  it wasn't running), it asks you to check it. *Keep each map's stats per level* (on by default) gives a map a
-  separate line for each level played there; off, one line per map per session.
+  it wasn't running), it asks you to check it. From level 55 it also asks when the level read is neither the one it
+  knew nor the next: some digits aren't confirmed yet, and there EXP depends on the level.
+  *Keep each map's stats per level* (on by default) gives a map a separate line for each level played there; off, one line per map per session.
+- **From about level 57** (when a level needs 1M EXP or more) the game's EXP bar shows only a percentage. EXP is then that
+  percentage of what your level needs (NiaDB's EXP table), refined by the EXP messages in between, and marked "≈"
+  everywhere, also in the saved sessions. It needs your level: while that isn't certain you see % of a level per hour and
+  a note to set or check it. Missed kills and unread party bonuses can't be told from such a bar, so they aren't estimated.
+  A drop, or a jump of more than 1%, counts once the next change (or the level boxes) confirms it.
 - **Timers** count EXP, kills, mesos, items and profit only while they run, e.g. one per training spot or buff.
   There are none at first: add up to five, rename or remove them in main window → *Timers*. Start, pause and
   reset them on the Overview page, in the stats window, the tray menu, or with hotkeys. Resetting the session doesn't reset them.
@@ -154,9 +167,25 @@ version, the small download for installed copies. Tags must be plain versions (`
   them): the panel is the surest sign of who can share your EXP, and it is only read while it can be seen. Without
   it the tracker falls back on the bar and the amounts, which take a few kills to notice a partner going AFK or
   coming back.
+  The tracker also remembers who was in your party, by how their name looks in the panel, in `party-members.json` on this PC.
+  With everyone's level it can name party kills more surely, and work out the party stats below. Names and
+  levels are never put in `sessions.jsonl`, `diag.log` or the drop data. How the panel draws names is still to be checked
+  on a real screenshot; when a name can't be read for certain it is left out, and party kills are named as before.
   `sessions.jsonl` keeps the EXP per kill for each map (solo and party kills apart, with each stretch of party
   play), the party bonus and your party's kills, so earlier sessions can be named later too. The bonus line's
   wording is a setting (`PickupPatterns.BonusExp`); when a bonus line isn't read, the bar's extra EXP is used.
+- **Party stats**: what the party gave you and your part of the damage. Type each member's level once on the **Party** page
+  (main window); your own is read from the status bar. The HUD then has a line "PARTY ≈+21% · you ≈41%", the Kills panel the
+  same line, and the stats window's Kills section all of it: party EXP = level part + damage part + bonus, your damage, what the same damage gives solo,
+  the gain, and how many party kills it is based on. The gain compares with doing the same damage alone *with the same monsters to hit*: it
+  doesn't know how fast you would find them without the party. Figures are worked out from rounded EXP, so they are
+  "≈", with a margin (±) when it is known: in a party of 3 or more only after about 120 kills with the same people and levels,
+  since a wrong level can go unnoticed until then. A figure that isn't known within 10 points is a range ("you 30–60%"),
+  and with too little to go by the line says what is missing ("type levels in MapleTracker"). Nobody else's damage is ever
+  shown or ranked. The Party page lists the members seen, those in your party now first, with their name as it looks in the game: correct a
+  name, answer when the kills no longer fit a level ("Is 33 still right?"), say which one is you, join two that are the same
+  person, or forget one or all. Switch the line off in *Settings* → *Display* → *Party line*. `sessions.jsonl` and *History* keep a session's
+  figures as ranges and the party's size: no names, no levels. Without a party none of this shows.
 - **Ctrl+Shift+F10** (or *Arrange panels* on the Overview or in *Settings* → *Display*) toggles arrange mode. In arrange mode, drag the
   panels; they then stay put relative to the game window. They snap to the edges of nearby panels and of the
   game window, otherwise to a grid (hold Alt to place freely). A panel dropped just under another one hangs
@@ -170,10 +199,11 @@ version, the small download for installed copies. Tags must be plain versions (`
   and profit/h in the panels are over the last 5 minutes played (fast, but one good drop makes them jump), the last
   hour played (steadier; the whole session until an hour has been played) or the whole session. The panels say which
   ("EXP/h · 1 h"); the stats window lists all three. Idle time and time with the game not in front never count.
-- **Item names and values on hover**: point at an item in the Drops panel to see its name, how many, what they're
-  worth, and the NPC and Free Market price of one; on "+N", the items behind it. The panels stay click-through:
-  MapleTracker only looks where the cursor is (ten times a second, while the Drops panel is shown) and draws a small
-  box beside it. Clicks still go to the game.
+- **Item names and values on hover**: point at an item in the HUD's drops (icons or list) or in the Drops panel to see its
+  name, how many, what they're worth, and the NPC and Free Market price of one; on "+N more", the items behind it; in the
+  HUD, on the "?" of unidentified drops, what they were read as. Not while the HUD is folded or being moved. The panels
+  stay click-through: MapleTracker only looks where the cursor is (ten times a second, while the drops are shown) and
+  draws a small box beside it. Clicks still go to the game.
 - **Stream view** (*Display* → *Stream view*, off by default): writes the chosen sections' lines to
   `stream.txt` and `stream.html` in the data folder's `stream` folder once a second, for OBS. Use `stream.html` as a
   Browser source (local file; `?row` for one line, `?size=20`, `?bare`) or `stream.txt` as a Text source read from a
@@ -199,7 +229,13 @@ version, the small download for installed copies. Tags must be plain versions (`
   is profit: mesos picked up, plus items at NPC or FM per kind, minus potions used. Only data from your level and the
   5 below counts (change it, or *All levels*); maps with under 10 minutes are listed apart.
 - **History**: EXP, EXP/h, mesos, mesos/h, profit, play time or levels per day or per session, over 7/30/90 days or
-  all. The running session is the last, lighter bar. Click a session's bar for its maps, drops and deaths.
+  all. The running session is the last, lighter bar. Click a session's bar for its maps, party figures, drops and deaths.
+- **Share picture** (a session's details in *History*, or the Overview for the running one) makes one image to paste in Discord or
+  Reddit: the map, level, time played, EXP/h, profit, mesos, kills, the best drops with their icons and, after a party, its
+  size and what it gave. You see it first and choose what is on it; then *Copy* or *Save as PNG*. MapleTracker draws it from its own
+  numbers, so it is no screenshot: no character or party names or levels of others, no chat, no clock time, and nothing
+  hidden in the file. The date is only on it if you tick it. What isn't known is left out, and "≈" stays. For a saved session,
+  what the drops are worth is at today's prices; profit is as counted when it was saved. A small line credits maplestory.io and Cozy Markets when their data is on it. Nothing is uploaded.
 - **Goals** (kept in `goals.json`): gain *X* EXP, finish this level, reach *X*% of it, reach level *N*, or a meso
   "worth" (mesos + items looted at NPC, FM or the better price − potions; items can be left out). They add up over
   sessions and restarts unless *Count only this session*, show progress and an ETA (paused while idle) on the
@@ -250,7 +286,7 @@ version, the small download for installed copies. Tags must be plain versions (`
   from the monsters that spawn on the map you're on. (The old monster CSV is gone; an old `monsters.json` is left
   alone and no longer read.)
 - Main window → *Settings* → *Game data*: whether it's on, which Classic World build is used and since when, and the cache.
-- Your data (settings, prices, goals, `sessions.jsonl` with one line per session, `current-session.json` for the autosave) lives in
+- Your data (settings, prices, goals, `party-members.json`, `sessions.jsonl` with one line per session, `current-session.json` for the autosave) lives in
   `%APPDATA%\maplestory-classic-tracker`.
 
 ## Status
@@ -260,8 +296,9 @@ version, the small download for installed copies. Tags must be plain versions (`
 | Game window detection (process name or title, browsers excluded) | Works (tested with a stand-in window) |
 | Screen capture of the game window only, overlay excluded | Works (checked: a panel changes 0 captured pixels). Earlier builds did *not* exclude the panels (they covered the pickup log); diag.log now lists any overlay window Windows refuses to hide (`overlayInCapture`) |
 | **EXP, HP, MP from the status bar** | Works on all 16 usable screenshots (8 live Classic frames at 1366×768, 4 at 1920×1080), with English and Dutch Windows OCR. This includes 2 old-GMS screenshots the digit templates were *not* built from (one HP digit misread there, EXP exact) |
-| EXP/hour, time to level, level-ups, deaths | Works (unit tests). EXP needed per level is learned from the screen, so no EXP table is needed. A reading whose EXP and % disagree (a misread digit) is never counted as a gain. No rate is shown for the first minute |
+| EXP/hour, time to level, level-ups, deaths | Works (unit tests). EXP needed per level is learned from the screen, so no EXP table is needed while the bar shows the number. A reading whose EXP and % disagree (a misread digit) is never counted as a gain. No rate is shown for the first minute |
 | Overlay panels, arrange mode, tray, settings | Works (end-to-end run against a screenshot) |
+| EXP from level 57 (percentage only) | Works in tests and simulations (an hour at level 60 within 1%). Not seen on a real level 57+ screen yet: the exact text and the level it starts at come from another tracker |
 | Pickup log (mesos, EXP, items) | Reads live Classic lines at 1366×768 with its own glyph reader (Windows OCR can't read this pixel font), also over grass and hay. Knows every letter and digit: the log is Arial 12px, so the characters no screenshot showed yet are drawn in that font (`Calibrate build-pickup`). Over near-white clouds some capitals (W, N, A) break apart and show as `?`; such item lines still count. Lines with scenery right in front of them can be missed. A fixed word with one unreadable letter ("rece?ved") still counts; an unreadable amount never does. At 1920×1080: about 3 in 4 of the lines read at 1366×768 (tested on live frames stretched the way the game does) |
 | Character level (the "LV." boxes) | Works on 7 live Classic frames (levels 22 and 25, also in the 1920×1080 mode) and a level-100 screenshot. Digits 0, 1, 2, 3 and 5 are checked against screenshots; 4, 6, 7, 8 and 9 are drawn in the same style and not confirmed yet. A digit that fits no template is never guessed: the level then stays as typed or counted, and diagnostics save a screenshot (`level-unknown-digit`) |
 | Inventory meso count | Works on 3 live Classic frames (1366×768), English and Dutch OCR |
@@ -275,7 +312,7 @@ version, the small download for installed copies. Tags must be plain versions (`
 
 | Source | Status |
 |---|---|
-| [maplestory.io](https://maplestory.io) | **On by default** (main window → *Settings* → *Game data* switches it off). The MapleStory Classic World game files: monsters per map with their EXP, NPC sell prices, item names and categories, potion effects and icons. At every start the newest release build is picked (never a beta). One request at a time, at least 1 s apart, with a User-Agent naming this program and its project page (no email). Every answer is cached on this PC for good, per build (`%LOCALAPPDATA%\maplestory-classic-tracker\cache\maplestory-io`), so a first start sends a handful of requests and a new map, monster or item one each, once. On HTTP 429/403 it stops until the next start. Credited as "Game data: maplestory.io" where it's shown. Icons are only shown in MapleTracker's own windows. See [docs/MAPLESTORY-IO-PLAN.md](docs/MAPLESTORY-IO-PLAN.md). |
+| [maplestory.io](https://maplestory.io) | **On by default** (main window → *Settings* → *Game data* switches it off). The MapleStory Classic World game files: monsters per map with their EXP, NPC sell prices, item names and categories, potion effects and icons. At every start the newest release build is picked (never a beta). One request at a time, at least 1 s apart, with a User-Agent naming this program and its project page (no email). Every answer is cached on this PC for good, per build (`%LOCALAPPDATA%\maplestory-classic-tracker\cache\maplestory-io`), so a first start sends a handful of requests and a new map, monster or item one each, once. On HTTP 429/403 it stops until the next start. Credited as "Game data: maplestory.io" where it's shown. Icons are only shown in MapleTracker's own windows and in a picture you make with *Share picture*. See [docs/MAPLESTORY-IO-PLAN.md](docs/MAPLESTORY-IO-PLAN.md). |
 | [Cozy Markets](https://cozy.markets) | Free Market prices ("Prices from Cozy Markets"), worked out from real player shops. **Needs your own API key** (apply at [cozy.markets/developers](https://cozy.markets/developers)), entered in the main window → *Prices*, under *Free Market prices*. The key is stored only in your settings, encrypted for your Windows account (DPAPI), and sent only to cozy.markets; it is never in this repository or in a release. Pick the server there: **Zenith** (default) or Windia, each with its own prices. It downloads one world's whole price file, made every 6 hours, keeps it on this PC (`%LOCALAPPDATA%\maplestory-classic-tracker\cache\cozy-markets`) and asks again only after the next one is due, with its ETag: about four requests a day (their limit is 60 a minute). It stops on HTTP 401/403 until you enter another key, and waits 5 minutes on 429. Prices are used where the Prices tab values a category at FM or Best; a price you type in wins. |
 | [GitHub](https://github.com/matthijsgg/maplestory-classic-tracker/releases) | New versions of MapleTracker ([Updates](#updates)). **On by default** in a release build (main window → *Settings* → *Updates* switches it off). One GET to `api.github.com/repos/matthijsgg/maplestory-classic-tracker/releases/latest` at start and every 12 hours, with a User-Agent naming this program; no key and nothing about you. GitHub allows 60 such requests an hour; on 403/429 it waits an hour. The download only when you choose to update: from `github.com`, which sends it on to `objects.githubusercontent.com` or `release-assets.githubusercontent.com`. The allowlist only lets these through for this project's releases, not the rest of GitHub. |
 | [HeavenMS](https://github.com/ronancpl/HeavenMS) (AGPL-3.0) | **Built in; nothing is downloaded.** What monsters drop, from this v83 server emulator's database: maplestory.io doesn't say. Matched to Classic World's monster and item names by `tools/DropTable/generate.py` (70 of Classic World's 98 monster names; Classic-only monsters such as Glowshroom aren't in it). They only decide which item names a misread pickup may snap to on a map. The game's tables may differ from v83's. |
@@ -290,6 +327,10 @@ dotnet test
 - `tools/MapleTracker.Calibrate` works offline on screenshots:
   - `inspect <image> --glyphs` shows what the status-bar reader sees.
   - `read <image>` runs every reader.
+  - `stretch <screenshot.png>` says whether the game's stretch can be undone exactly in a raw screenshot (a
+    diagnostics `raw-*.png`, or Alt+PrtSc with the title bar on it), what is left over, and what the app would do.
+    `--save <out.png>` writes the picture as the app would read it; `read <out.png>` then runs the readers on that. Diagnostics frames
+    from a "solved" window aren't blurred: give the commands that read the pickup log `--no-stretch` for them.
   - `build <manifest> <out.json>` rebuilds the digit templates (`tools/MapleTracker.Calibrate/status-font.manifest.json`).
   - `score [--margin <m>]` scores the glyph reader, to compare a change with what it replaces: right, unknown
     (`?`) and wrong characters of the live glyphs in the font files (each read without its own screenshot's
@@ -306,6 +347,10 @@ dotnet test
   screenshots of the game window to `diag-frames` at useful moments: unrecognized pickup messages, a potion
   being used (HP/MP jumps), the open inventory, a new map, a level-up or death, an unreadable status bar, and
   after 10 quiet minutes. Each kind backs off (1, 2, 4… minutes, up to 30), the file name says why it was
-  taken, and the newest 80 are kept. Both are local files in the data folder. Nothing is sent anywhere.
+  taken, and the newest 80 are kept. These are saved at the size the game draws; when the game stretches its picture
+  (1920×1080), or shows its interface unstretched in a larger window ("Ideal"), frames with the window's own pixels (`raw-….png`) are saved
+  as well: per start of the app and window size, one before the display setting is recognised and one for each setting seen (the
+  newest 6 are kept). `diag.log` says which setting that is (`Display`) and how the stretch is undone (`Stretch`: "solved" or "averaged", and the
+  grey levels left over). All are local files in the data folder. Nothing is sent anywhere.
 
 See [docs/PLAN.md](docs/PLAN.md) for the design.

@@ -1,5 +1,6 @@
 using System;
 using System.Globalization;
+using MapleTracker.Core.Display;
 
 namespace MapleTracker.App.Overlay;
 
@@ -8,17 +9,7 @@ internal static class Format
     private static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
 
     /// <summary>1234 → "1,234"; 1234567 → "1.23M".</summary>
-    public static string Compact(double value)
-    {
-        var abs = Math.Abs(value);
-        return abs switch
-        {
-            >= 1_000_000_000 => (value / 1_000_000_000).ToString("0.##", Inv) + "B",
-            >= 1_000_000 => (value / 1_000_000).ToString("0.##", Inv) + "M",
-            >= 100_000 => (value / 1_000).ToString("0.#", Inv) + "K",
-            _ => value.ToString("#,0", Inv),
-        };
-    }
+    public static string Compact(double value) => DisplayText.Compact(value);
 
     /// <summary>A cost per EXP point: "−0.12", "−3.1", "−45"; "0" when nothing was spent.</summary>
     public static string Cost(double value)
@@ -28,7 +19,10 @@ internal static class Format
         return "−" + abs.ToString(abs < 1 ? "0.00" : abs < 10 ? "0.0#" : "#,0", Inv);
     }
 
-    public static string Number(long value) => value.ToString("#,0", Inv);
+    /// <summary>"≈ 1.24M" for an EXP number worked out from the bar's percentage rather than read (from about level 57).</summary>
+    public static string Exp(double value, bool approximate) => DisplayText.Exp(value, approximate);
+
+    public static string Number(long value) => DisplayText.Number(value);
 
     /// <summary>
     /// A number with decimals, always with a decimal point ("0.2", never "0,2"), like every other number the app shows:
@@ -47,11 +41,7 @@ internal static class Format
     public static string Average(double value) => Math.Abs(value) < 100 ? value.ToString("0.#", Inv) : Compact(value);
 
     /// <summary>"Victoria Road: The Forest East of Henesys" → "The Forest East of Henesys".</summary>
-    public static string ShortMap(string map)
-    {
-        var split = map.LastIndexOf(": ", StringComparison.Ordinal);
-        return split >= 0 ? map[(split + 2)..] : map;
-    }
+    public static string ShortMap(string map) => DisplayText.ShortMap(map);
 
     /// <summary>Same notation as the game: "2.08%".</summary>
     public static string Percent(decimal value) => value.ToString("0.00", Inv) + "%";
@@ -89,21 +79,28 @@ internal static class Format
     public static string Fraction(double f) => (Math.Floor(f * 1000) / 10).ToString("0.#", Inv) + "%";
 
     /// <summary>
-    /// The line windows show while the game isn't being read (the numbers then stop changing), or null while it is.
+    /// The line windows show while the game isn't being read (the numbers then stop changing), or null while it is. When it is
+    /// known what to do about it, that instead.
     /// </summary>
-    public static string? NotReading(Vision.EngineStatus? status) => status?.State switch
+    public static string? NotReading(Vision.EngineStatus? status) => status?.Advice ?? status?.State switch
     {
         null or Vision.EngineState.Reading => null,
         Vision.EngineState.Paused => "MapleStory not in front: showing the last values",
         Vision.EngineState.NoGame => "MapleStory not found: showing the last values",
-        _ => status.Detail + ": showing the last values",
+        _ => status!.Detail + ": showing the last values",
     };
 
-    public static string Duration(TimeSpan? t)
+    /// <summary>The game's display setting as seen, in the game's words where it has them; null while it isn't known.</summary>
+    public static string? Display(Vision.EngineStatus? status) => status?.Display switch
     {
-        if (t is not { } d) return "–";
-        if (d.TotalDays >= 2) return $"{(int)d.TotalDays}d";
-        if (d.TotalHours >= 1) return $"{(int)d.TotalHours}h {d.Minutes:00}m";
-        return $"{d.Minutes}m {d.Seconds:00}s";
-    }
+        Vision.Capture.UiDisplay.Native => "drawn at the window's size",
+        Vision.Capture.UiDisplay.Stretched => "UI Size Default (stretched)",
+        Vision.Capture.UiDisplay.Ideal1x => "UI Size Ideal (1×)",
+        Vision.Capture.UiDisplay.Ideal2x => "UI Size Ideal (2×)",
+        Vision.Capture.UiDisplay.Filtered => "display filter on",
+        Vision.Capture.UiDisplay.Unknown => "not recognised, read as UI Size Default",
+        _ => null,
+    };
+
+    public static string Duration(TimeSpan? t) => DisplayText.Duration(t);
 }

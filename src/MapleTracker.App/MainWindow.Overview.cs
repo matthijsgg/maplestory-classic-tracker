@@ -9,6 +9,7 @@ using MapleTracker.App.Overlay;
 using MapleTracker.Core.Hotkeys;
 using MapleTracker.Core.Parsing;
 using MapleTracker.Core.Settings;
+using MapleTracker.Core.Sharing;
 using MapleTracker.Core.Tracking;
 
 namespace MapleTracker.App;
@@ -43,6 +44,7 @@ internal sealed partial class SettingsWindow
     private readonly Segmented<bool> _ovStyle = new((true, "HUD"), (false, "Panels"));
     private readonly CheckBox _ovCompact = new() { Content = "Compact panels", Margin = new Thickness(0, 0, 18, 8), VerticalAlignment = VerticalAlignment.Center };
     private readonly CheckBox _ovAutoPause = new() { Content = "Auto-pause", Margin = new Thickness(0, 0, 18, 8), VerticalAlignment = VerticalAlignment.Center };
+    private readonly Button _ovShare = new() { Content = "Share picture…", Margin = new Thickness(0, 0, 8, 8), ToolTip = ShareTip };
     private readonly Border _ovIdle = new()
     {
         Background = Palette.AccentSoft,
@@ -104,8 +106,13 @@ internal sealed partial class SettingsWindow
                 a.ResetSession();
         };
 
+        _ovShare.Click += (_, _) =>
+        {
+            if (_live is { } live) SharePicture(PictureSession.Now(live.SessionStarted, live.Snapshot, live.Party));
+        };
+
         var bar = new WrapPanel();
-        foreach (var e in new UIElement[] { _ovDisplay, _ovStyle, _ovCompact, _ovArrange, _ovAutoPause, stats, reset })
+        foreach (var e in new UIElement[] { _ovDisplay, _ovStyle, _ovCompact, _ovArrange, _ovAutoPause, stats, _ovShare, reset })
             bar.Children.Add(e);
         // Below the numbers, quieter than a card: the controls are set once, the numbers looked at all the time.
         var actions = new Border
@@ -166,12 +173,14 @@ internal sealed partial class SettingsWindow
         var idle = s.Idle is { IsIdle: true };
         _ovIdle.Visibility = idle ? Visibility.Visible : Visibility.Collapsed;
         var trends = _settings.Overlay.ShowTrends;
+        _ovShare.IsEnabled = s.PlayTime > TimeSpan.Zero;
 
         var e = s.Exp;
         var arrow = ExpInsight.Trend(e, s.PlayTime, idle);
-        _expTile.Show(e.PerHourRecent > 0 ? Format.Compact(e.PerHourRecent) : "–", "last 5 min",
-            (e.PerHourSession > 0 ? $"session {Format.Compact(e.PerHourSession)}/h · " : "") +
-            $"{Format.Compact(e.GainedSession)} gained in {Format.Clock(s.PlayTime)}" +
+        _expTile.Show(StatsContent.ExpRate(new WindowRates(e.PerHourRecent, null, null), e), "last 5 min",
+            (e.NeedsLevel ? StatsContent.NeedsLevelText(s) + " · " : "") +
+            (e.PerHourSession > 0 ? $"session {Format.Exp(e.PerHourSession, e.Approximate)}/h · " : "") +
+            $"{Format.Exp(e.GainedSession, e.Approximate)} gained in {Format.Clock(s.PlayTime)}" +
             (e.LevelUps > 0 ? $" · {e.LevelUps} level{(e.LevelUps == 1 ? "" : "s")}" : ""),
             trends ? v.Trends.Exp : null, arrow);
 
@@ -179,7 +188,7 @@ internal sealed partial class SettingsWindow
         var levelLine = string.Join(" · ", new[]
         {
             eta.Time is { } time ? $"next in {Format.Duration(time)}" + (eta.At is { } at ? $" (~{at.ToLocalTime():HH:mm})" : "") : idle ? "idle, paused" : null,
-            e.ExpToLevel is { } toGo ? $"{Format.Compact(toGo)} to go" : null,
+            e.ExpToLevel is { } toGo ? $"{Format.Exp(toGo, e.Approximate)} to go" : null,
             eta.KillsToLevel is { } kills ? $"≈ {Format.Number(kills)} kills" : null,
         }.Where(x => x is not null));
         _levelTile.Show(e.CurrentPercent is { } pct ? Format.Percent(pct) : "–",
@@ -210,8 +219,8 @@ internal sealed partial class SettingsWindow
                 ? idleState.Total < TimeSpan.FromMinutes(1) ? "" : $"{Format.ShortDuration(idleState.Total)} idle"
                 : "auto-pause off", null);
         _deathTile.Show(Format.Number(e.Deaths), "",
-            ExpInsight.DeathCost(e.LostSession, e.PerHourSession) is { } cost ? $"−{Format.Compact(e.LostSession)} EXP ≈ {Format.ShortDuration(cost)}"
-            : e.LostSession > 0 ? $"−{Format.Compact(e.LostSession)} EXP" : "", null);
+            ExpInsight.DeathCost(e.LostSession, e.PerHourSession) is { } cost ? $"{(e.Approximate ? "≈ " : "")}−{Format.Compact(e.LostSession)} EXP ≈ {Format.ShortDuration(cost)}"
+            : e.LostSession > 0 ? $"{(e.Approximate ? "≈ " : "")}−{Format.Compact(e.LostSession)} EXP" : "", null);
 
         RefreshOverviewMaps(s);
         RefreshOverviewGoals(v);
@@ -266,7 +275,7 @@ internal sealed partial class SettingsWindow
             Add(i + 1, 0, Format.ShortMap(l.Map) + (current ? "  ●" : ""));
             Add(i + 1, 1, l.Level?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "–");
             Add(i + 1, 2, Format.Clock(l.PlayTime));
-            Add(i + 1, 3, rate > 0 ? Format.Compact(rate) : "–", bold: true);
+            Add(i + 1, 3, rate > 0 ? Format.Exp(rate, l.ExpApproximate) : "–", bold: true);
             Add(i + 1, 4, hours > 0 ? Format.Compact(l.Profit(_settings.Profit.LeaveOutConsumables) / hours) : "–");
             Add(i + 1, 5, ExpInsight.CostPerExp(l.PotionCost, l.Exp) is { } cost ? Format.Cost(cost) : "–");
         }

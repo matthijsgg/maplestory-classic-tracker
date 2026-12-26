@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using MapleTracker.Core.Party;
 
 namespace MapleTracker.Core.Tracking;
 
@@ -18,6 +19,13 @@ public sealed record SessionRecord
 
     public long ExpGained { get; init; }
     public double ExpPerHour { get; init; }
+
+    /// <summary>
+    /// Some of the EXP was worked out from the bar's percentage, not read (from about level 57). Only written when true.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool ExpApproximate { get; init; }
+
     public int LevelUps { get; init; }
     public int Deaths { get; init; }
     public long MesosPickedUp { get; init; }
@@ -56,13 +64,20 @@ public sealed record SessionRecord
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public List<DropStretch>? DropData { get; init; }
 
+    /// <summary>
+    /// What the party gave, as ranges; nothing about who the others were. Null in lines from older versions, and without party kills.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public SessionParty? Party { get; init; }
+
     /// <summary>Saved by the autosave and added after a crash or shutdown, so it may miss up to 5 minutes.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool Recovered { get; init; }
 
     public static SessionRecord From(DateTimeOffset startedAt, SessionSnapshot s, bool recovered = false,
-        IReadOnlyList<DropStretch>? dropData = null) => new()
+        IReadOnlyList<DropStretch>? dropData = null, PartySummary? party = null) => new()
     {
+        Party = SessionParty.From(party),
         DropData = dropData is { Count: > 0 } ? dropData.ToList() : null,
         Started = startedAt,
         Ended = s.At,
@@ -70,6 +85,7 @@ public sealed record SessionRecord
         Map = s.MapName,
         ExpGained = s.Exp.GainedSession,
         ExpPerHour = Math.Round(s.Exp.PerHourSession),
+        ExpApproximate = s.Exp.Approximate,
         LevelUps = s.Exp.LevelUps,
         Deaths = s.Exp.Deaths,
         MesosPickedUp = s.Mesos.PickedUp,
@@ -88,6 +104,7 @@ public sealed record SessionRecord
                 EstimatedMissed = k.EstimatedMissed,
                 ExpFromKills = k.Exp,
                 OtherExp = k.OtherExp,
+                MissedUnknown = k.MissedUnknown,
                 ByMob = k.Lines.Select(l => new SessionKillLine
                 {
                     Mob = l.Mob, ExpEach = l.ExpEach, Kills = l.Kills, Exp = l.Exp, Probable = l.Probable, Estimated = l.Estimated,
@@ -117,6 +134,7 @@ public sealed record SessionRecord
             ExpRequirement = m.ExpRequirement,
             PlayMinutes = Math.Round(m.PlayTime.TotalMinutes, 2),
             ExpGained = m.Exp,
+            ExpApproximate = m.ExpApproximate,
             MesosPickedUp = m.Mesos,
             ItemsNpcValue = m.ItemsNpcValue,
             ItemsFmValue = m.ItemsFreeMarketValue,
@@ -143,6 +161,10 @@ public sealed record SessionMapRecord
     public long? ExpRequirement { get; init; }
     public double PlayMinutes { get; init; }
     public long ExpGained { get; init; }
+
+    /// <summary>As <see cref="SessionRecord.ExpApproximate"/>, for this map.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool ExpApproximate { get; init; }
     public long MesosPickedUp { get; init; }
 
     /// <summary>Items looted, at NPC sell prices as known when the session was saved.</summary>
@@ -191,6 +213,13 @@ public sealed record SessionKills
     public long EstimatedMissed { get; init; }
     public long ExpFromKills { get; init; }
     public long OtherExp { get; init; }
+
+    /// <summary>
+    /// For some of the kills the bar showed only a percentage, so <see cref="EstimatedMissed"/> and <see cref="OtherExp"/>
+    /// leave out what was missed then. Only written when true.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool MissedUnknown { get; init; }
     public List<SessionKillLine>? ByMob { get; init; }
     public Dictionary<string, Dictionary<string, long>>? ExpAmountsByMap { get; init; }
     public Dictionary<string, Dictionary<string, long>>? SoloAmountsByMap { get; init; }
@@ -203,6 +232,13 @@ public sealed record SessionKills
     /// <summary>Of <see cref="Seen"/>: kills by party members (yellow EXP lines); null without any.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public long? PartnerKills { get; init; }
+
+    /// <summary>Your own kills as the Kills panel counts them (<see cref="KillStats.Own"/>), and the party's.</summary>
+    [JsonIgnore]
+    public long Own => KillStats.OwnOf(Seen, EstimatedMissed, PartnerKills ?? 0);
+
+    [JsonIgnore]
+    public long OfParty => Math.Max(0, Seen + EstimatedMissed - Own);
 
     /// <summary>Stretches of shared kills with one party, so their mobs can be named later (docs/PARTY-EXP-PLAN.md, 3.4).</summary>
     public List<SessionPartyEpisode>? PartyEpisodes { get; init; }
@@ -267,19 +303,19 @@ public sealed class SessionLog(string path)
     public string CurrentPath => Path.Combine(Path.GetDirectoryName(Path.GetFullPath(path))!, "current-session.json");
 
     /// <summary>The session ended (reset or exit): adds its line and drops the autosave, which it replaces.</summary>
-    public void Append(DateTimeOffset startedAt, SessionSnapshot s, IReadOnlyList<DropStretch>? dropData = null)
+    public void Append(DateTimeOffset startedAt, SessionSnapshot s, IReadOnlyList<DropStretch>? dropData = null, PartySummary? party = null)
     {
-        if (s.PlayTime >= MinPlayTime) AppendRecord(SessionRecord.From(startedAt, s, dropData: dropData));
+        if (s.PlayTime >= MinPlayTime) AppendRecord(SessionRecord.From(startedAt, s, dropData: dropData, party: party));
         DeleteCurrent();
     }
 
     /// <summary>Saves the running session, replacing the last autosave.</summary>
-    public void SaveCurrent(DateTimeOffset startedAt, SessionSnapshot s, IReadOnlyList<DropStretch>? dropData = null)
+    public void SaveCurrent(DateTimeOffset startedAt, SessionSnapshot s, IReadOnlyList<DropStretch>? dropData = null, PartySummary? party = null)
     {
         if (s.PlayTime < MinPlayTime) return;
         Directory.CreateDirectory(Path.GetDirectoryName(CurrentPath)!);
         var temp = CurrentPath + ".tmp";
-        File.WriteAllText(temp, JsonSerializer.Serialize(SessionRecord.From(startedAt, s, recovered: true, dropData), Json));
+        File.WriteAllText(temp, JsonSerializer.Serialize(SessionRecord.From(startedAt, s, recovered: true, dropData, party), Json));
         File.Move(temp, CurrentPath, overwrite: true);
     }
 

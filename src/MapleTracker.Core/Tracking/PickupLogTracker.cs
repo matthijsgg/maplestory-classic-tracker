@@ -223,6 +223,17 @@ public sealed class PickupLogTracker(PickupLogParser parser, TimeProvider? time 
     /// </summary>
     public IReadOnlyList<long> ExpWithoutBonus => _expWithoutBonus;
 
+    /// <summary>
+    /// The log's rows are numbered otherwise from now on: a line that was on row 30 is on row 30 + <paramref name="rows"/>. Without
+    /// this, a window made larger would show every line where none was, and count them all again.
+    /// </summary>
+    public void Moved(int rows)
+    {
+        if (rows == 0) return;
+        _lines = _lines.ToDictionary(kv => kv.Key + rows, kv => kv.Value);
+        _faded = _faded.ToDictionary(kv => kv.Key + rows, kv => kv.Value);
+    }
+
     public void Reset()
     {
         _lines = new();

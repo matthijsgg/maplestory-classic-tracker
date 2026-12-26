@@ -23,7 +23,10 @@ internal sealed record DropCell(string Item, long Count, ImageSource? Icon, bool
     public string Summary => Detail.Count > 0 ? $"{Item} · {Detail[0]}" : Item;
 }
 
-/// <summary>What a hovered cell of the overlay's grid shows: an item, or the items behind "+N".</summary>
+/// <summary>
+/// What a hovered cell or row of the overlay's drops shows: an item, the items behind "+N", or the unidentified ones.
+/// Set as the element's <see cref="FrameworkElement.Tag"/>, where <see cref="DropHover"/> finds it.
+/// </summary>
 internal sealed record DropHoverInfo(string Title, IReadOnlyList<string> Lines);
 
 /// <summary>

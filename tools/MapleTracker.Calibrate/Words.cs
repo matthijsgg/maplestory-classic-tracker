@@ -51,7 +51,7 @@ internal static class Words
     /// <summary>words-probe &lt;frame&gt; &lt;row&gt; &lt;text&gt;: where the live line's letters start against Windows' Arial 12px layout.</summary>
     public static async Task<int> ProbeAsync(string[] args)
     {
-        var frame = GameView.ShrinkWindowFrame(await Frame.LoadAsync(args[1]));
+        var frame = StretchCheck.AsRead(await Frame.LoadAsync(args[1]));
         var row = int.Parse(args[2]);
         var text = args[3];
         var phase = ShadowTextLines.DefaultGridPhase(frame.Height);
@@ -96,7 +96,7 @@ internal static class Words
         {
             var path = Path.Combine(dir, name);
             if (!File.Exists(path)) continue;
-            var frame = GameView.ShrinkWindowFrame(await Frame.LoadAsync(path));
+            var frame = StretchCheck.AsRead(await Frame.LoadAsync(path));
             var area = PickupLogReader.DefaultSearch(frame.Width, frame.Height);
             var crop = frame.Crop(area);
             var phase = ShadowTextLines.DefaultGridPhase(frame.Height);
@@ -130,7 +130,7 @@ internal static class Words
             {
                 var path = Path.Combine(dir, name);
                 if (!File.Exists(path)) continue;
-                var frame = GameView.ShrinkWindowFrame(await Frame.LoadAsync(path));
+                var frame = StretchCheck.AsRead(await Frame.LoadAsync(path));
                 var area = PickupLogReader.DefaultSearch(frame.Width, frame.Height);
                 var crop = frame.Crop(area);
                 var phase = ShadowTextLines.DefaultGridPhase(frame.Height);
@@ -183,7 +183,7 @@ internal static class Words
         }
         else
         {
-            var frame = GameView.ShrinkWindowFrame(await Frame.LoadAsync(args[1]));
+            var frame = StretchCheck.AsRead(await Frame.LoadAsync(args[1]));
             area = PickupLogReader.DefaultSearch(frame.Width, frame.Height);
             crop = frame.Crop(area);
             frameHeight = frame.Height;

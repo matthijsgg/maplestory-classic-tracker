@@ -37,6 +37,47 @@ public class StatusTextParserTests
     public void Rejects_incomplete_exp(string text) => Assert.Null(StatusTextParser.ParseExp(text));
 
     [Theory]
+    [InlineData("EXP.[58.47%]", 58.47)]
+    [InlineData("EXP[58.47%]", 58.47)]
+    [InlineData("?P[58.47%]", 58.47)]     // as the glyph reader gives the label
+    [InlineData("?P.[0.00%]", 0.00)]
+    [InlineData("?P[100.00%?", 100.00)]
+    public void Reads_a_bar_with_only_a_percentage(string text, double pct)
+    {
+        var r = StatusTextParser.ParseExp(text);
+        Assert.NotNull(r);
+        Assert.Null(r.Value.Exp);
+        Assert.Equal((decimal)pct, r.Value.Percent);
+    }
+
+    [Theory]
+    [InlineData("EXP.?3.785[69.30%]")]   // a number is there, but not readable
+    [InlineData("EXP.?[69.30%]")]
+    [InlineData("EXP.23.7?5[69.30%]")]
+    [InlineData("?P??.???[69.30%]")]
+    [InlineData("?P?58.47%?")]           // the '?' may be a digit
+    [InlineData("???[58.47%]")]          // no label to tell where the number would be
+    [InlineData("[58.47%]")]
+    [InlineData("EXP.58.47%")]           // no bracket
+    [InlineData("EXP.[5847%]")]          // not read in full: nothing to check it with
+    [InlineData("EXP.[58.4?%]")]
+    [InlineData("EXP.[58.47?]")]
+    [InlineData("EXP.[158.47%]")]
+    public void Never_takes_an_unread_number_for_a_bar_with_only_a_percentage(string text) =>
+        Assert.Null(StatusTextParser.ParseExp(text));
+
+    [Theory]
+    [InlineData("?P?58.47%?", ".[58.47%]", 58.47)]
+    [InlineData("?P?58.47%?", "[58.47%]", 58.47)]
+    [InlineData("?P?58.47%?", "?58.47%?", null)]     // no bracket seen: it may be a digit
+    [InlineData("?P??58.47%?", "[58.47%]", null)]    // a digit unreadable before the bracket
+    [InlineData("?P5?58.47%?", "[58.47%]", null)]
+    [InlineData("?P?58.47%?", "[53.47%]", null)]
+    [InlineData("?58.47%?", "[58.47%]", null)]       // no label
+    public void Two_reads_together_tell_a_blurred_bracket_from_a_digit(string plain, string lowCut, double? pct) =>
+        Assert.Equal((decimal?)pct, StatusTextParser.ParsePercentOnly(plain, lowCut));
+
+    [Theory]
     [InlineData("HP[332/562]", 332, 562)]
     [InlineData("HP[2188%2201]", 2188, 2201)]  // slash misread as '%'
     [InlineData("MP[2705?2705]", 2705, 2705)]

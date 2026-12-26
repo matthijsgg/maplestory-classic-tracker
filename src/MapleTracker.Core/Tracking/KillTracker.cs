@@ -1,4 +1,5 @@
 using MapleTracker.Core.Parsing;
+using MapleTracker.Core.Party;
 
 namespace MapleTracker.Core.Tracking;
 
@@ -37,7 +38,22 @@ public enum KillRegime
 public sealed record PartyPanelState(int Members, int LitMembers)
 {
     public int LitOthers => Math.Max(0, LitMembers - 1);
+
+    /// <summary>Who the other rows are; null when that wasn't looked at. Without it, or without levels, only the counts are used.</summary>
+    public IReadOnlyList<PartyMemberState>? Others { get; init; }
+
+    /// <summary>Your level; null when not known for sure.</summary>
+    public int? YourLevel { get; init; }
+
+    /// <summary>Every lit row is recognised, so it is certain who is on the map.</summary>
+    internal bool Recognised => Others is null || Others.Count(m => m.Lit) == LitOthers && Others.All(m => !m.Lit || m.Id is not null);
 }
+
+/// <summary>Another party member as the panel shows them now.</summary>
+/// <param name="Id">The roster's id (<see cref="PartyRoster"/>); null when the row wasn't recognised this time.</param>
+/// <param name="Lit">On your map and channel.</param>
+/// <param name="Level">Null when not known.</param>
+public sealed record PartyMemberState(string? Id, bool Lit, int? Level);
 
 /// <summary>
 /// For the "solo / party" indicator. <see cref="Regime"/>: of the latest kills. <see cref="Members"/> and
@@ -115,6 +131,12 @@ public sealed record KillStats(
     /// <summary>Party bonus EXP the bar showed without a bonus line read for it (reader gaps).</summary>
     public long BonusUnread { get; init; }
 
+    /// <summary>
+    /// For some of the kills the bar showed only a percentage. What was missed then isn't known:
+    /// <see cref="EstimatedMissed"/>, <see cref="OtherExp"/> and <see cref="BonusUnread"/> are only of the rest.
+    /// </summary>
+    public bool MissedUnknown { get; init; }
+
     /// <summary>How many times the bar showed a party bonus whose line wasn't read.</summary>
     public long BonusUnreadCount { get; init; }
 
@@ -137,6 +159,12 @@ public sealed record KillStats(
     public long PartyKills => Math.Max(0, Total - Own);
 
     public double PartyKillsPerHour { get; init; }
+
+    /// <summary>
+    /// Your own kills. Missed kills can't be told apart: they are split between you and the party as the kills read were.
+    /// </summary>
+    public static long OwnOf(long seen, long missed, long partnerKills) =>
+        seen - partnerKills + (seen > 0 ? (long)Math.Round(missed * (double)(seen - partnerKills) / seen) : missed);
 
     /// <summary><see cref="OwnKills"/>, or all kills for stats made without it.</summary>
     public long Own => OwnKills >= 0 ? OwnKills : Total;
@@ -251,8 +279,10 @@ public sealed class KillTracker(TimeProvider? time = null)
     private readonly LinkedList<DateTimeOffset> _barTimes = new(), _chunkTimes = new(); // bar gains; unexplained ones
 
     private PartyPanelState? _panel;
+    private PartyLevels? _levels; // of the lit members in _panel, when known
     private DateTimeOffset _panelAt = DateTimeOffset.MinValue;
     private bool _panelSeen;
+    private bool _partySeen; // a panel with someone else in it
     private long _bonusLinesRead;
     private long _orphanBonusExp; // bonus lines whose EXP line was missed
 
@@ -271,6 +301,24 @@ public sealed class KillTracker(TimeProvider? time = null)
 
     private long _bonusUnreadExp;
 
+    private bool _barIsExact = true;
+
+    /// <summary>
+    /// The status bar shows the exact EXP. While it shows only a percentage (from about level 57) messages wait for nothing:
+    /// what the bar doesn't confirm is then no misread, and missed kills and unread bonuses aren't known.
+    /// </summary>
+    public bool BarIsExact
+    {
+        get => _barIsExact;
+        set
+        {
+            if (_barIsExact == value) return;
+            Settle(_time.GetUtcNow());
+            _barIsExact = value;
+            _messageCredit.Clear();
+        }
+    }
+
     /// <summary>One EXP message read from the pickup log: one kill.</summary>
     /// <param name="bonus">The party bonus line read with it; 0 when known to have none; null when not known (yet).</param>
     /// <param name="partner">A party member's kill: its EXP line was yellow. Always shared.</param>
@@ -283,8 +331,11 @@ public sealed class KillTracker(TimeProvider? time = null)
         var kill = new KillRecord(m, now, exp)
         {
             Bonus = bonus, Partner = partner,
-            LitOthers = PanelLitOthers(now), Members = PanelMembers(now), NoPanel = PanelAbsent(now),
+            BarExact = _barIsExact, LitOthers = PanelLitOthers(now), Members = PanelMembers(now), NoPanel = PanelAbsent(now),
         };
+        kill.LevelsUnread = kill.LitOthers is null || _panel is { Recognised: false };
+        if (!kill.LevelsUnread) kill.Levels = _levels;
+        kill.LevelGap = kill.LitOthers is null ? PartyProblem.NamesNotRead : PartySummary.Gap(_panel);
         if (bonus is > 0 || partner) PartyProven(now);
         m.Kills.Add(kill);
         m.Amounts[exp] = m.Amounts.GetValueOrDefault(exp) + 1;
@@ -357,10 +408,13 @@ public sealed class KillTracker(TimeProvider? time = null)
     public void PartyPanel(PartyPanelState? state)
     {
         _panel = state;
+        if (state is null) _levels = null;
+        else if (state.Recognised) _levels = PartyLevels.From(state, _levels);
         _panelAt = _time.GetUtcNow();
         if (state is not null)
         {
             _panelSeen = true;
+            _partySeen |= state.Members > 1;
             _panelHidden = false;
         }
     }
@@ -379,6 +433,7 @@ public sealed class KillTracker(TimeProvider? time = null)
             node.Value.LitOthers = null;
             node.Value.Members = null;
             node.Value.NoPanel = false;
+            node.Value.LevelsUnread = true;
             node.Value.Owner.Dirty = true;
         }
     }
@@ -453,7 +508,7 @@ public sealed class KillTracker(TimeProvider? time = null)
             var (names, multiplier) = PartyNaming.Identify(m.Kills, mobs);
             var one = mobs.Select(x => x.Name).ToHashSet(); // "X or Y" is no one monster
             maps.Add(new MapKillLog(m.Name, multiplier,
-                m.Kills.Select((k, i) => new NamedKill(k.At, names[i].Mob is { } mob && one.Contains(mob) ? mob : null, k.Regime)).ToList(),
+                m.Kills.Select((k, i) => new NamedKill(k.At, names[i].Mob is { } mob && one.Contains(mob) ? mob : null, k.Regime, k.BarExact)).ToList(),
                 m.Misses.ToList()));
         }
         return maps;
@@ -498,8 +553,7 @@ public sealed class KillTracker(TimeProvider? time = null)
 
         var total = Seen + EstimatedMissed;
         var partnerKills = _maps.Values.Sum(m => m.Kills.Count(k => k.Partner));
-        // Missed kills can't be told apart: they are split between you and the party as the kills read were.
-        var own = Seen - partnerKills + (Seen > 0 ? (long)Math.Round(EstimatedMissed * (double)(Seen - partnerKills) / Seen) : EstimatedMissed);
+        var own = KillStats.OwnOf(Seen, EstimatedMissed, partnerKills);
         var hours = playTime.TotalHours;
         double PerHour(long n) => hours >= 1.0 / 60 ? n / hours : 0;
         var merged = MergeLines(lines);
@@ -521,6 +575,7 @@ public sealed class KillTracker(TimeProvider? time = null)
             BonusUnreadCount = BonusUnreadCount,
             PartyBonusExp = _maps.Values.Sum(m => m.Kills.Sum(k => k.Bonus ?? 0)) + _orphanBonusExp,
             PartnerKills = partnerKills,
+            MissedUnknown = _maps.Values.Any(m => m.Kills.Any(k => !k.BarExact)),
             OwnKills = own,
             PartyKillsPerHour = PerHour(total - own),
             MobsDoNotFit = misfits,
@@ -648,7 +703,7 @@ public sealed class KillTracker(TimeProvider? time = null)
             }
             node = previous;
         }
-        if (rest > 0) _messageCredit.AddLast((now, rest));
+        if (rest > 0 && _barIsExact) _messageCredit.AddLast((now, rest));
     }
 
     private void Settle(DateTimeOffset now)
@@ -840,6 +895,69 @@ public sealed class KillTracker(TimeProvider? time = null)
         KillRegimes.Classify(m.Kills, trustNoBonusLines: _bonusLinesRead > 0);
     }
 
+    /// <summary>
+    /// The stretches of party kills with every level known, oldest first (<see cref="PartyStretch"/>). Works through all
+    /// kills: for showing and saving, not for every reading.
+    /// </summary>
+    public IReadOnlyList<PartyStretch> PartyStretches(Func<string, IReadOnlyList<MobInfo>?>? mobsForMap)
+    {
+        Settle(_time.GetUtcNow());
+        var stretches = new List<PartyStretch>();
+        foreach (var m in _maps.Values)
+        {
+            Classify(m);
+            if (m.Kills.All(k => k.Levels is null)) continue;
+            if (MobsFor(m, m.Name == UnknownMap ? null : mobsForMap?.Invoke(m.Name), out _) is { } mobs)
+                stretches.AddRange(PartyStretch.Of(m.Name, m.Kills, mobs));
+        }
+        return stretches.OrderBy(s => s.From).ToList();
+    }
+
+    /// <summary>The party panel as last seen; null when it was looked for and not found.</summary>
+    internal PartyPanelState? Panel => _panel;
+
+    /// <summary>
+    /// The party kills counted, with their figures (<see cref="PartySummary"/>). Works through all kills, so it is kept for a
+    /// few seconds (<see cref="TrackerSession.PartySummary"/>); without a party it costs nothing.
+    /// </summary>
+    internal PartyTally TallyParty(Func<string, IReadOnlyList<MobInfo>?>? mobsForMap)
+    {
+        // Without a sign of a party, amounts that merely look shared (KillRegimes) are no reason to speak of one.
+        if (!_partySeen && _bonusLinesRead == 0) return PartyTally.Empty;
+        var stretches = PartyStretches(mobsForMap);
+        int kills = 0, members = 0, withLevels = 0;
+        long missed = 0;
+        var missedKnown = true;
+        var reasons = new Dictionary<PartyProblem, int>();
+        void Because(PartyProblem why, int n) => reasons[why] = reasons.GetValueOrDefault(why) + n;
+        foreach (var m in _maps.Values)
+        {
+            foreach (var k in m.Kills)
+            {
+                if (k.Regime != KillRegime.Shared) continue;
+                kills++;
+                missedKnown &= k.BarExact;
+                if (k.LitOthers is { } lit) members = Math.Max(members, lit + 1);
+                if (k.Levels is not null) withLevels++;
+                else Because(k.LevelGap == PartyProblem.None ? PartyProblem.NamesNotRead : k.LevelGap, 1);
+            }
+            // A missed kill is taken to be like the one read before it.
+            var i = 0;
+            foreach (var (at, count) in m.Misses.OrderBy(x => x.At))
+            {
+                while (i + 1 < m.Kills.Count && m.Kills[i + 1].At <= at) i++;
+                if (m.Kills.Count > 0 && m.Kills[i].Regime == KillRegime.Shared) missed += count;
+            }
+        }
+        if (kills == 0) return PartyTally.Empty;
+        var figures = PartySummary.Combine(stretches, out var unnamed, out var unfit);
+        Because(PartyProblem.NoMonsters, withLevels - stretches.Sum(s => s.Kills.Count));
+        Because(PartyProblem.LevelDoesNotFit, unfit);
+        var most = reasons.MaxBy(r => r.Value);
+        return new PartyTally(kills, unnamed, members, missedKnown ? kills / (double)(kills + missed) : null, figures,
+            most.Value > 0 ? most.Key : unnamed > 0 ? PartyProblem.NoMonsters : PartyProblem.None);
+    }
+
     private static string MapKey(string? map) => string.IsNullOrWhiteSpace(map) ? UnknownMap : map.Trim();
 
     private MapKills Map(string? map)
@@ -879,6 +997,9 @@ internal sealed class KillRecord(KillTracker.MapKills owner, DateTimeOffset at, 
     /// <summary>A party member's kill: its EXP line was yellow.</summary>
     public bool Partner { get; init; }
 
+    /// <summary>The status bar showed the exact EXP at the kill, so a missed one around it would have been noticed.</summary>
+    public bool BarExact { get; init; } = true;
+
     /// <summary>The party bonus; 0 when known to have none; null when not known.</summary>
     public long? Bonus { get; set; }
 
@@ -900,6 +1021,16 @@ internal sealed class KillRecord(KillTracker.MapKills owner, DateTimeOffset at, 
 
     /// <summary>The panel was looked for at the kill and not found: no party, unless a bonus line proves otherwise.</summary>
     public bool NoPanel { get; set; }
+
+    /// <summary>The levels on the map at the kill; null when not all were known. Filled in by <see cref="KillRegimes"/> for unread ones.</summary>
+    public PartyLevels? Levels { get; set; }
+
+    /// <summary>The panel wasn't read, or a row wasn't recognised: who was there isn't known.</summary>
+    public bool LevelsUnread { get; set; }
+
+    /// <summary>Why the levels weren't known at the kill, by the panel then.</summary>
+    public PartyProblem LevelGap { get; set; }
+
     public KillRegime Regime { get; set; }
     public int Episode { get; set; }
     public long Total => Amount + (Bonus ?? 0);

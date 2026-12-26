@@ -7,6 +7,8 @@ using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Shapes;
 using MapleTracker.App.Overlay;
+using MapleTracker.Core.Party;
+using MapleTracker.Core.Sharing;
 using MapleTracker.Core.Tracking;
 
 namespace MapleTracker.App;
@@ -26,6 +28,9 @@ internal sealed partial class SettingsWindow
     private readonly Canvas _histCanvas = new() { Height = 240, ClipToBounds = true, Background = Brushes.Transparent };
     private readonly TextBlock _histTotal = new() { Foreground = Palette.TextDim, Margin = new Thickness(0, 0, 0, 10), TextWrapping = TextWrapping.Wrap };
     private readonly StackPanel _histDetail = new();
+    // Next to the details, not in them: those are rebuilt every few seconds, which would lose a click.
+    private readonly Button _histShare = new() { Content = "Share picture…", HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 14, 0, 0) };
+    private SessionPictureWindow? _pictureWindow;
     private readonly Border _histDetailCard = new() { Visibility = Visibility.Collapsed };
     private IReadOnlyList<HistoryBar> _histBars = [];
     private SessionRecord? _histSelected;
@@ -53,7 +58,12 @@ internal sealed partial class SettingsWindow
 
         var choices = Card(null, null, Row("Show", _histMetric), Row("Group", _histBySession), Row("Range", _histDays));
         var chart = Card(null, null, _histTotal, _histCanvas);
-        _histDetailCard.Child = CardContent(null, null, _histDetail);
+        _histDetailCard.Child = CardContent(null, null, _histDetail, _histShare);
+        _histShare.ToolTip = ShareTip;
+        _histShare.Click += (_, _) =>
+        {
+            if (_histSelected is { } s) SharePicture(new PictureSession(s));
+        };
         StyleCard(_histDetailCard);
         return Page("History", "Hover over a bar for the details; by session, click one to see its maps and drops. Per-hour bars need 5 minutes of play.",
             choices, chart, _histDetailCard);
@@ -65,13 +75,13 @@ internal sealed partial class SettingsWindow
         if (!force && DateTime.UtcNow - _historyShownAt < TimeSpan.FromSeconds(5)) return;
         _historyShownAt = DateTime.UtcNow;
         var h = _settings.History;
-        var current = v.Snapshot.PlayTime > TimeSpan.Zero ? SessionRecord.From(v.SessionStarted, v.Snapshot) : null;
+        var current = v.Snapshot.PlayTime > TimeSpan.Zero ? SessionRecord.From(v.SessionStarted, v.Snapshot, party: v.Party) : null;
         _histBars = HistoryChart.Build(_host.History().Sessions, current, h.BySession, h.Metric, h.Days, v.Snapshot.At, TimeZoneInfo.Local);
         var all = _histBars.SelectMany(b => b.Sessions).Distinct().ToList();
         var total = HistoryChart.Value(all, h.Metric);
         _histTotal.Text = h.Metric is HistoryMetric.ExpPerHour or HistoryMetric.MesosPerHour
-            ? $"Over the range: {MetricText(h.Metric, total)} · {all.Count} session{(all.Count == 1 ? "" : "s")}"
-            : $"Total: {MetricText(h.Metric, total)} · {all.Count} session{(all.Count == 1 ? "" : "s")}";
+            ? $"Over the range: {Approx(h.Metric, all)}{MetricText(h.Metric, total)} · {all.Count} session{(all.Count == 1 ? "" : "s")}"
+            : $"Total: {Approx(h.Metric, all)}{MetricText(h.Metric, total)} · {all.Count} session{(all.Count == 1 ? "" : "s")}";
         DrawHistory();
         ShowHistoryDetail();
     }
@@ -167,7 +177,7 @@ internal sealed partial class SettingsWindow
 
     private static string BarTip(HistoryBar b, HistoryMetric metric)
     {
-        var lines = new List<string> { BarLabel(b) + (b.IsCurrent ? " (running)" : ""), MetricText(metric, b.Value) };
+        var lines = new List<string> { BarLabel(b) + (b.IsCurrent ? " (running)" : ""), Approx(metric, b.Sessions) + MetricText(metric, b.Value) };
         if (b.Day is not null && b.Sessions.Count > 0) lines.Add($"{b.Sessions.Count} session{(b.Sessions.Count == 1 ? "" : "s")}");
         if (b.Maps.Count > 0) lines.Add(string.Join(", ", b.Maps.Take(3)) + (b.Maps.Count > 3 ? $" +{b.Maps.Count - 3} more" : ""));
         if (b.Sessions.Count == 0) lines.Add("not played");
@@ -175,6 +185,10 @@ internal sealed partial class SettingsWindow
             lines.Add("Profit as counted when saved (with \"Remove consumables from profit\" as it was then)");
         return string.Join("\n", lines);
     }
+
+    /// <summary>"≈ " before EXP of sessions where some of it was worked out from the bar's percentage.</summary>
+    private static string Approx(HistoryMetric metric, IEnumerable<SessionRecord> sessions) =>
+        metric is HistoryMetric.ExpGained or HistoryMetric.ExpPerHour && sessions.Any(s => s.ExpApproximate) ? "≈ " : "";
 
     private static string MetricText(HistoryMetric metric, double value) => metric switch
     {
@@ -204,7 +218,7 @@ internal sealed partial class SettingsWindow
         });
         var facts = new List<string>
         {
-            $"{Format.Compact(s.ExpGained)} EXP ({Format.Compact(s.ExpPerHour)}/h)",
+            $"{Format.Exp(s.ExpGained, s.ExpApproximate)} EXP ({Format.Compact(s.ExpPerHour)}/h)",
             $"{Format.Compact(s.MesosPickedUp)} mesos picked up",
             $"{Format.Compact(s.Profit)} profit",
         };
@@ -218,8 +232,13 @@ internal sealed partial class SettingsWindow
             _histDetail.Children.Add(SubHeading("Maps"));
             foreach (var m in maps.OrderByDescending(m => m.PlayMinutes))
                 _histDetail.Children.Add(Hint($"{m.Map}{(m.Level is { } lv ? $" (level {lv})" : "")}{(m.Approximate ? " ≈" : "")}: " +
-                                              $"{m.PlayMinutes:0} min, {Format.Compact(m.ExpGained)} EXP, {Format.Compact(m.MesosPickedUp)} mesos" +
+                                              $"{m.PlayMinutes:0} min, {Format.Exp(m.ExpGained, m.ExpApproximate)} EXP, {Format.Compact(m.MesosPickedUp)} mesos" +
                                               (m.Kills > 0 ? $", {Format.Number(m.Kills)} kills" : "")));
+        }
+        if (s.Party is { } party)
+        {
+            _histDetail.Children.Add(SubHeading("Party"));
+            foreach (var line in PartyText.Saved(party, v => Format.Compact(v))) _histDetail.Children.Add(Hint(line));
         }
         if (s.Drops is { Count: > 0 } drops)
         {
@@ -233,6 +252,20 @@ internal sealed partial class SettingsWindow
             _histDetail.Children.Add(SubHeading("Potions used"));
             _histDetail.Children.Add(Hint(string.Join(", ", potions.Select(p => $"{Format.Number(p.Value)}× {p.Key}"))));
         }
+    }
+
+    private const string ShareTip = "This session as a picture, to copy or save. You see it first; nothing is uploaded.";
+
+    /// <summary>Opens the picture of a session, in place of one still open.</summary>
+    private void SharePicture(PictureSession session)
+    {
+        _pictureWindow?.Close();
+        _pictureWindow = new SessionPictureWindow(session, _host.Prices, _settings.Profit, _host.Icons, _settings.SessionPicture, _host.Save) { Owner = this };
+        _pictureWindow.Closed += (sender, _) =>
+        {
+            if (_pictureWindow == sender) _pictureWindow = null;
+        };
+        _pictureWindow.Show();
     }
 
     private static TextBlock SubHeading(string text) =>

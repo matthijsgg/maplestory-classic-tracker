@@ -14,7 +14,11 @@ public sealed record StatTimerSnapshot(
     double ProfitPerHour,
     long Kills = 0,
     double KillsPerHour = 0,
-    bool AutoPaused = false);
+    bool AutoPaused = false)
+{
+    /// <summary>Some of <see cref="Exp"/> was worked out from the bar's percentage (<see cref="ExpStats.Approximate"/>).</summary>
+    public bool ExpApproximate { get; init; }
+}
 
 /// <summary>
 /// A stopwatch with its own stats: it counts EXP, kills, mesos, items and profit gained only while it runs. Up to
@@ -26,6 +30,7 @@ public sealed class StatTimer(string name)
     private TimeSpan _accumulated;
     private DateTimeOffset? _runningSince;
     private long _exp, _mesos, _items, _profit, _kills;
+    private bool _expApproximate;
 
     public string Name { get; set; } = name;
 
@@ -79,11 +84,13 @@ public sealed class StatTimer(string name)
         _accumulated = TimeSpan.Zero;
         if (_runningSince is not null) _runningSince = now;
         _exp = _mesos = _items = _profit = _kills = 0;
+        _expApproximate = false;
     }
 
-    internal void Add(SessionTotals delta)
+    internal void Add(SessionTotals delta, bool expApproximate = false)
     {
         if (!Running) return;
+        _expApproximate |= expApproximate && delta.Exp > 0;
         _exp += delta.Exp;
         _mesos += delta.Mesos;
         _items += delta.Items;
@@ -97,7 +104,10 @@ public sealed class StatTimer(string name)
         var hours = elapsed.TotalHours;
         double PerHour(long v) => hours >= 1.0 / 60 ? v / hours : 0; // no rate for the first minute
         return new StatTimerSnapshot(Name, Running, elapsed, _exp, _mesos, _items, _profit,
-            PerHour(_exp), PerHour(_mesos), PerHour(_profit), _kills, PerHour(_kills), AutoPaused);
+            PerHour(_exp), PerHour(_mesos), PerHour(_profit), _kills, PerHour(_kills), AutoPaused)
+        {
+            ExpApproximate = _expApproximate,
+        };
     }
 }
 
@@ -164,7 +174,7 @@ public sealed class StatTimers
         // Profit can fall (a potion used), so only EXP, mesos, items and kills must not go backwards. If they do,
         // the session was reset without telling us: skip this step rather than subtract.
         if (delta.Exp < 0 || delta.Mesos < 0 || delta.Items < 0 || delta.Kills < 0) return;
-        foreach (var t in _timers) t.Add(delta);
+        foreach (var t in _timers) t.Add(delta, snapshot.Exp.Approximate);
     }
 
     /// <summary>The session was reset: its totals start again from zero.</summary>

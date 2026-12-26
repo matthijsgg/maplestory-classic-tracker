@@ -1,6 +1,7 @@
 using MapleTracker.Core.GameData;
 using MapleTracker.Core.Settings;
 using MapleTracker.Core.Parsing;
+using MapleTracker.Core.Party;
 using MapleTracker.Core.Pricing;
 
 namespace MapleTracker.Core.Tracking;
@@ -205,13 +206,18 @@ public sealed class TrackerSession
         lock (_lock)
         {
             UpdateIdle();
+            if (percent is null) Exp.Unread();
+            else if (exp is null) FeedPercentOnly(percent.Value);
             if (exp is { } e && percent is { } p)
             {
                 var (gained, played, levelUps) = (Exp.GainedSession, Exp.PlayTime, Exp.LevelUps);
                 var (lost, deaths) = (Exp.LostSession, Exp.Deaths);
+                var exact = !Exp.PercentOnly;
+                Exp.ExactLevel = Level?.Trusted;
                 Exp.Feed(e, p);
                 var gain = Exp.GainedSession - gained;
-                Kills.BarGain(gain, MapName);
+                Kills.BarIsExact = !Exp.PercentOnly;
+                if (exact) Kills.BarGain(gain, MapName);
 
                 // A level-up's gain still belongs to the level it finished.
                 var map = CurrentMap;
@@ -232,6 +238,43 @@ public sealed class TrackerSession
     }
 
     /// <summary>
+    /// A bar that shows only a percentage (from about level 57): EXP is worked out from it and the level. Never fed to the
+    /// kill tracker as the bar's gain: it isn't exact enough to tell a missed kill.
+    /// </summary>
+    private void FeedPercentOnly(decimal percent)
+    {
+        var now = _time.GetUtcNow();
+        var shown = _levelCandidate is { } l && now - _levelCandidateAt <= LevelIsFresh && l != Level?.Settings.ScreenMisread ? l : (int?)null;
+        var contradictions = Exp.Contradictions;
+        DerivedExp(() => Exp.FeedPercent(percent, Level?.Trusted, shown));
+        Kills.BarIsExact = !Exp.PercentOnly;
+        if (Exp.PercentOnly && Exp.Contradictions != contradictions) Level?.Doubt();
+    }
+
+    /// <summary>Books what a step of the EXP tracker gained, as <see cref="FeedStatus"/> does for the exact number.</summary>
+    private void DerivedExp(Action step)
+    {
+        var (gained, played, levelUps, percent) = (Exp.GainedSession, Exp.PlayTime, Exp.LevelUps, Exp.PercentGained);
+        var (lost, deaths) = (Exp.LostSession, Exp.Deaths);
+        step();
+        var gain = Exp.GainedSession - gained;
+        var map = CurrentMap; // a level-up's gain still belongs to the level it finished
+        map.PlayTime += Exp.PlayTime - played;
+        map.Exp += gain;
+        if (Exp.PercentOnly)
+        {
+            map.ExpApproximate = true;
+            if (Level?.Trusted is { } at && at == map.Level) map.ExpRequirement ??= ExpTable.ToNext(at);
+        }
+        for (var i = levelUps; i < Exp.LevelUps; i++) Level?.LevelUp(certain: true);
+        if (gain > 0 || Exp.PercentGained > percent || Exp.LevelUps != levelUps || Exp.LostSession != lost || Exp.Deaths != deaths) MarkActivity();
+    }
+
+    /// <summary>The bar shows only a percentage, and the level it is a percentage of isn't known for certain.</summary>
+    private bool NeedsLevel => Exp.PercentOnly && Level?.Trusted is not >= ExpTable.MaxLevel &&
+                               !(Level?.Trusted is { } l && ExpTable.ToNext(l) >= ExpTable.MinPercentOnly);
+
+    /// <summary>
     /// The level shown in the status bar's level boxes. A level counts once it is read the same twice in a row, so a
     /// box caught half redrawn never changes it.
     /// </summary>
@@ -239,12 +282,45 @@ public sealed class TrackerSession
     {
         lock (_lock)
         {
-            if (level == _levelCandidate) Level?.Read(level);
+            var now = _time.GetUtcNow();
+            if (level == _levelCandidate) ReadLevel(level, now);
             _levelCandidate = level;
+            _levelCandidateAt = now;
         }
     }
 
     private int? _levelCandidate;
+    private DateTimeOffset _levelCandidateAt;
+    private DateTimeOffset? _levelAheadSince;
+
+    /// <summary>How long a reading of the level boxes still says what they show now.</summary>
+    private static readonly TimeSpan LevelIsFresh = TimeSpan.FromSeconds(5);
+
+    /// <summary>How long the level boxes may show the next level without the EXP bar having dropped.</summary>
+    private static readonly TimeSpan LevelAheadTime = TimeSpan.FromSeconds(10);
+
+    private void ReadLevel(int level, DateTimeOffset now)
+    {
+        if (Level is null) return;
+        if (Exp.PercentOnly && Level.Level == level - 1)
+        {
+            if (level == Level.Settings.ScreenMisread) return;
+            // A level-up empties the bar. Without that, a digit is misread, and the EXP would be worked out for the wrong level.
+            var fits = false;
+            var levelUps = Exp.LevelUps;
+            DerivedExp(() => fits = Exp.LevelRead(level));
+            if (!fits)
+            {
+                _levelAheadSince ??= now;
+                if (now - _levelAheadSince > LevelAheadTime) Level.Doubt(level);
+                return;
+            }
+            _levelAheadSince = null;
+            if (Exp.LevelUps != levelUps) return; // counted, and the level with it
+        }
+        _levelAheadSince = null;
+        Level.Read(level);
+    }
 
     /// <summary>
     /// The pickup log as currently on screen, top to bottom, its last line at the log's bottom row
@@ -252,6 +328,12 @@ public sealed class TrackerSession
     /// </summary>
     public IReadOnlyList<PickupEvent> FeedPickupLog(IReadOnlyList<string> lines) =>
         FeedPickupLog(lines.Select((text, i) => new PickupLogLine(i - lines.Count, text)).ToList());
+
+    /// <summary>The window's size changed, and with it the rows of the pickup log's lines (<see cref="PickupLogTracker.Moved"/>).</summary>
+    public void MovePickupLog(int rows)
+    {
+        lock (_lock) _pickupLog.Moved(rows);
+    }
 
     /// <summary>The pickup log as currently on screen. Returns the messages counted now.</summary>
     public IReadOnlyList<PickupEvent> FeedPickupLog(IReadOnlyList<PickupLogLine> lines)
@@ -290,16 +372,19 @@ public sealed class TrackerSession
                     case PickupKind.Exp:
                         // One message per kill. The EXP total itself comes from the status bar, which is exact.
                         Kills.Kill(ev.Amount, MapName);
+                        DerivedMessage(ev.Amount);
                         if (ev.Amount > 0) CurrentMap.Kills++;
                         break;
                     case PickupKind.ExpPartner:
                         // A party member's kill (its EXP line is yellow): it gave you EXP, but it isn't your kill, so the
                         // kill tracker counts it apart and the map's kills (the tier list's kills/h) leave it out.
                         Kills.Kill(ev.Amount, MapName, partner: true);
+                        DerivedMessage(ev.Amount);
                         break;
                     case PickupKind.ExpBonus:
                         // The party bonus line under a kill's EXP line (the tracker counts that line first).
                         Kills.Bonus(ev.Amount, MapName);
+                        DerivedMessage(ev.Amount);
                         break;
                 }
             }
@@ -308,13 +393,76 @@ public sealed class TrackerSession
         }
     }
 
+    /// <summary>An EXP message while the bar shows only a percentage: what was gained since its last step.</summary>
+    private void DerivedMessage(long amount)
+    {
+        var gained = Exp.GainedSession;
+        Exp.Message(amount);
+        CurrentMap.Exp += Exp.GainedSession - gained;
+    }
+
     /// <summary>
     /// The party panel under the minimap: its rows and how many have a lit HP bar (you included). Null members:
     /// looked for and not found, which means you are not in a party.
     /// </summary>
-    public void FeedPartyPanel(int? members, int litMembers = 0)
+    /// <param name="others">Who the other rows are (<see cref="PartyRoster.Resolve"/>), without you; null when not looked at.</param>
+    public void FeedPartyPanel(int? members, int litMembers = 0, IReadOnlyList<PartyMemberState>? others = null)
     {
-        lock (_lock) Kills.PartyPanel(members is { } n ? new PartyPanelState(n, litMembers) : null);
+        lock (_lock)
+        {
+            Kills.PartyPanel(members is { } n
+                ? new PartyPanelState(n, litMembers) { Others = others, YourLevel = Level?.Trusted }
+                : null);
+        }
+    }
+
+    /// <summary>The stretches of party kills with known levels (<see cref="KillTracker.PartyStretches"/>). Not part of the
+    /// snapshot, so that ids and levels can't end up in saved sessions.</summary>
+    public IReadOnlyList<PartyStretch> PartyStretches()
+    {
+        lock (_lock) return Kills.PartyStretches(MobsForMap);
+    }
+
+    /// <summary>Whether the levels used now still fit the kills, for <see cref="PartyRoster.Apply"/>; null when there is nothing to say.</summary>
+    public PartyLevelCheck? CheckPartyLevels()
+    {
+        lock (_lock) return PartyLevelCheck.Of(Kills.PartyStretches(MobsForMap).LastOrDefault());
+    }
+
+    /// <summary>How long the party's figures may be behind: working them out goes through all kills.</summary>
+    public static readonly TimeSpan PartySummaryAge = TimeSpan.FromSeconds(5);
+
+    /// <summary>The same while no kill was read since: only the last kills' classification can still change.</summary>
+    private static readonly TimeSpan PartySummaryAgeQuiet = TimeSpan.FromSeconds(60);
+
+    private (PartyTally Tally, DateTimeOffset At, long Seen)? _partyTally;
+
+    /// <summary>
+    /// What to show about the party (<see cref="Party.PartySummary"/>); null without a party this session. The figures are up to
+    /// <see cref="PartySummaryAge"/> old, what is in the way of them is as of now. It names nobody, so it may be saved.
+    /// </summary>
+    /// <param name="roster">Who is known, to say why a level is missing.</param>
+    /// <param name="fresh">Work everything out again (to save the session).</param>
+    public PartySummary? PartySummary(PartyRoster? roster = null, bool fresh = false)
+    {
+        var members = roster?.Members;
+        lock (_lock)
+        {
+            var now = _time.GetUtcNow();
+            if (fresh || _partyTally is not var (_, at, seen) || now - at >= PartySummaryAgeQuiet ||
+                now - at >= PartySummaryAge && seen != Kills.Seen)
+                _partyTally = (Kills.TallyParty(MobsForMap), now, Kills.Seen);
+            return Party.PartySummary.From(_partyTally.Value.Tally, Kills.Panel, members);
+        }
+    }
+
+    /// <summary>In a party now, as the panel last showed.</summary>
+    public bool InParty
+    {
+        get
+        {
+            lock (_lock) return Kills.Panel is { Members: > 1 };
+        }
     }
 
     /// <summary>The last kills read, as classified now: "Exp 40+4 shared" (diagnostics).</summary>
@@ -492,7 +640,7 @@ public sealed class TrackerSession
         {
             UpdateIdle();
             RetryUnmatched();
-            var exp = Exp.Stats();
+            var exp = Exp.Stats() with { NeedsLevel = NeedsLevel };
             var mesos = Mesos.Stats(Exp.PlayTime);
 
             var leaveOut = _profit.LeaveOutConsumables;

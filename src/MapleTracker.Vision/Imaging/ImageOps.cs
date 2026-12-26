@@ -15,6 +15,17 @@ public static class ImageOps
         return new Frame(w, h, data);
     }
 
+    /// <summary>The top left pixel of every 2×2 block: undoes <see cref="ScaleNearest"/> by 2.</summary>
+    public static Frame Halve(Frame src)
+    {
+        int w = src.Width / 2, h = src.Height / 2;
+        var data = new byte[w * h * 4];
+        for (var y = 0; y < h; y++)
+        for (var x = 0; x < w; x++)
+            Buffer.BlockCopy(src.Bgra, (2 * y * src.Width + 2 * x) * 4, data, (y * w + x) * 4, 4);
+        return new Frame(w, h, data);
+    }
+
     /// <summary>
     /// Shrinks by averaging: output pixel (i, j) is the mean of <paramref name="src"/> over the rectangle
     /// [originX + i·scaleX, originX + (i+1)·scaleX) × [originY + j·scaleY, originY + (j+1)·scaleY), in source

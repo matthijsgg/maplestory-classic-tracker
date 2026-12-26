@@ -34,6 +34,83 @@ public class StretchedStatusBarTests
         Assert.EndsWith("[871/974]", reader.ReadText(Strip(), new PixelRect(46, 0, 223, 15), cutFraction: 0.30));
     }
 
+    /// <summary>
+    /// A level 57+ bar, made from the real strip by cutting its number out: the label, then the bracket. None was seen on a
+    /// real screen yet.
+    /// </summary>
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public void Reads_a_bar_with_only_a_percentage(int gap)
+    {
+        var strip = Strip();
+        var exp = new PixelRect(268, 0, 146, 15);
+        // "?P5.682?12.03%?": the bracket is the glyph after the number.
+        var glyphs = GlyphSegmenter.Segment(InkMask.LightText(strip, exp, maxSaturation: 255));
+        var (label, bracket) = (glyphs[1], glyphs[7]);
+        var removed = bracket.Left - label.Right - gap;
+        var bgra = new byte[strip.Width * strip.Height * 4];
+        for (var y = 0; y < strip.Height; y++)
+        for (var x = 0; x < strip.Width; x++)
+        {
+            var from = x < exp.X + label.Right + gap ? x : Math.Min(strip.Width - 1, x + removed);
+            Buffer.BlockCopy(strip.Bgra, (y * strip.Width + from) * 4, bgra, (y * strip.Width + x) * 4, 4);
+        }
+        var frame = new Frame(strip.Width, strip.Height, bgra);
+        var layout = new StatusBarLayout(new PixelRect(46, 0, 223, 15), null, exp, new PixelRect(0, 0, 269, 15));
+        var r = new StatusBarReader(GlyphClassifier.LoadDefault()).Read(frame, layout);
+        Assert.True(r.HasExp, r.RawExp);
+        Assert.False(r.HasExactExp);
+        Assert.Null(r.Exp);
+        Assert.Equal(12.03m, r.ExpPercent);
+        Assert.Equal((871, 974), (r.Hp, r.HpMax));
+    }
+
+    /// <summary>The same drawn from the status bar's glyph templates: the label's E and X, which have none, as one blot.</summary>
+    [Theory]
+    [InlineData("EXP.[58.47%]", null, 58.47)]
+    [InlineData("EXP.[60.92%]", null, 60.92)]
+    [InlineData("EXP.23785[58.47%]", 23785, 58.47)]
+    public void Reads_a_bar_drawn_with_the_glyph_font(string text, int? exp, double percent)
+    {
+        const int h = 50, textHeight = 18, top = 14;
+        var bgra = new byte[400 * h * 4];
+        for (var i = 0; i < bgra.Length; i += 4) (bgra[i], bgra[i + 1], bgra[i + 2], bgra[i + 3]) = (40, 40, 40, 255);
+        void Set(int x, int y)
+        {
+            var i = (y * 400 + x) * 4;
+            bgra[i] = bgra[i + 1] = bgra[i + 2] = 235;
+        }
+        var templates = GlyphClassifier.LoadDefault().Templates;
+        var left = 4;
+        foreach (var c in text.Replace("EX", "#"))
+        {
+            if (c is '.' or '#')
+            {
+                var (w, height) = c == '.' ? (3, 3) : (22, textHeight);
+                for (var y = 0; y < height; y++)
+                for (var x = 0; x < w; x++)
+                    Set(left + x, top + textHeight - 1 - y);
+                left += w + 2;
+                continue;
+            }
+            var t = templates.Last(t => t.Char == c);
+            var gh = (int)Math.Round(t.RelHeight * textHeight);
+            var gw = Math.Max(1, (int)Math.Round(t.Aspect * gh));
+            for (var y = 0; y < gh; y++)
+            for (var x = 0; x < gw; x++)
+                if (t.Grid[y * GlyphFeatureExtractor.GridHeight / gh * GlyphFeatureExtractor.GridWidth + x * GlyphFeatureExtractor.GridWidth / gw] >= (c == '%' ? 0.35f : 0.5f))
+                    Set(left + x, top + (int)Math.Round(t.RelTop * textHeight) + y);
+            left += gw + 2;
+        }
+        var frame = new Frame(400, h, bgra);
+        var reader = new StatusBarReader(GlyphClassifier.LoadDefault());
+        var r = reader.Read(frame, new StatusBarLayout(null, null, frame.Bounds, new PixelRect(0, 0, 1, 1)));
+        Assert.True(r.HasExp, r.RawExp);
+        Assert.Equal((exp, (decimal)percent), ((int?)r.Exp, r.ExpPercent!.Value));
+        Assert.Equal(exp is not null, r.HasExactExp);
+    }
+
     private static Frame Strip()
     {
         const int width = 414, height = 15;

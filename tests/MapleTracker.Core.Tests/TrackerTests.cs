@@ -23,6 +23,18 @@ public class PickupLogTrackerTests
     private const string Exp6 = "You received EXP (+6)", Exp4 = "You received EXP (+4)", Mesos14 = "You have gained mesos (+14)";
 
     [Fact]
+    public void Lines_that_moved_with_the_windows_size_are_not_counted_again()
+    {
+        Assert.Equal(["Exp 6", "Mesos 14"], Read((9, Exp6), (10, Mesos14)));
+        Assert.Empty(Read((10, Mesos14)));                                    // the upper one unread for a moment
+        _log.Moved(23);
+        Assert.Empty(Read((32, Exp6), (33, Mesos14)));
+        Assert.Equal(["Exp 4"], Read((31, Exp6), (32, Mesos14), (33, Exp4))); // and it scrolls on from there
+        _log.Moved(-23);
+        Assert.Empty(Read((8, Exp6), (9, Mesos14), (10, Exp4)));
+    }
+
+    [Fact]
     public void Counts_each_message_once_as_the_log_scrolls_and_fades()
     {
         Assert.Equal(["Exp 6"], Read((10, Exp6)));

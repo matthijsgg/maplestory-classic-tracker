@@ -32,6 +32,9 @@ public static class LevelEtas
         var rate = RateFor(basis, s.Exp, timers);
         var idle = s.Idle is { IsIdle: true };
         var time = s.Exp.ExpToLevel is { } toGo && rate > 0 && !idle ? Hours(toGo / rate) : null;
+        // The bar shows only a percentage and the level isn't known: the time still follows from the percentage.
+        if (s.Exp is { ExpToLevel: null, CurrentPercent: { } percent, PercentPerHour: > 0 and var percentRate } && !idle)
+            time = Hours((double)(100 - percent) / percentRate);
         var perKill = s.Kills is { } k && s.MapName is { } map ? ExpPerKill(k, map) : null;
         long? kills = s.Exp.ExpToLevel is { } need && perKill is > 0 ? (long)Math.Ceiling(need / perKill.Value) : null;
         return new LevelEta(time, time is { } t ? s.At + t : null, kills, rate);

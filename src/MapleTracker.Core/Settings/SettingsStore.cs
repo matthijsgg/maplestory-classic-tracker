@@ -35,6 +35,9 @@ public sealed class AppSettings
     /// <summary>The History tab's choices.</summary>
     public HistorySettings History { get; set; } = new();
 
+    /// <summary>What a shared session picture shows.</summary>
+    public SessionPictureSettings SessionPicture { get; set; } = new();
+
     /// <summary>The stream view: files for OBS in the data folder, off by default.</summary>
     public Streaming.StreamSettings Stream { get; set; } = new();
 
@@ -118,6 +121,12 @@ public sealed class CharacterSettings
     /// <summary>The level may be wrong (a level-up while the tracker was off): ask the player to check it.</summary>
     public bool NeedsCheck { get; set; }
 
+    /// <summary>
+    /// What the level boxes read as when the player said the level is <see cref="Level"/> all the same: that reading is wrong
+    /// at this level, and is ignored.
+    /// </summary>
+    public int? ScreenMisread { get; set; }
+
     /// <summary>The level was last read from the status bar's level boxes, rather than typed.</summary>
     public bool ReadFromScreen { get; set; }
 }
@@ -175,6 +184,9 @@ public sealed class OverlaySettings
 
     /// <summary>The HUD's drops as a grid of icons with their counts (default), or as a list with names.</summary>
     public bool HudDropIcons { get; set; } = true;
+
+    /// <summary>The party line (your part of the damage, what the party gave), in the HUD and the Kills panel. Only shows with a party.</summary>
+    public bool PartyLine { get; set; } = true;
 
     /// <summary>Compact panels: each panel one short line with its main number, no title. With the HUD: folded to one line.</summary>
     public bool Compact { get; set; }
@@ -265,6 +277,19 @@ public sealed class HistorySettings
 
     /// <summary>Days back (7, 30, 90), or 0 for all.</summary>
     public int Days { get; set; } = 30;
+}
+
+/// <summary>The check boxes of the "Share picture" window. Kept for the next picture.</summary>
+public sealed class SessionPictureSettings
+{
+    public bool Map { get; set; } = true;
+    public bool Mesos { get; set; } = true;
+    public bool Profit { get; set; } = true;
+    public bool Drops { get; set; } = true;
+    public bool Party { get; set; } = true;
+
+    /// <summary>The day it was played, never the time. Off by default.</summary>
+    public bool Date { get; set; }
 }
 
 public enum StatsDisplay

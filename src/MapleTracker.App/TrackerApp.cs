@@ -14,12 +14,14 @@ using MapleTracker.Core.Diagnostics;
 using MapleTracker.Core.Hotkeys;
 using MapleTracker.Core.GameData;
 using MapleTracker.Core.Network;
+using MapleTracker.Core.Party;
 using MapleTracker.Core.Pricing;
 using MapleTracker.Core.Settings;
 using MapleTracker.Core.Tracking;
 using MapleTracker.Core.Updates;
 using MapleTracker.Vision;
 using MapleTracker.Vision.Ocr;
+using MapleTracker.Vision.Readers;
 
 namespace MapleTracker.App;
 
@@ -58,6 +60,7 @@ internal sealed class TrackerApp : Application
     private bool _streamFailed; // told once that the stream files can't be written
     private GoalBook _goals = null!;
     private LearnedDrops _learned = null!;
+    private PartyRoster _party = null!;
     private IReadOnlyList<GoalProgress> _goalProgress = [];
     private SessionHistory.Result? _history;
     private DispatcherTimer? _refresh;
@@ -125,6 +128,8 @@ internal sealed class TrackerApp : Application
         _level = new CharacterLevel(_settings.Character);
         _level.Changed += () => Dispatcher.BeginInvoke(Save); // level-ups come from the engine's thread
         _learned = LearnedDrops.Load(LearnedDrops.DefaultPath);
+        _party = PartyRoster.Load(PartyRoster.DefaultPath, PartyNameReader.Match);
+        _party.Changed += () => Dispatcher.BeginInvoke(SaveParty); // from the engine's thread
         RecoverSession();
         _session = NewSession();
         _timers = new StatTimers(_settings.Overlay.TimerNames);
@@ -181,6 +186,7 @@ internal sealed class TrackerApp : Application
             Actions: actions,
             Prices: _prices,
             GameData: () => _gameData,
+            Icons: _icons.For,
             GameDataClient: _gameDataClient,
             LoadGameData: () => _ = LoadGameDataAsync(),
             CozyMarkets: _cozy,
@@ -206,6 +212,7 @@ internal sealed class TrackerApp : Application
             HotkeysInUse: () => _hotkeys.InUse,
             SuspendHotkeys: on => _hotkeys.Suspended = on,
             Goals: _goals,
+            Party: _party,
             GoalsChanged: () =>
             {
                 SaveGoals();
@@ -308,7 +315,7 @@ internal sealed class TrackerApp : Application
         TrackerEngine engine;
         try
         {
-            engine = new TrackerEngine(_settings, () => _session);
+            engine = new TrackerEngine(_settings, () => _session) { Party = _party };
         }
         catch (InvalidOperationException ex)
         {
@@ -479,6 +486,7 @@ internal sealed class TrackerApp : Application
         if (_session is not null) SaveSession(end: true);
         if (_goals is not null) SaveGoals();
         if (_learned is not null) SaveLearned();
+        if (_party is not null) SaveParty();
         _statsWindow?.CloseForGood(); // remembers its position before settings are saved
         if (_settings is not null) Save();
         _hotkeys?.Dispose();
@@ -566,7 +574,7 @@ internal sealed class TrackerApp : Application
             mesos = s.Mesos,
             drops = s.Drops,
             kills = s.Kills is { } k
-                ? new { k.Seen, k.EstimatedMissed, k.Exp, k.OtherExp, k.OverCountedExp, k.BonusUnread, k.Party, k.MobsDoNotFit, k.Lines }
+                ? new { k.Seen, k.EstimatedMissed, k.Exp, k.OtherExp, k.OverCountedExp, k.BonusUnread, k.MissedUnknown, k.Party, k.MobsDoNotFit, k.Lines }
                 : null,
             map = s.MapName,
             idle = s.Idle,
@@ -703,8 +711,8 @@ internal sealed class TrackerApp : Application
         try
         {
             var log = SessionLog.Default();
-            if (end) log.Append(_session.StartedAt, _session.Snapshot(), _session.DropStretches());
-            else log.SaveCurrent(_session.StartedAt, _session.Snapshot(), _session.DropStretches());
+            if (end) log.Append(_session.StartedAt, _session.Snapshot(), _session.DropStretches(), _session.PartySummary(_party, fresh: true));
+            else log.SaveCurrent(_session.StartedAt, _session.Snapshot(), _session.DropStretches(), _session.PartySummary(_party, fresh: true));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -732,6 +740,18 @@ internal sealed class TrackerApp : Application
         try
         {
             _learned.Save(LearnedDrops.DefaultPath);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+        }
+    }
+
+    private void SaveParty()
+    {
+        if (!_party.Dirty) return;
+        try
+        {
+            _party.Save(PartyRoster.DefaultPath);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -782,8 +802,10 @@ internal sealed class TrackerApp : Application
         }
 
         var accuracy = ObserveAccuracy(snapshot);
+        var party = _session.PartySummary(_party);
         var extras = new StatsExtras(eta, _trends.Exp, _trends.Mesos, _goalProgress, _icons.For,
-            RateSet.From(snapshot, _trends), _settings.Overlay.RateWindow, accuracy, accuracy is null ? null : RecordHint());
+            RateSet.From(snapshot, _trends), _settings.Overlay.RateWindow, accuracy, accuracy is null ? null : RecordHint(),
+            party, _settings.Overlay.PartyLine);
         var mobs = snapshot.MapName is { } map ? _gameData?.MobsOnMap(map) : null;
         var mapMobs = StatsContent.MapMobs(mobs, _gameData is not null, snapshot.MapName is not null);
         var trends = _settings.Overlay.ShowTrends;
@@ -796,7 +818,7 @@ internal sealed class TrackerApp : Application
         if (_statsWindow is { IsVisible: true } w)
             w.Refresh(StatsContent.Build(snapshot, mapMobs, _lastStatus, timers, maxLines: 30, extras, trends, window: true), timers, _overlay.IsVisible, _lastStatus);
         _mainWindow.ShowLive(new LiveView(snapshot, _session.StartedAt, timers, _lastStatus, eta, _trends, _goalProgress,
-            StatsContent.AccuracyText(accuracy, accuracy is null ? null : RecordHint())));
+            StatsContent.AccuracyText(accuracy, accuracy is null ? null : RecordHint()), party));
         WriteDiagnostics(snapshot);
     }
 

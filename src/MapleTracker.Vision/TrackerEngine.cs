@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using MapleTracker.Core.Diagnostics;
 using MapleTracker.Core.Parsing;
+using MapleTracker.Core.Party;
 using MapleTracker.Core.Settings;
 using MapleTracker.Core.Tracking;
 using MapleTracker.Vision.Capture;
@@ -26,7 +27,9 @@ public enum EngineState
     Reading,
 }
 
-public sealed record EngineStatus(EngineState State, GameWindowState? Window, string Detail);
+/// <param name="Display">How the game shows itself in its window; null while that isn't known.</param>
+/// <param name="Advice">A line for the user about what keeps the tracker from reading (<see cref="FilterNotice"/>); null: nothing known.</param>
+public sealed record EngineStatus(EngineState State, GameWindowState? Window, string Detail, UiDisplay? Display = null, string? Advice = null);
 
 /// <summary>What the readers saw, for the local diagnostics log. Only produced while diagnostics are on.</summary>
 public sealed record EngineDiagnostics(
@@ -48,6 +51,8 @@ public sealed record EngineDiagnostics(
     IReadOnlyList<string>? QuickSlots = null,
     IReadOnlyDictionary<string, long>? QuickSlotsUsed = null,
     string? StretchedFrom = null, // the window's size when the game stretches its picture to fill it
+    string? Stretch = null, // how the stretch is undone, and what that leaves over (StretchChooser.Describe)
+    string? Display = null, // the display setting seen (UiDisplay), or "Deciding"
     string? RawLevel = null,
     string? PartyPanel = null, // "2 rows, 1 lit", "none", or null when not read
     IReadOnlyList<string>? QuickSlotItems = null, // "r0c3 Meat", or "r1c3 ? (closest Lemon 31.2)"
@@ -63,6 +68,9 @@ public sealed class TrackerEngine
     private static readonly TimeSpan FindEvery = TimeSpan.FromSeconds(10);
     private static readonly TimeSpan FindAfterFailing = TimeSpan.FromSeconds(3);
     private static readonly TimeSpan PartyPanelEvery = TimeSpan.FromSeconds(1);
+
+    /// <summary>How often the kills are compared with the party's levels.</summary>
+    private static readonly TimeSpan PartyLevelsEvery = TimeSpan.FromSeconds(30);
     private const int MaxFramesKept = 80;
 
     private readonly AppSettings _settings;
@@ -117,7 +125,11 @@ public sealed class TrackerEngine
     private TextWord? _mesoLabel;
     private DateTimeOffset _lastFind = DateTimeOffset.MinValue, _lastStatusOk;
     private (int W, int H) _frameSize, _windowSize; // the size the game draws at, and its window's size
-    private StretchModel? _stretch; // how the game blurs its picture when it stretches it; null when it doesn't
+    private StretchModel? _stretch; // how the game blurs its picture when it stretches it; null when it doesn't, or when that is undone
+    private readonly StretchChooser _chooser = new(); // how the game shows itself in the window, and so how that is captured
+    private readonly FilterNotice _filterNotice = new();
+    private bool _logRead; // a line of the pickup log was read in this check
+    private readonly HashSet<(int W, int H, UiDisplay?)> _rawSaved = new(); // what a raw diagnostics frame was saved of since the start
     private readonly StretchedCountCache _countCache = new();
     private StatusBarReading? _lastReading;
 
@@ -138,6 +150,8 @@ public sealed class TrackerEngine
     private long _prevBonusUnread;
     private DateTimeOffset _lastPartyRead = DateTimeOffset.MinValue;
     private string? _partyRead;
+    private readonly PartyNameReader _partyNames = new();
+    private DateTimeOffset _lastLevelCheck = DateTimeOffset.MinValue;
 
     public TrackerEngine(AppSettings settings, Func<TrackerSession> session, TimeProvider? time = null)
     {
@@ -167,6 +181,12 @@ public sealed class TrackerEngine
 
     /// <summary>Set while the user is arranging panels: reading pauses.</summary>
     public volatile bool Suspended;
+
+    /// <summary>
+    /// The people the player was in a party with: recognised in the party panel, for the levels party EXP depends on. Null:
+    /// only how many there are is read.
+    /// </summary>
+    public volatile PartyRoster? Party;
 
     public string OcrLanguage => _ocr.Language;
 
@@ -222,6 +242,19 @@ public sealed class TrackerEngine
 
     private async Task<EngineStatus> TickAsync()
     {
+        _logRead = false;
+        var status = await ReadAsync();
+        if (status.State is EngineState.NoGame or EngineState.Paused) return status;
+        var percent = status.State == EngineState.Reading && _lastReading is { HasExp: true } r ? r.ExpPercent : null;
+        return status with
+        {
+            Display = _chooser.Decided ? _chooser.Display : null,
+            Advice = _filterNotice.Update(_time.GetUtcNow(), _chooser.FilterSeen, percent, _logRead),
+        };
+    }
+
+    private async Task<EngineStatus> ReadAsync()
+    {
         var window = _locator.Locate();
         if (window is null) return new EngineStatus(EngineState.NoGame, null, "Game window not found");
         if (Suspended || window.IsMinimized || !window.IsForeground)
@@ -232,16 +265,23 @@ public sealed class TrackerEngine
         var now = _time.GetUtcNow();
         var session = _session();
         // In the 1920×1080 mode the game stretches a 1366×768 picture: shrink every copy back to that.
-        var view = GameView.For(client);
-        if ((client.Width, client.Height) != _windowSize)
+        // Where that stretch can be undone exactly, the copies are the game's own pixels and read like a 1366×768 window's.
+        // With UI Size "Ideal" there is no stretch: the copies are a larger picture with the interface at its own size.
+        var chosen = _chooser.Update(client, now, GameView.For(client).Grab);
+        var view = _chooser.View(client);
+        if (chosen || (client.Width, client.Height) != _windowSize)
         {
             _windowSize = (client.Width, client.Height);
+            if (_frameSize.H != 0 && _frameSize.H != view.Height)
+                session.MovePickupLog(_pickups.Resized(_frameSize.H, view.Height)); // the same lines, on other rows
             _frameSize = (view.Width, view.Height);
-            _stretch = StretchModel.For(client.Width, client.Height, view.Width, view.Height);
+            _stretch = view.Blur;
             _pickups.Stretch = _stretch;
-            _layout = null; // resized: find everything again
+            _layout = null; // resized, or read another way: find everything again
         }
         var (w, h) = _frameSize;
+        if (_chooser.Switching) // for two seconds or so: numbers read at the wrong size could be taken for potions used or EXP
+            return new EngineStatus(EngineState.Searching, window, "Checking the game's UI size");
 
         // Finding needs the whole window; reading only needs the small areas found here.
         Frame? full = null;
@@ -280,6 +320,7 @@ public sealed class TrackerEngine
             var sw = Stopwatch.StartNew();
             var pickupLines = await _pickups.ReadAreaAsync(pickupCopy, pickupArea, w, h, now);
             pickupSeen = _pickups.LastSeen;
+            _logRead = pickupLines.Count > 0;
             if (DiagnosticsDirectory is not null)
                 lock (_diagLock)
                 {
@@ -296,7 +337,7 @@ public sealed class TrackerEngine
             _pickupGate.ReadDone(sw.Elapsed, foundSomething: pickupLines.Count > 0);
 
             if (PickupRecording is { } recorder &&
-                !await recorder.AddAsync(now, pickupArea, w, h, pickupCopy, pickupLines, pickupsCounted))
+                !await recorder.AddAsync(now, pickupArea, w, h, pickupCopy, pickupLines, pickupsCounted, blurred: _stretch is not null))
             {
                 if (ReferenceEquals(PickupRecording, recorder)) PickupRecording = null;
                 PickupRecordingStopped?.Invoke(recorder);
@@ -330,8 +371,23 @@ public sealed class TrackerEngine
             if (Copy(view, full, area) is { } copy)
             {
                 var party = PartyPanelReader.Read(copy);
-                session.FeedPartyPanel(party?.Members, party?.Lit ?? 0);
-                _partyRead = party?.ToString() ?? "none";
+                IReadOnlyList<PartyMemberState>? others = null;
+                var unread = "";
+                if (party is not null && Party is { } roster)
+                {
+                    var names = _partyNames.Read(copy, area.X, area.Y, party, view);
+                    others = roster.Resolve(names.Select(n => new PartyRow(n.Fingerprint, n.Lit, n.Name)).ToList()).Others;
+                    // Never the names: only how many were read, and why the others weren't.
+                    unread = $", {names.Count(n => n.Fingerprint is not null)} names" +
+                             string.Concat(names.Select(n => n.Why).OfType<string>().Distinct().Select(why => "; " + why));
+                }
+                session.FeedPartyPanel(party?.Members, party?.Lit ?? 0, others);
+                _partyRead = party is null ? "none" : party + unread;
+                if (others is not null && now - _lastLevelCheck >= PartyLevelsEvery)
+                {
+                    _lastLevelCheck = now;
+                    if (session.CheckPartyLevels() is { } check) Party?.Apply(check);
+                }
             }
         }
 
@@ -461,6 +517,7 @@ public sealed class TrackerEngine
         _prevLevelUps = session.Exp.LevelUps;
         _prevDeaths = session.Exp.Deaths;
 
+        await SaveRawFrameAsync(directory, view, now);
         string? saved = null;
         if (_screenshots.Decide(now, signals) is { } reason && (full ?? view.CaptureAll()) is { } shot)
         {
@@ -503,11 +560,36 @@ public sealed class TrackerEngine
                 inventoryMesos ?? _diag?.InventoryMesos, [], [],
                 QuickSlots: slotsNow, QuickSlotsUsed: new Dictionary<string, long>(_slotCounts.Used),
                 StretchedFrom: _windowSize != _frameSize ? $"{_windowSize.W}x{_windowSize.H}" : null,
+                Stretch: _chooser.Describe(),
+                Display: _chooser.Decided ? _chooser.Display.ToString() : "Deciding",
                 RawLevel: r?.Level?.Raw ?? _diag?.RawLevel,
                 PartyPanel: _partyRead,
                 QuickSlotItems: _slotNames.OrderBy(n => n.Key).Select(n => n.Value.Match is { Item: { } item }
                     ? $"{n.Key} {item}"
                     : $"{n.Key} ? (closest {n.Value.Match.Closest} {n.Value.Match.Score:0.#})").ToList());
+        }
+    }
+
+    /// <summary>
+    /// Diagnostics frames are saved at the size the game draws. For a window larger than that, also one with the
+    /// window's own pixels per size and display setting (one before it is decided) and app start: what checking the stretch, "Ideal" and
+    /// the filter needs. Not one of the rotating frames; the newest few are kept.
+    /// </summary>
+    private async Task SaveRawFrameAsync(string directory, GameView view, DateTimeOffset now)
+    {
+        const int kept = 6;
+        var size = (view.Client.Width, view.Client.Height, _chooser.Decided ? _chooser.Display : (UiDisplay?)null);
+        if (_chooser.Display == UiDisplay.Native || _rawSaved.Contains(size) || ScreenCapture.Capture(view.Client) is not { } raw) return;
+        _rawSaved.Add(size);
+        try
+        {
+            Directory.CreateDirectory(directory);
+            await raw.SavePngAsync(Path.Combine(directory, $"raw-{now.ToLocalTime():yyyyMMdd-HHmmss}-{raw.Width}x{raw.Height}.png"));
+            foreach (var old in Directory.GetFiles(directory, "raw-*.png").OrderByDescending(f => f, StringComparer.Ordinal).Skip(kept))
+                File.Delete(old);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
         }
     }
 

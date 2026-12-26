@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using MapleTracker.Core.Diagnostics;
+using MapleTracker.Core.Party;
 using MapleTracker.Core.Tracking;
 using MapleTracker.Vision;
 
@@ -17,6 +18,8 @@ internal sealed record StatsSection(string Id, string Title, IReadOnlyList<StatR
 /// What the sections show besides the session itself: time to level, trend lines and goals, and whether the
 /// tracking is off now (<see cref="AccuracyWatch"/>) with how to start a recording (<paramref name="RecordHint"/>).
 /// </summary>
+/// <param name="Party">The party's figures; null without a party.</param>
+/// <param name="PartyLine">Show them over the game (<see cref="Core.Settings.OverlaySettings.PartyLine"/>); the stats window always does.</param>
 internal sealed record StatsExtras(
     LevelEta? Eta = null,
     IReadOnlyList<TrendPoint>? ExpTrend = null,
@@ -26,12 +29,17 @@ internal sealed record StatsExtras(
     RateSet? Rates = null,
     RateWindow Window = RateWindow.Recent,
     AccuracyAlert? Accuracy = null,
-    string? RecordHint = null)
+    string? RecordHint = null,
+    PartySummary? Party = null,
+    bool PartyLine = true)
 {
     public static readonly StatsExtras None = new();
 
     /// <summary>The rates over the chosen window (EXP/h, mesos/h, profit/h in the panels).</summary>
     public WindowRates Rate => (Rates ?? RateSet.None).For(Window);
+
+    /// <summary>The party in one line for over the game; null when there is nothing to show.</summary>
+    public string? PartyShort => PartyLine && Party is { } p ? PartyText.Hud(p) : null;
 }
 
 /// <summary>
@@ -69,21 +77,22 @@ internal static class StatsContent
         // stats window says more (the session's rate, all three windows, kills to level).
         var expRows = new List<StatRow>
         {
-            StatRow.Hero(rate.Exp is > 0 and var expRate ? Format.Compact(expRate) : "–",
+            StatRow.Hero(ExpRate(rate, exp),
                 idle ? "/h · idle"
-                : $"/h · {RateSet.Short(w)}" + (window && w != RateWindow.Session && exp.PerHourSession > 0 ? $" · session {Format.Compact(exp.PerHourSession)}" : ""),
+                : $"/h · {RateSet.Short(w)}" + (window && w != RateWindow.Session && exp.PerHourSession > 0 ? $" · session {Format.Exp(exp.PerHourSession, exp.Approximate)}" : ""),
                 ExpInsight.Trend(exp, s.PlayTime, idle)),
         };
-        if (window) expRows.Add(StatRow.Stat("EXP/h", RatesText(rates, r => r.Exp)));
+        if (window) expRows.Add(StatRow.Stat("EXP/h", (exp.Approximate ? "≈ " : "") + RatesText(rates, r => r.Exp)));
+        if (exp.NeedsLevel) expRows.Add(StatRow.Note(NeedsLevelText(s)));
         if (trends && extras.ExpTrend is { Count: > 1 } expTrend) expRows.Add(StatRow.TrendLine(expTrend));
         expRows.Add(StatRow.Stat("Level in", NextLevel(extras.Eta, window)));
-        expRows.Add(StatRow.Stat("Gained", Format.Compact(exp.GainedSession) + " · " + Format.Clock(s.PlayTime) +
+        expRows.Add(StatRow.Stat("Gained", Format.Exp(exp.GainedSession, exp.Approximate) + " · " + Format.Clock(s.PlayTime) +
                                            (exp.LevelUps > 0 ? $" · +{exp.LevelUps} lv" : "") +
                                            (exp.Deaths > 0 ? $" · {exp.Deaths} death{(exp.Deaths == 1 ? "" : "s")}" : "")));
         if (PartyExp(s.Kills, exp.GainedSession, window) is { } partyExp) expRows.Add(StatRow.Stat("Party", partyExp));
         if (s.Kills?.Multiplier is { } x) expRows.Add(StatRow.Stat("Event", "×" + Format.Decimal(x, "0.##")));
         foreach (var g in Goals(extras, expGoals: true)) expRows.Add(StatRow.Stat(GoalText.Label(g.Goal), GoalText.Short(g)));
-        if (status is { State: not EngineState.Reading } st) expRows.Add(StatRow.Note(st.Detail));
+        if (StatusNote(status) is { } note) expRows.Add(StatRow.Note(note));
 
         var m = s.Mesos;
         var mesoRows = new List<StatRow>
@@ -143,12 +152,24 @@ internal static class StatsContent
             new("drops", "Drops", DropRows(s.Drops, window, extras.Icons)),
             new("profit", "Profit", profitRows),
             new("timers", "Timers", TimerRows(timers, window)) { Empty = !timers.Any(Used) },
-            new("kills", "Kills", KillRows(s.Kills, maxLines)),
+            new("kills", "Kills", KillRows(s.Kills, maxLines, extras, window)),
             new("map", "Map", MapRows(s.MapName, mapMobs)),
         ], window);
         // Over the game, no diagnostics prompt: it is on the Overview tab and in the stats window.
         return window ? WithAccuracy(sections, extras) : sections;
     }
+
+    /// <summary>
+    /// EXP/h, "≈ 1.24M" when worked out from the bar's percentage; "1.25%" of a level while that has no level to go by;
+    /// "–" when there is no rate.
+    /// </summary>
+    public static string ExpRate(WindowRates rate, ExpStats exp) =>
+        exp.NeedsLevel ? exp.PercentPerHour is > 0 and var percent ? Format.Decimal(percent, "0.0#") + "%" : "–"
+        : rate.Exp is > 0 and var r ? Format.Exp(r, exp.Approximate)
+        : exp.PercentPerHour is > 0 and var p ? Format.Decimal(p, "0.0#") + "%" : "–";
+
+    /// <summary>What to do while the bar shows only a percentage and the level isn't sure.</summary>
+    public static string NeedsLevelText(SessionSnapshot s) => (s.Level is null ? "Set" : "Check") + " your level in Settings for EXP";
 
     /// <summary>The Overview tab's line while the tracking is off: what is off, and how to record it.</summary>
     public static string? AccuracyText(AccuracyAlert? alert, string? recordHint) =>
@@ -203,7 +224,7 @@ internal static class StatsContent
     private static string? PartyExp(KillStats? k, long gained, bool window)
     {
         if (k is null) return null;
-        var state = PartyText(k.Party);
+        var state = PartyState(k.Party);
         if (k.PartyBonusExp <= 0) return state;
         var bonus = "+" + Format.Compact(k.PartyBonusExp) + (gained > 0 ? $" · {Format.Decimal(k.PartyBonusExp * 100.0 / gained)}%" : "");
         return window && state is not null ? $"{bonus} · {state}" : bonus;
@@ -233,7 +254,7 @@ internal static class StatsContent
         var arrow = StatRowsView.Arrow(ExpInsight.Trend(s.Exp, s.PlayTime, idle)) is { } a ? " " + a.Glyph : "";
         var rate = extras.Rate;
         var tag = WindowTag(extras.Window);
-        var exp = (rate.Exp is > 0 and var expRate ? Format.Compact(expRate) + "/h" + tag + arrow : "–/h") +
+        var exp = (ExpRate(rate, s.Exp) is var expRate && expRate != "–" ? expRate + "/h" + tag + arrow : "–/h") +
                   (idle ? " · idle, paused" : " · Lv " + Format.ShortDuration(extras.Eta?.Time));
         var expGoal = Goals(extras, expGoals: true).FirstOrDefault();
         if (expGoal is not null) exp += " · goal " + Format.Fraction(expGoal.Fraction);
@@ -268,6 +289,9 @@ internal static class StatsContent
         };
     }
 
+    /// <summary>What the panels say about reading: what to do about it when that is known, else why nothing is read; null while all is well.</summary>
+    private static string? StatusNote(EngineStatus? status) => status?.Advice ?? (status is { State: not EngineState.Reading } ? status.Detail : null);
+
     /// <summary>
     /// What the HUD shows (<see cref="HudView"/>): EXP/h with time to the next level, profit/h with the session's profit,
     /// mesos picked up with mesos/h, and the drops by value from <paramref name="drops"/>. Kept next to <see cref="Build"/> so they agree.
@@ -280,6 +304,7 @@ internal static class StatsContent
         string expSub;
         if (idle) expSub = "Idle, paused";
         else if (s.PlayTime < ExpTracker.MinRateTime) expSub = "Rates start after a minute of play";
+        else if (s.Exp.NeedsLevel) expSub = NeedsLevelText(s);
         else if (extras.Eta is { Time: { } t })
             expSub = (s.Level is { } lv ? $"Level {lv + 1} in " : "Next level in ") + Format.Spoken(t);
         else expSub = "";
@@ -288,10 +313,10 @@ internal static class StatsContent
             : "–";
         var soFar = s.Profit.Profit;
         var mesoRate = rate.Mesos is > 0 and var mr && s.PlayTime >= ExpTracker.MinRateTime ? Format.Compact(mr) + "/h" : "";
-        var items = drops.Rows.Select(r => new HudItem(r.Item, r.Count, r.Added, extras.Icons?.Invoke(r.Item))).ToList();
+        var items = drops.Rows.Select(r => new HudItem(r.Item, r.Count, r.Added, extras.Icons?.Invoke(r.Item), DropDetail(r.Line))).ToList();
         return new HudModel(
             ExpLabel: w == RateWindow.Recent ? "EXP / HOUR" : $"EXP / HOUR · {RateSet.Label(w).ToUpperInvariant()}",
-            ExpRate: rate.Exp is > 0 and var e ? Format.Compact(e) : "–",
+            ExpRate: ExpRate(rate, s.Exp).Replace(" ", ""), // large: no room for the space after "≈"
             Arrow: ExpInsight.Trend(s.Exp, s.PlayTime, idle),
             ExpSub: expSub,
             ProfitRate: profit,
@@ -301,9 +326,12 @@ internal static class StatsContent
             Clock: Format.Clock(s.PlayTime),
             Reading: status is null or { State: EngineState.Reading } && !idle,
             Idle: idle,
-            Status: status is { State: not EngineState.Reading } st ? st.Detail : null,
+            Status: StatusNote(status),
+            Party: extras.PartyShort,
             Drops: drops,
-            Items: items);
+            Items: items,
+            HiddenHover: HiddenHover(drops.Hidden),
+            UnidentifiedHover: new DropHoverInfo("Unidentified", UnidentifiedDetail(drops.Readings)));
     }
 
     public const string NotCountedTip = "Not counted: Remove consumables from profit is on.";
@@ -333,11 +361,28 @@ internal static class StatsContent
             var n = unknown.Sum(d => d.Count);
             rows.Add(StatRow.Note($"+ {Format.Number(n)} unidentified") with
             {
-                Detail = "Picked up, but the name couldn't be read for certain. Read as:\n" +
-                         string.Join("\n", unknown.Take(12).Select(d => $"{d.Count}× {d.Item}")) + (unknown.Count > 12 ? $"\n+{unknown.Count - 12} more" : ""),
+                Detail = string.Join("\n", UnidentifiedDetail(unknown)),
             });
         }
         return rows;
+    }
+
+    /// <summary>The most lines a hover box lists; the rest is one "+N more" line.</summary>
+    private const int MaxHoverLines = 12;
+
+    /// <summary>What hovering the unidentified drops shows: why they have no name, and what they were read as.</summary>
+    private static IReadOnlyList<string> UnidentifiedDetail(IReadOnlyList<DropLine> readings) =>
+        ["Picked up, but the name couldn't be read for certain. Read as:", .. Listed(readings, d => $"{d.Count}× {d.Item}")];
+
+    /// <summary>What hovering the HUD's "+N more" shows: the items it stands for, "Snail Shell · 5 picked up · worth 25".</summary>
+    private static DropHoverInfo HiddenHover(IReadOnlyList<DropLine> hidden) =>
+        new($"{hidden.Count} more item{(hidden.Count == 1 ? "" : "s")}", Listed(hidden, d => $"{d.Item} · {DropDetail(d)[0]}"));
+
+    private static List<string> Listed(IReadOnlyList<DropLine> lines, Func<DropLine, string> text)
+    {
+        var list = lines.Take(MaxHoverLines).Select(text).ToList();
+        if (lines.Count > MaxHoverLines) list.Add($"+{lines.Count - MaxHoverLines} more");
+        return list;
     }
 
     /// <summary>
@@ -360,9 +405,10 @@ internal static class StatsContent
     /// <summary>
     /// Kills this session, over all maps: how many in all, the party's, and how many of each monster
     /// (<see cref="KillStats.ByMonster"/>: "120  Wild Boar", "≈" when partly named from party shares), with whatever
-    /// can't be told apart as one "other" line. EXP is in the EXP panel, party EXP included.
+    /// can't be told apart as one "other" line. EXP is in the EXP panel, party EXP included. After a party, what it gave: one
+    /// line over the game, all of it in the stats window (<see cref="PartyText"/>).
     /// </summary>
-    private static List<StatRow> KillRows(KillStats? k, int maxLines)
+    private static List<StatRow> KillRows(KillStats? k, int maxLines, StatsExtras extras, bool window)
     {
         if (k is null || k.Total == 0) return [StatRow.Note("No kills yet")];
         var rows = new List<StatRow>
@@ -380,6 +426,16 @@ internal static class StatsContent
                 { ExpEach: { } e } => $"{Format.Number(e)} EXP each",
                 _ => "other",
             }));
+        if (window && extras.Party is { } party)
+            rows.AddRange(PartyText.Block(party, v => Format.Compact(v)).Select(l => l.Kind switch
+            {
+                PartyLineKind.Heading => StatRow.Heading(l.Label, l.Value),
+                PartyLineKind.Part => StatRow.Sub(l.Label, l.Value),
+                PartyLineKind.Stat => StatRow.Stat(l.Label, l.Value),
+                _ => StatRow.Note(l.Value),
+            }));
+        else if (!window && extras.PartyShort is { } line)
+            rows.Add(StatRow.Stat("Party EXP", line));
         return rows;
     }
 
@@ -387,7 +443,7 @@ internal static class StatsContent
     /// The "solo / party" indicator: from the party panel when it can be read, else from the last kills. Nothing when
     /// there is no party and nothing was shared, so solo players see no change.
     /// </summary>
-    internal static string? PartyText(PartyStatus? p)
+    internal static string? PartyState(PartyStatus? p)
     {
         if (p is null) return null;
         var sharing = p.Regime == KillRegime.Shared;
@@ -453,7 +509,7 @@ internal static class StatsContent
 
     public static IEnumerable<StatRow> TimerDetailRows(StatTimerSnapshot t)
     {
-        yield return StatRow.Sub("EXP", Format.Compact(t.Exp) + (t.ExpPerHour > 0 ? $" ({Format.Compact(t.ExpPerHour)}/h)" : ""));
+        yield return StatRow.Sub("EXP", Format.Exp(t.Exp, t.ExpApproximate) + (t.ExpPerHour > 0 ? $" ({Format.Compact(t.ExpPerHour)}/h)" : ""));
         yield return StatRow.Sub("Kills", Format.Number(t.Kills) + (t.KillsPerHour > 0 ? $" ({Format.Compact(t.KillsPerHour)}/h)" : ""));
         yield return StatRow.Sub("Mesos", Format.Compact(t.Mesos) + (t.MesosPerHour > 0 ? $" ({Format.Compact(t.MesosPerHour)}/h)" : ""));
         yield return StatRow.Sub("Profit", Format.Compact(t.Profit) + (t.ProfitPerHour != 0 ? $" ({Format.Compact(t.ProfitPerHour)}/h)" : "") +

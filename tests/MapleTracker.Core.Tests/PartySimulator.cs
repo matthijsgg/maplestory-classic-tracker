@@ -27,9 +27,10 @@ public enum BonusLines
     NeverRead,
 }
 
-/// <summary>One simulated kill: what really happened. <see cref="Partner"/>: made by another member (a yellow EXP line).</summary>
+/// <summary>One simulated kill: what really happened. <see cref="Partner"/>: made by another member (a yellow EXP line).
+/// <see cref="Damage"/>: your part of the damage. <see cref="R"/>: your level ÷ the eligible members' levels.</summary>
 internal sealed record SimKill(int Stretch, PartyPhase Phase, MobInfo Mob, long Share, long Bonus, bool MessageSeen, bool BonusRead = false,
-    bool Partner = false)
+    bool Partner = false, double Damage = 1, double R = 1)
 {
     public KillRegime Expected => Phase == PartyPhase.Shared ? KillRegime.Shared : KillRegime.Solo;
 }
@@ -52,12 +53,27 @@ internal sealed class PartySimulator(FakeTimeProvider time, KillTracker tracker,
 {
     private readonly Random _rng = new(seed);
 
-    public int MyLevel { get; init; } = 25;
+    public int MyLevel { get; set; } = 25;
     public int PartnerLevel { get; init; } = 25;
     public double BonusRatio { get; init; } = 0.1;
 
     /// <summary>Party size, you included (2–6).</summary>
     public int Members { get; init; } = 2;
+
+    /// <summary>The other members' real levels; null: <see cref="Members"/> − 1 of <see cref="PartnerLevel"/>. Needs <see cref="PartnerKills"/>.</summary>
+    public IReadOnlyList<int>? OtherLevels { get; set; }
+
+    /// <summary>Which of <see cref="OtherLevels"/> are AFK (lit, but not eligible) in the next stretch. At least one must not be.</summary>
+    public IReadOnlyCollection<int> AfkOthers { get; set; } = [];
+
+    /// <summary>
+    /// The others' levels as the roster has them (null: not known), which may be wrong; the panel then says who is who.
+    /// Null: the panel gives only counts, as before the roster.
+    /// </summary>
+    public IReadOnlyList<int?>? KnownLevels { get; set; }
+
+    /// <summary>Chance that you do all the damage on a kill of yours.</summary>
+    public double OneShots { get; init; }
 
     /// <summary>Kills by the other members come as yellow EXP lines (see the class remarks).</summary>
     public bool PartnerKills { get; init; }
@@ -77,30 +93,36 @@ internal sealed class PartySimulator(FakeTimeProvider time, KillTracker tracker,
         for (var i = 0; i < kills; i++)
         {
             var mob = mobs[_rng.Next(mobs.Count)];
-            tracker.PartyPanel(phase switch
+            var party = OtherLevels?.Count + 1 ?? Members;
+            var lit = phase == PartyPhase.Away ? 1 : party;
+            tracker.PartyPanel(phase == PartyPhase.NoParty ? null : new PartyPanelState(party, lit)
             {
-                PartyPhase.NoParty => null,
-                PartyPhase.Away => new PartyPanelState(Members, 1),
-                _ => new PartyPanelState(Members, Members),
+                YourLevel = MyLevel,
+                Others = KnownLevels?.Select((level, m) => new PartyMemberState($"id{m}", lit > 1, level)).ToList(),
             });
 
             long share, bonus;
             var partner = false;
+            var (r, d) = (1.0, 1.0);
             if (phase == PartyPhase.Shared && PartnerKills)
             {
-                var r = MyLevel / (double)(MyLevel + (Members - 1) * PartnerLevel);
-                partner = _rng.NextDouble() >= 1.0 / Members;
+                var others = OtherLevels?.Where((_, m) => !AfkOthers.Contains(m)).ToList()
+                    ?? Enumerable.Repeat(PartnerLevel, Members - 1).ToList();
+                var eligible = others.Count + 1;
+                r = MyLevel / (double)(MyLevel + others.Sum());
+                partner = _rng.NextDouble() >= 1.0 / eligible;
                 // Your damage: most of it when you make the kill; usually none on another member's kill.
-                var d = !partner ? 0.4 + 0.6 * _rng.NextDouble() : _rng.NextDouble() < 0.7 ? 0 : 0.5 * _rng.NextDouble();
-                var hitters = Math.Min(Members, 1 + (partner && d > 0 ? 1 : 0) + _rng.Next(Members - 1));
-                var b = Math.Min(0.3, 0.1 * (Members - 1)) + 0.05 * (hitters - 1);
+                d = !partner ? 0.4 + 0.6 * _rng.NextDouble() : _rng.NextDouble() < 0.7 ? 0 : 0.5 * _rng.NextDouble();
+                if (OneShots > 0 && !partner && _rng.NextDouble() < OneShots) d = 1;
+                var hitters = Math.Min(eligible, 1 + (partner && d > 0 ? 1 : 0) + _rng.Next(eligible - 1));
+                var b = Math.Min(0.3, 0.1 * (eligible - 1)) + 0.05 * (hitters - 1);
                 share = Math.Max(1, PartyNaming.RoundHalfUp(mob.Exp * (0.8 * r + 0.2 * d)));
                 bonus = Math.Max(1, PartyNaming.RoundHalfUp(share * b));
             }
             else if (phase == PartyPhase.Shared)
             {
-                var r = MyLevel / (double)(MyLevel + PartnerLevel);
-                var d = _rng.NextDouble() < 0.3 ? 0 : _rng.NextDouble();
+                r = MyLevel / (double)(MyLevel + PartnerLevel);
+                d = _rng.NextDouble() < 0.3 ? 0 : _rng.NextDouble();
                 share = Math.Max(1, PartyNaming.RoundHalfUp(mob.Exp * (0.8 * r + 0.2 * d)));
                 bonus = Math.Max(1, PartyNaming.RoundHalfUp(share * BonusRatio));
             }
@@ -130,7 +152,7 @@ internal sealed class PartySimulator(FakeTimeProvider time, KillTracker tracker,
             time.Advance(TimeSpan.FromSeconds(0.5));
             tracker.BarGain(share + bonus, map);
             time.Advance(TimeSpan.FromSeconds(2.1 + _rng.NextDouble() * 2));
-            Kills.Add(new SimKill(Stretch, phase, mob, share, bonus, seen, bonusRead, partner));
+            Kills.Add(new SimKill(Stretch, phase, mob, share, bonus, seen, bonusRead, partner, d, r));
         }
     }
 
