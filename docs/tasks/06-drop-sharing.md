@@ -1,6 +1,10 @@
 # 06: Sharing drop rates among players
 
-**Don't start before task 05 is in and the owner has answered the questions at the end.**
+**Don't start before the owner has answered the questions at the end.**
+
+Collecting is done (pull request #39): `Core/Tracking/DropLog.cs` makes `DropStretch` records (raw counts per map per ten minutes, saved as `dropData`
+in `sessions.jsonl`), and `DropRates.cs` works out rates from any number of them, one player's or many players'. Share those records; don't
+make a second format.
 
 ## The promise that changes
 
@@ -11,7 +15,7 @@ promise has to be as clear: *off unless you switch it on; you can see every byte
 
 1. **Opt-in**, off by default, asked at most once, after enough has been collected to show. The switch sits next to a preview of the next upload as
    it will be sent. Turning it off stops at once; "Delete what I shared" removes it on the server.
-2. **What goes out**: the records of task 05 and a random install ID (not derived from the PC or character). Nothing else.
+2. **What goes out**: the `DropStretch` records, with the exact level changed to a band of 5 levels, and a random install ID (not derived from the PC or character). Nothing else.
    The sender builds its body from an explicit list of fields, and a test fails when the record has a field that isn't on the list.
 3. **Client**: a separate `DropShareClient`, one host, one path, POST only, max size, HTTPS. `GatedHttpClient` stays GET-only.
    Once per session at the end, never while playing. Failed uploads wait in a queue for the next session.
@@ -19,7 +23,8 @@ promise has to be as clear: *off unless you switch it on; you can see every byte
    - reject the impossible: pickups without kills, more than one of an item per kill beyond a small slack, over 2 kills a second, over a day long;
    - each stretch ID once; rate limits on a daily-changing hash of the IP, and never store the IP;
    - an item shows only from 3 or more players on more than one day; new installs count for less until they have a history;
-   - limit one player's share of the total, so a single farmer can't set the rate.
+   - limit one player's share of the total, so a single farmer can't set the rate;
+   - `DropRates` trusts its input; check that kills, items and maps exist in the game data before a record counts.
 5. **Combining**: add up pickups and kills per monster and item, with the interval, separately per game data version. Compare players: if one differs far
    more than chance allows, hold it for review.
 6. **Back to players**: one JSON file with totals only, fetched like the Free Market prices (GET, cached). It can replace the
@@ -32,6 +37,6 @@ path; server rules, including a flood of fake reports.
 
 1. **Whose pool?** Run our own server (Cloudflare Worker + D1 free plan is what leafline uses), or ask leafline to accept our records.
    They already run an opt-in pool with public totals (CC BY-SA 4.0). One shared pool fills faster; our own keeps our stricter rules
-   (single-monster evidence, kills per monster). Suggested: own schema first, then ask leafline.
+   (kills per monster, which leafline's reports don't have). Suggested: keep `DropStretch`, then ask leafline.
 2. **Licence** of the shared data, to be shown before opting in.
 3. **Who** handles deletion requests and the review queue?
