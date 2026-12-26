@@ -15,6 +15,7 @@ using MapleTracker.Core;
 using MapleTracker.Core.CozyMarkets;
 using MapleTracker.Core.Hotkeys;
 using MapleTracker.Core.GameData;
+using MapleTracker.Core.Party;
 using MapleTracker.Core.Pricing;
 using MapleTracker.Core.Settings;
 using MapleTracker.Core.Tracking;
@@ -41,6 +42,7 @@ public sealed class PriceRow
 /// <param name="HotkeysInUse">Actions whose hotkey another program already has.</param>
 /// <param name="SuspendHotkeys">While a hotkey box has focus, the hotkeys are off so it can record any combination.</param>
 /// <param name="GoalsChanged">A goal was added or removed, or an item excluded: save goals.json.</param>
+/// <param name="Party">Who was seen in the party. It saves itself after a change.</param>
 /// <param name="GameData">The game data, once loaded.</param>
 /// <param name="LoadGameData">Load the game data (in the background), e.g. once downloading is switched on.</param>
 /// <param name="History">The saved sessions (read once, again after a session ends).</param>
@@ -66,13 +68,14 @@ internal sealed record SettingsHost(
     Func<IReadOnlySet<string>> HotkeysInUse,
     Action<bool> SuspendHotkeys,
     GoalBook Goals,
+    PartyRoster Party,
     Action GoalsChanged,
     Func<SessionHistory.Result> History,
     UpdateClient Updates,
     Action CheckForUpdates,
     Action OfferUpdate);
 
-/// <summary>What changes every second: shown live on the Overview, Maps, History and Goals tabs.</summary>
+/// <summary>What changes every second: shown live on the Overview, Maps, History, Goals and Party tabs.</summary>
 internal sealed record LiveView(
     SessionSnapshot Snapshot,
     DateTimeOffset SessionStarted,
@@ -81,11 +84,12 @@ internal sealed record LiveView(
     LevelEta Eta,
     RateHistory Trends,
     IReadOnlyList<GoalProgress> Goals,
-    string? Accuracy = null);
+    string? Accuracy = null,
+    PartySummary? Party = null);
 
 /// <summary>
 /// The main window: opens when MapleTracker starts and shows whether the game is being read. Overview, Maps,
-/// History and Goals show what is tracked and update live; Timers runs and names the timers; Prices holds your prices and Cozy Markets' Free Market
+/// History and Goals show what is tracked and update live; Party, once there was one, holds its members' levels; Timers runs and names the timers; Prices holds your prices and Cozy Markets' Free Market
 /// prices; Hotkeys has a row per action; Settings holds everything else, in sections (<see cref="SettingsSections"/>). Privacy opens from the footer,
 /// and a new version shows as a button in the header. Closing it
 /// exits MapleTracker (the tray icon stays while it runs). Settings apply when saved, and closing with unsaved
@@ -124,6 +128,7 @@ internal sealed partial class SettingsWindow : Window
     };
     private readonly Segmented<bool> _hudStyle = new((true, "HUD: one card"), (false, "A panel per section"));
     private readonly Segmented<bool> _hudDropIcons = new((true, "Icons"), (false, "A list with names"));
+    private readonly CheckBox _partyLine = new() { Content = "Party line: what the party gave and your part of the damage", Margin = new Thickness(0, 10, 0, 0), Visibility = Visibility.Collapsed };
     private readonly CheckBox _compact = new() { Content = "Compact panels: one short line each, no title", Margin = new Thickness(0, 10, 0, 6) };
     private readonly CheckBox _strip = new() { Content = "…all in one strip", Margin = new Thickness(28, 0, 0, 6) };
     private readonly CheckBox _trends = new() { Content = "Show trend lines (the last hour of EXP/h and mesos/h)", Margin = new Thickness(0, 10, 0, 8) };
@@ -214,6 +219,8 @@ internal sealed partial class SettingsWindow : Window
         _tabs.Items.Add(new TabItem { Header = "Maps", Content = MapsPage() });
         _tabs.Items.Add(new TabItem { Header = "History", Content = HistoryPage() });
         _tabs.Items.Add(new TabItem { Header = "Goals", Content = GoalsPage() });
+        _partyTab.Content = PartyPage();
+        _tabs.Items.Add(_partyTab);
         _tabs.Items.Add(new TabItem { Header = "Timers", Content = TimersPage() });
         _tabs.Items.Add(new TabItem { Header = "Prices", Content = PricesPage() });
         _tabs.Items.Add(new TabItem { Header = "Hotkeys", Content = HotkeysPage() });
@@ -334,6 +341,7 @@ internal sealed partial class SettingsWindow : Window
         // The level was read from the screen (or counted up): show it, unless something here is being edited.
         if (_host.Level.Level != _loadedLevel && !_level.IsKeyboardFocused && !IsDirty(commitGridEdit: false)) LoadValues();
         if (!IsVisible || WindowState == WindowState.Minimized) return;
+        ShowPartyControls();
         UpdateLevelNote(); // the level boxes may start to disagree while playing
         switch (SelectedTab)
         {
@@ -348,6 +356,9 @@ internal sealed partial class SettingsWindow : Window
                 break;
             case "Goals":
                 RefreshGoals(live, rebuild: tabChanged);
+                break;
+            case PartyTab:
+                RefreshParty();
                 break;
             case "Timers":
                 RefreshTimerCards(live.Timers, _timerCards, _timerCardList);
@@ -473,7 +484,7 @@ internal sealed partial class SettingsWindow : Window
     }
 
     /// <summary>The tabs that hold no settings: no Save there, unless another tab has unsaved changes.</summary>
-    private static readonly HashSet<string> LiveTabs = ["Overview", "Maps", "History", "Goals", "Privacy"];
+    private static readonly HashSet<string> LiveTabs = ["Overview", "Maps", "History", "Goals", PartyTab, "Privacy"];
 
     private void UpdateFooter()
     {
@@ -540,6 +551,7 @@ internal sealed partial class SettingsWindow : Window
             SliderField("Opacity", _opacity, v => $"{v * 100:0}%"),
             SliderField("Text size", _fontSize, v => $"{v:0} px"),
             _arrangeButton,
+            _partyLine,
             _compact,
             _strip,
             _trends,
@@ -1102,7 +1114,7 @@ internal sealed partial class SettingsWindow : Window
             "reads text from them with Windows' built-in OCR, on this PC."));
         var open = new Button { Content = "Open data folder", HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 6, 0, 0) };
         open.Click += (_, _) => _host.Actions.OpenDataFolder();
-        var data = Card("Your data", "Settings, prices, goals and the session log (with the kills and drops for drop rates) stay on this PC, in:",
+        var data = Card("Your data", "Settings, prices, goals, party members and the session log (with the kills and drops for drop rates) stay on this PC, in:",
             new TextBox { Text = AppInfo.SettingsDirectory, IsReadOnly = true }, open);
         var back = new Button { Content = "Diagnostics are in Settings → Troubleshooting", Style = Theme.Style("QuietButton"), HorizontalAlignment = HorizontalAlignment.Left };
         back.Click += (_, _) => SelectTab("Troubleshooting");
@@ -1135,6 +1147,7 @@ internal sealed partial class SettingsWindow : Window
         _fontSize.Value = o.FontSize;
         _hudDrops.Value = o.HudDrops;
         _hudDropIcons.Value = o.HudDropIcons;
+        _partyLine.IsChecked = o.PartyLine;
         _strip.IsChecked = o.CompactStrip;
         _trends.IsChecked = o.ShowTrends;
         _etaBasis.Value = o.LevelEta;
@@ -1178,6 +1191,7 @@ internal sealed partial class SettingsWindow : Window
         o.FontSize = Math.Round(_fontSize.Value);
         o.HudDrops = (int)Math.Round(_hudDrops.Value);
         o.HudDropIcons = _hudDropIcons.Value;
+        o.PartyLine = _partyLine.IsChecked == true;
         o.CompactStrip = _strip.IsChecked == true;
         o.ShowTrends = _trends.IsChecked == true;
         o.LevelEta = _etaBasis.Value;
@@ -1217,7 +1231,7 @@ internal sealed partial class SettingsWindow : Window
     private string Fingerprint() => string.Join("\u001f", new object?[]
         {
             _windowTopmost.IsChecked, Math.Round(_opacity.Value, 2), Math.Round(_fontSize.Value), Math.Round(_hudDrops.Value), _hudDropIcons.Value,
-            _strip.IsChecked, _trends.IsChecked, _etaBasis.Value,
+            _partyLine.IsChecked, _strip.IsChecked, _trends.IsChecked, _etaBasis.Value,
             _level.Text.Trim(), _splitByLevel.IsChecked, _idleMinutes.Text.Trim(), _pauseTimers.IsChecked,
             HotkeysFingerprint(),
             string.Join(",", _sectionBoxes.Select(b => b.Box.IsChecked)),

@@ -276,6 +276,7 @@ public sealed class KillTracker(TimeProvider? time = null)
     private PartyLevels? _levels; // of the lit members in _panel, when known
     private DateTimeOffset _panelAt = DateTimeOffset.MinValue;
     private bool _panelSeen;
+    private bool _partySeen; // a panel with someone else in it
     private long _bonusLinesRead;
     private long _orphanBonusExp; // bonus lines whose EXP line was missed
 
@@ -328,6 +329,7 @@ public sealed class KillTracker(TimeProvider? time = null)
         };
         kill.LevelsUnread = kill.LitOthers is null || _panel is { Recognised: false };
         if (!kill.LevelsUnread) kill.Levels = _levels;
+        kill.LevelGap = kill.LitOthers is null ? PartyProblem.NamesNotRead : PartySummary.Gap(_panel);
         if (bonus is > 0 || partner) PartyProven(now);
         m.Kills.Add(kill);
         m.Amounts[exp] = m.Amounts.GetValueOrDefault(exp) + 1;
@@ -406,6 +408,7 @@ public sealed class KillTracker(TimeProvider? time = null)
         if (state is not null)
         {
             _panelSeen = true;
+            _partySeen |= state.Members > 1;
             _panelHidden = false;
         }
     }
@@ -905,6 +908,51 @@ public sealed class KillTracker(TimeProvider? time = null)
         return stretches.OrderBy(s => s.From).ToList();
     }
 
+    /// <summary>The party panel as last seen; null when it was looked for and not found.</summary>
+    internal PartyPanelState? Panel => _panel;
+
+    /// <summary>
+    /// The party kills counted, with their figures (<see cref="PartySummary"/>). Works through all kills, so it is kept for a
+    /// few seconds (<see cref="TrackerSession.PartySummary"/>); without a party it costs nothing.
+    /// </summary>
+    internal PartyTally TallyParty(Func<string, IReadOnlyList<MobInfo>?>? mobsForMap)
+    {
+        // Without a sign of a party, amounts that merely look shared (KillRegimes) are no reason to speak of one.
+        if (!_partySeen && _bonusLinesRead == 0) return PartyTally.Empty;
+        var stretches = PartyStretches(mobsForMap);
+        int kills = 0, members = 0, withLevels = 0;
+        long missed = 0;
+        var missedKnown = true;
+        var reasons = new Dictionary<PartyProblem, int>();
+        void Because(PartyProblem why, int n) => reasons[why] = reasons.GetValueOrDefault(why) + n;
+        foreach (var m in _maps.Values)
+        {
+            foreach (var k in m.Kills)
+            {
+                if (k.Regime != KillRegime.Shared) continue;
+                kills++;
+                missedKnown &= k.BarExact;
+                if (k.LitOthers is { } lit) members = Math.Max(members, lit + 1);
+                if (k.Levels is not null) withLevels++;
+                else Because(k.LevelGap == PartyProblem.None ? PartyProblem.NamesNotRead : k.LevelGap, 1);
+            }
+            // A missed kill is taken to be like the one read before it.
+            var i = 0;
+            foreach (var (at, count) in m.Misses.OrderBy(x => x.At))
+            {
+                while (i + 1 < m.Kills.Count && m.Kills[i + 1].At <= at) i++;
+                if (m.Kills.Count > 0 && m.Kills[i].Regime == KillRegime.Shared) missed += count;
+            }
+        }
+        if (kills == 0) return PartyTally.Empty;
+        var figures = PartySummary.Combine(stretches, out var unnamed, out var unfit);
+        Because(PartyProblem.NoMonsters, withLevels - stretches.Sum(s => s.Kills.Count));
+        Because(PartyProblem.LevelDoesNotFit, unfit);
+        var most = reasons.MaxBy(r => r.Value);
+        return new PartyTally(kills, unnamed, members, missedKnown ? kills / (double)(kills + missed) : null, figures,
+            most.Value > 0 ? most.Key : unnamed > 0 ? PartyProblem.NoMonsters : PartyProblem.None);
+    }
+
     private static string MapKey(string? map) => string.IsNullOrWhiteSpace(map) ? UnknownMap : map.Trim();
 
     private MapKills Map(string? map)
@@ -974,6 +1022,9 @@ internal sealed class KillRecord(KillTracker.MapKills owner, DateTimeOffset at, 
 
     /// <summary>The panel wasn't read, or a row wasn't recognised: who was there isn't known.</summary>
     public bool LevelsUnread { get; set; }
+
+    /// <summary>Why the levels weren't known at the kill, by the panel then.</summary>
+    public PartyProblem LevelGap { get; set; }
 
     public KillRegime Regime { get; set; }
     public int Episode { get; set; }

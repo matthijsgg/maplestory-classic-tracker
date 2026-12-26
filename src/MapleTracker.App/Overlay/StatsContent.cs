@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using MapleTracker.Core.Diagnostics;
+using MapleTracker.Core.Party;
 using MapleTracker.Core.Tracking;
 using MapleTracker.Vision;
 
@@ -17,6 +18,8 @@ internal sealed record StatsSection(string Id, string Title, IReadOnlyList<StatR
 /// What the sections show besides the session itself: time to level, trend lines and goals, and whether the
 /// tracking is off now (<see cref="AccuracyWatch"/>) with how to start a recording (<paramref name="RecordHint"/>).
 /// </summary>
+/// <param name="Party">The party's figures; null without a party.</param>
+/// <param name="PartyLine">Show them over the game (<see cref="Core.Settings.OverlaySettings.PartyLine"/>); the stats window always does.</param>
 internal sealed record StatsExtras(
     LevelEta? Eta = null,
     IReadOnlyList<TrendPoint>? ExpTrend = null,
@@ -26,12 +29,17 @@ internal sealed record StatsExtras(
     RateSet? Rates = null,
     RateWindow Window = RateWindow.Recent,
     AccuracyAlert? Accuracy = null,
-    string? RecordHint = null)
+    string? RecordHint = null,
+    PartySummary? Party = null,
+    bool PartyLine = true)
 {
     public static readonly StatsExtras None = new();
 
     /// <summary>The rates over the chosen window (EXP/h, mesos/h, profit/h in the panels).</summary>
     public WindowRates Rate => (Rates ?? RateSet.None).For(Window);
+
+    /// <summary>The party in one line for over the game; null when there is nothing to show.</summary>
+    public string? PartyShort => PartyLine && Party is { } p ? PartyText.Hud(p) : null;
 }
 
 /// <summary>
@@ -144,7 +152,7 @@ internal static class StatsContent
             new("drops", "Drops", DropRows(s.Drops, window, extras.Icons)),
             new("profit", "Profit", profitRows),
             new("timers", "Timers", TimerRows(timers, window)) { Empty = !timers.Any(Used) },
-            new("kills", "Kills", KillRows(s.Kills, maxLines)),
+            new("kills", "Kills", KillRows(s.Kills, maxLines, extras, window)),
             new("map", "Map", MapRows(s.MapName, mapMobs)),
         ], window);
         // Over the game, no diagnostics prompt: it is on the Overview tab and in the stats window.
@@ -216,7 +224,7 @@ internal static class StatsContent
     private static string? PartyExp(KillStats? k, long gained, bool window)
     {
         if (k is null) return null;
-        var state = PartyText(k.Party);
+        var state = PartyState(k.Party);
         if (k.PartyBonusExp <= 0) return state;
         var bonus = "+" + Format.Compact(k.PartyBonusExp) + (gained > 0 ? $" · {Format.Decimal(k.PartyBonusExp * 100.0 / gained)}%" : "");
         return window && state is not null ? $"{bonus} · {state}" : bonus;
@@ -316,6 +324,7 @@ internal static class StatsContent
             Reading: status is null or { State: EngineState.Reading } && !idle,
             Idle: idle,
             Status: status is { State: not EngineState.Reading } st ? st.Detail : null,
+            Party: extras.PartyShort,
             Drops: drops,
             Items: items,
             HiddenHover: HiddenHover(drops.Hidden),
@@ -393,9 +402,10 @@ internal static class StatsContent
     /// <summary>
     /// Kills this session, over all maps: how many in all, the party's, and how many of each monster
     /// (<see cref="KillStats.ByMonster"/>: "120  Wild Boar", "≈" when partly named from party shares), with whatever
-    /// can't be told apart as one "other" line. EXP is in the EXP panel, party EXP included.
+    /// can't be told apart as one "other" line. EXP is in the EXP panel, party EXP included. After a party, what it gave: one
+    /// line over the game, all of it in the stats window (<see cref="PartyText"/>).
     /// </summary>
-    private static List<StatRow> KillRows(KillStats? k, int maxLines)
+    private static List<StatRow> KillRows(KillStats? k, int maxLines, StatsExtras extras, bool window)
     {
         if (k is null || k.Total == 0) return [StatRow.Note("No kills yet")];
         var rows = new List<StatRow>
@@ -413,6 +423,16 @@ internal static class StatsContent
                 { ExpEach: { } e } => $"{Format.Number(e)} EXP each",
                 _ => "other",
             }));
+        if (window && extras.Party is { } party)
+            rows.AddRange(PartyText.Block(party, v => Format.Compact(v)).Select(l => l.Kind switch
+            {
+                PartyLineKind.Heading => StatRow.Heading(l.Label, l.Value),
+                PartyLineKind.Part => StatRow.Sub(l.Label, l.Value),
+                PartyLineKind.Stat => StatRow.Stat(l.Label, l.Value),
+                _ => StatRow.Note(l.Value),
+            }));
+        else if (!window && extras.PartyShort is { } line)
+            rows.Add(StatRow.Stat("Party EXP", line));
         return rows;
     }
 
@@ -420,7 +440,7 @@ internal static class StatsContent
     /// The "solo / party" indicator: from the party panel when it can be read, else from the last kills. Nothing when
     /// there is no party and nothing was shared, so solo players see no change.
     /// </summary>
-    internal static string? PartyText(PartyStatus? p)
+    internal static string? PartyState(PartyStatus? p)
     {
         if (p is null) return null;
         var sharing = p.Regime == KillRegime.Shared;

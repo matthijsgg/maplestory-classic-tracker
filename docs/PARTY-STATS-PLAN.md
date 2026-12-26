@@ -1,8 +1,8 @@
 # Honest party stats: plan
 
 Builds on [PARTY-EXP-PLAN.md](PARTY-EXP-PLAN.md) (how shared EXP is recognised today). That plan estimates the party's levels from the
-EXP amounts. This one **knows** them: your level, and each member's name and level. Status: P1 (the maths) and P2 (members and
-levels) are built and tested with the simulator, not yet connected to the panel reader or checked against a real session.
+EXP amounts. This one **knows** them: your level, and each member's name and level. Status: P1 (the maths), P2 (members and
+levels), P3 (names) and P4 (the display) are built and connected, tested with the simulator, and not yet checked against a real session.
 
 ## What the player gets
 
@@ -161,8 +161,18 @@ every pixel is. A name is taken only when its letters come out clean; else there
 - **Still possible:** something that covers exactly the last letters of a name of up to 50 pixels wide leaves a shorter name. It is only wrong if another member has that name. So take a member as known, or new, only after
   two equal looks some seconds apart.
 
-**P4. Display.** One party line in the HUD ("Party ≈+21% · you ≈41%"), the full block in the window, per stretch in the history. Levels are typed where the member is listed.
-Session log: optional fields, without names (`level` only). Done when a solo player sees nothing new and every figure has its "≈" or margin.
+**P4. Display. Built.** One party line in the HUD ("PARTY ≈+21% · you ≈41%") and the Kills panel, the full block in the window, the session's figures in the History page. Levels are typed on the Party page, where the member is listed.
+Session log: the optional field `party` (`SessionParty`): party size, kills, ranges; no names, ids or levels. A solo player sees nothing new and every figure has its "≈" or margin.
+
+- **Adding up stretches** (`PartySummary.Combine`): low ends to the low end, high to high, as if all were off to the same side (the same monsters are rounded the same way
+  every time, so errors don't cancel). Your damage: the average weighted by the monsters' EXP, that weight a range too where a kill can be two monsters. In simulated sessions
+  of 3 to 10 stretches (levels gained, two maps, 2 to 6 members, also with somebody AFK in turns) the truth was inside for damage, solo EXP, damage part and gain
+  in 100 of 100 sessions of every kind: more than the 95% aimed at, so the ranges are on the wide side.
+- **What is shown follows from the width** (`PartyText`): up to 10 points one number, wider the range rounded outwards, over 40 points the HUD says so instead. The gain's
+  width is taken relative to the EXP it compares. So it gets more exact by itself when `PartyShare`'s ranges do.
+- **What is missing** (`PartyProblem`) is noted per kill and as of now. Figures stay while they cover at least half the party kills; below that a problem you can solve is shown instead.
+- **±** in a party of 3+ only from 120 kills with the same people and levels (at most 5% of the kills may lack that).
+- Working it out takes 20 to 60 ms for 6,000 kills, so it is kept for 5 s, and a minute while no kill is read.
 
 **P5. Party window.** Only if the screenshot shows levels there. Read when the window is open; never ask the player to open it more than once per new member.
 

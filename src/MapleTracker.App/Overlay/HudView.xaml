@@ -78,6 +78,16 @@
                 <TextBlock x:Name="MesoRate" Grid.Column="2" Style="{StaticResource Quiet}" Foreground="{x:Static t:Palette.TextMuted}" />
             </Grid>
 
+            <!-- PARTY ≈+21% · you ≈41%: what the party gave and your part of the damage. Only with a party (PartyText.Hud: always fits). -->
+            <Grid x:Name="PartyPart" Margin="0,5,0,0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <TextBlock Style="{StaticResource Label}" Text="PARTY" Foreground="{x:Static t:Palette.KillsAccent}" Margin="0,1,8,0" />
+                <TextBlock x:Name="Party" Grid.Column="1" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+            </Grid>
+
             <Border x:Name="DropsRule" Height="1" Background="{x:Static t:Palette.PanelLine}" Margin="0,9,0,7" />
 
             <!-- DROPS · 41 picked up, then the items, most valuable first: a grid of icons, or a list with names. -->

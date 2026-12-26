@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using MapleTracker.Core.Party;
 
 namespace MapleTracker.Core.Tracking;
 
@@ -63,13 +64,20 @@ public sealed record SessionRecord
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public List<DropStretch>? DropData { get; init; }
 
+    /// <summary>
+    /// What the party gave, as ranges; nothing about who the others were. Null in lines from older versions, and without party kills.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public SessionParty? Party { get; init; }
+
     /// <summary>Saved by the autosave and added after a crash or shutdown, so it may miss up to 5 minutes.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool Recovered { get; init; }
 
     public static SessionRecord From(DateTimeOffset startedAt, SessionSnapshot s, bool recovered = false,
-        IReadOnlyList<DropStretch>? dropData = null) => new()
+        IReadOnlyList<DropStretch>? dropData = null, PartySummary? party = null) => new()
     {
+        Party = SessionParty.From(party),
         DropData = dropData is { Count: > 0 } ? dropData.ToList() : null,
         Started = startedAt,
         Ended = s.At,
@@ -288,19 +296,19 @@ public sealed class SessionLog(string path)
     public string CurrentPath => Path.Combine(Path.GetDirectoryName(Path.GetFullPath(path))!, "current-session.json");
 
     /// <summary>The session ended (reset or exit): adds its line and drops the autosave, which it replaces.</summary>
-    public void Append(DateTimeOffset startedAt, SessionSnapshot s, IReadOnlyList<DropStretch>? dropData = null)
+    public void Append(DateTimeOffset startedAt, SessionSnapshot s, IReadOnlyList<DropStretch>? dropData = null, PartySummary? party = null)
     {
-        if (s.PlayTime >= MinPlayTime) AppendRecord(SessionRecord.From(startedAt, s, dropData: dropData));
+        if (s.PlayTime >= MinPlayTime) AppendRecord(SessionRecord.From(startedAt, s, dropData: dropData, party: party));
         DeleteCurrent();
     }
 
     /// <summary>Saves the running session, replacing the last autosave.</summary>
-    public void SaveCurrent(DateTimeOffset startedAt, SessionSnapshot s, IReadOnlyList<DropStretch>? dropData = null)
+    public void SaveCurrent(DateTimeOffset startedAt, SessionSnapshot s, IReadOnlyList<DropStretch>? dropData = null, PartySummary? party = null)
     {
         if (s.PlayTime < MinPlayTime) return;
         Directory.CreateDirectory(Path.GetDirectoryName(CurrentPath)!);
         var temp = CurrentPath + ".tmp";
-        File.WriteAllText(temp, JsonSerializer.Serialize(SessionRecord.From(startedAt, s, recovered: true, dropData), Json));
+        File.WriteAllText(temp, JsonSerializer.Serialize(SessionRecord.From(startedAt, s, recovered: true, dropData, party), Json));
         File.Move(temp, CurrentPath, overwrite: true);
     }
 

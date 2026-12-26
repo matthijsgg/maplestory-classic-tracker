@@ -47,6 +47,9 @@ public static class Palette
     public static readonly SolidColorBrush MesosAccent = Make(0xF5, 0xC5, 0x42);
     public static readonly SolidColorBrush ProfitAccent = Make(0x4F, 0xD1, 0xC5);
 
+    /// <summary>The Kills section's colour, and the HUD's party line, which is about the same kills.</summary>
+    public static readonly SolidColorBrush KillsAccent = Make(0xFF, 0x8A, 0x7A);
+
     /// <summary>The HUD's row of the item just counted.</summary>
     public static readonly SolidColorBrush HudHighlight = Make(0x22, 0x2B, 0x3A);
 
@@ -57,7 +60,7 @@ public static class Palette
         ["drops"] = DropsAccent,
         ["profit"] = ProfitAccent,
         ["timers"] = Make(0xC7, 0x92, 0xEA),
-        ["kills"] = Make(0xFF, 0x8A, 0x7A),
+        ["kills"] = KillsAccent,
         ["map"] = Make(0x9A, 0xA5, 0xBE),
     };
 

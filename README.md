@@ -100,7 +100,7 @@ version, the small download for installed copies. Tags must be plain versions (`
   show what is tracked and update live: **Overview** (everything the tray menu does, a dashboard: EXP/h with its
   trend arrow and line, the level bar and time to next level, profit/h, then mesos/h, level/h, cost per EXP, the
   share of time active and what deaths cost, this session's maps, goals and timers), **Maps** (a tier list of your maps, and drop rates per monster), **History** (a bar chart
-  per day or session; the game data's monsters are at the bottom of Maps) and **Goals**. **Prices** holds your own prices
+  per day or session; the game data's monsters are at the bottom of Maps) and **Goals**, and **Party** once somebody was seen in your party. **Prices** holds your own prices
   and Cozy Markets' Free Market prices; **Settings** holds everything else in sections (Display, Timers, Hotkeys,
   Game window, Game data, Updates, Troubleshooting), with buttons at the top to jump to each. Changes apply when you
   press *Save*, unless they say they apply at once. *Privacy & your data* is in the footer, and when a new version is
@@ -163,12 +163,24 @@ version, the small download for installed copies. Tags must be plain versions (`
   it the tracker falls back on the bar and the amounts, which take a few kills to notice a partner going AFK or
   coming back.
   The tracker also remembers who was in your party, by how their name looks in the panel, in `party-members.json` on this PC.
-  With everyone's level it can name party kills more surely (typing the levels comes with the party stats). Names and
+  With everyone's level it can name party kills more surely, and work out the party stats below. Names and
   levels are never put in `sessions.jsonl`, `diag.log` or the drop data. How the panel draws names is still to be checked
   on a real screenshot; when a name can't be read for certain it is left out, and party kills are named as before.
   `sessions.jsonl` keeps the EXP per kill for each map (solo and party kills apart, with each stretch of party
   play), the party bonus and your party's kills, so earlier sessions can be named later too. The bonus line's
   wording is a setting (`PickupPatterns.BonusExp`); when a bonus line isn't read, the bar's extra EXP is used.
+- **Party stats**: what the party gave you and your part of the damage. Type each member's level once on the **Party** page
+  (main window); your own is read from the status bar. The HUD then has a line "PARTY ≈+21% · you ≈41%", the Kills panel the
+  same line, and the stats window's Kills section all of it: party EXP = level part + damage part + bonus, your damage, what the same damage gives solo,
+  the gain, and how many party kills it is based on. The gain compares with doing the same damage alone *with the same monsters to hit*: it
+  doesn't know how fast you would find them without the party. Figures are worked out from rounded EXP, so they are
+  "≈", with a margin (±) when it is known: in a party of 3 or more only after about 120 kills with the same people and levels,
+  since a wrong level can go unnoticed until then. A figure that isn't known within 10 points is a range ("you 30–60%"),
+  and with too little to go by the line says what is missing ("type levels in MapleTracker"). Nobody else's damage is ever
+  shown or ranked. The Party page lists the members seen, those in your party now first, with their name as it looks in the game: correct a
+  name, answer when the kills no longer fit a level ("Is 33 still right?"), say which one is you, join two that are the same
+  person, or forget one or all. Switch the line off in *Settings* → *Display* → *Party line*. `sessions.jsonl` and *History* keep a session's
+  figures as ranges and the party's size: no names, no levels. Without a party none of this shows.
 - **Ctrl+Shift+F10** (or *Arrange panels* on the Overview or in *Settings* → *Display*) toggles arrange mode. In arrange mode, drag the
   panels; they then stay put relative to the game window. They snap to the edges of nearby panels and of the
   game window, otherwise to a grid (hold Alt to place freely). A panel dropped just under another one hangs
@@ -212,7 +224,7 @@ version, the small download for installed copies. Tags must be plain versions (`
   is profit: mesos picked up, plus items at NPC or FM per kind, minus potions used. Only data from your level and the
   5 below counts (change it, or *All levels*); maps with under 10 minutes are listed apart.
 - **History**: EXP, EXP/h, mesos, mesos/h, profit, play time or levels per day or per session, over 7/30/90 days or
-  all. The running session is the last, lighter bar. Click a session's bar for its maps, drops and deaths.
+  all. The running session is the last, lighter bar. Click a session's bar for its maps, party figures, drops and deaths.
 - **Goals** (kept in `goals.json`): gain *X* EXP, finish this level, reach *X*% of it, reach level *N*, or a meso
   "worth" (mesos + items looted at NPC, FM or the better price − potions; items can be left out). They add up over
   sessions and restarts unless *Count only this session*, show progress and an ETA (paused while idle) on the
@@ -263,7 +275,7 @@ version, the small download for installed copies. Tags must be plain versions (`
   from the monsters that spawn on the map you're on. (The old monster CSV is gone; an old `monsters.json` is left
   alone and no longer read.)
 - Main window → *Settings* → *Game data*: whether it's on, which Classic World build is used and since when, and the cache.
-- Your data (settings, prices, goals, `sessions.jsonl` with one line per session, `current-session.json` for the autosave) lives in
+- Your data (settings, prices, goals, `party-members.json`, `sessions.jsonl` with one line per session, `current-session.json` for the autosave) lives in
   `%APPDATA%\maplestory-classic-tracker`.
 
 ## Status

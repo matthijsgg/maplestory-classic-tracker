@@ -42,6 +42,7 @@ internal sealed record HudParts(bool Exp, bool Profit, bool Mesos, bool Drops, b
 }
 
 /// <summary>What the HUD shows, as text (built by <see cref="StatsContent.Hud"/>).</summary>
+/// <param name="Party">The party line; null without a party, or when it is switched off.</param>
 /// <param name="Reading">The game is being read now (green dot); otherwise <paramref name="Status"/> says why not.</param>
 internal sealed record HudModel(
     string ExpLabel,
@@ -56,6 +57,7 @@ internal sealed record HudModel(
     bool Reading,
     bool Idle,
     string? Status,
+    string? Party,
     HudDrops Drops,
     IReadOnlyList<HudItem> Items,
     DropHoverInfo HiddenHover,
@@ -102,7 +104,10 @@ internal sealed partial class HudView : UserControl
         MesosPart.Visibility = Shown(parts.Mesos);
         MesosPart.Margin = new Thickness(0, parts.Exp || parts.Profit ? 3 : 0, 0, 0);
         DropsPart.Visibility = Shown(parts.Drops);
-        DropsRule.Visibility = Shown(parts.Drops && (parts.Exp || parts.Profit || parts.Mesos));
+        PartyPart.Visibility = Shown(m.Party is not null);
+        PartyPart.Margin = new Thickness(0, parts.Exp || parts.Profit || parts.Mesos ? 5 : 0, 0, 0);
+        Party.Text = m.Party ?? "";
+        DropsRule.Visibility = Shown(parts.Drops && (parts.Exp || parts.Profit || parts.Mesos || m.Party is not null));
 
         ExpLabel.Text = m.ExpLabel;
         StateDot.Fill = m.Reading ? Palette.Good : m.Idle ? Palette.TextMuted : Palette.Warn;

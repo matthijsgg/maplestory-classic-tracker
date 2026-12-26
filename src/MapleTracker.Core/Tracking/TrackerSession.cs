@@ -423,6 +423,42 @@ public sealed class TrackerSession
         lock (_lock) return PartyLevelCheck.Of(Kills.PartyStretches(MobsForMap).LastOrDefault());
     }
 
+    /// <summary>How long the party's figures may be behind: working them out goes through all kills.</summary>
+    public static readonly TimeSpan PartySummaryAge = TimeSpan.FromSeconds(5);
+
+    /// <summary>The same while no kill was read since: only the last kills' classification can still change.</summary>
+    private static readonly TimeSpan PartySummaryAgeQuiet = TimeSpan.FromSeconds(60);
+
+    private (PartyTally Tally, DateTimeOffset At, long Seen)? _partyTally;
+
+    /// <summary>
+    /// What to show about the party (<see cref="Party.PartySummary"/>); null without a party this session. The figures are up to
+    /// <see cref="PartySummaryAge"/> old, what is in the way of them is as of now. It names nobody, so it may be saved.
+    /// </summary>
+    /// <param name="roster">Who is known, to say why a level is missing.</param>
+    /// <param name="fresh">Work everything out again (to save the session).</param>
+    public PartySummary? PartySummary(PartyRoster? roster = null, bool fresh = false)
+    {
+        var members = roster?.Members;
+        lock (_lock)
+        {
+            var now = _time.GetUtcNow();
+            if (fresh || _partyTally is not var (_, at, seen) || now - at >= PartySummaryAgeQuiet ||
+                now - at >= PartySummaryAge && seen != Kills.Seen)
+                _partyTally = (Kills.TallyParty(MobsForMap), now, Kills.Seen);
+            return Party.PartySummary.From(_partyTally.Value.Tally, Kills.Panel, members);
+        }
+    }
+
+    /// <summary>In a party now, as the panel last showed.</summary>
+    public bool InParty
+    {
+        get
+        {
+            lock (_lock) return Kills.Panel is { Members: > 1 };
+        }
+    }
+
     /// <summary>The last kills read, as classified now: "Exp 40+4 shared" (diagnostics).</summary>
     public IReadOnlyList<string> DescribeRecentKills(int count)
     {
