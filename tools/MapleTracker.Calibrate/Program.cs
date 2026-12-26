@@ -32,6 +32,11 @@ using MapleTracker.Vision.Readers;
 //   quickslots <frame.png ...> [--art] [--window WxH] [--icons <maplestory-io item folder>]
 //       Finds and reads the quick slot panel in saved frames: label width, count, and the item named from its icon.
 //       --window reads the way the tracker does when the game window had that size (stretched).
+//   stretch <screenshot.png> [--window w,h] [--client x,y] [--save <out.png>]
+//       Whether the game's stretch can be undone exactly in a raw screenshot, as the app decides it: what each picture
+//       size leaves over (grey levels) and the choice. The screenshot may have the title bar and borders on it (Alt+PrtSc).
+//       --window: the size of the game's picture area on screen; without it, the largest usual size that fits.
+//       --client: where that area starts in the screenshot; without it, looked for. --save: the picture as the app reads it.
 //   stretch-fit <sharp.png> <stretched.png> x,y,w,h [...] [--scan]
 //       Which window size a stretched frame came from: blurs areas of a sharp 1366×768 frame for each size and
 //       compares them with the stretched one (use areas that never change, like the HUD buttons).
@@ -366,6 +371,9 @@ switch (args[0])
         }
         return 0;
     }
+
+    case "stretch":
+        return await StretchCheck.RunAsync(args);
 
     case "stretch-fit":
     {

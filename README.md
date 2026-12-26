@@ -290,6 +290,9 @@ dotnet test
 - `tools/MapleTracker.Calibrate` works offline on screenshots:
   - `inspect <image> --glyphs` shows what the status-bar reader sees.
   - `read <image>` runs every reader.
+  - `stretch <screenshot.png>` says whether the game's stretch can be undone exactly in a raw screenshot (a
+    diagnostics `raw-*.png`, or Alt+PrtSc with the title bar on it), what is left over, and what the app would do.
+    `--save <out.png>` writes the picture as the app would read it; `read <out.png>` then runs the readers on that.
   - `build <manifest> <out.json>` rebuilds the digit templates (`tools/MapleTracker.Calibrate/status-font.manifest.json`).
   - `score [--margin <m>]` scores the glyph reader, to compare a change with what it replaces: right, unknown
     (`?`) and wrong characters of the live glyphs in the font files (each read without its own screenshot's
@@ -306,6 +309,9 @@ dotnet test
   screenshots of the game window to `diag-frames` at useful moments: unrecognized pickup messages, a potion
   being used (HP/MP jumps), the open inventory, a new map, a level-up or death, an unreadable status bar, and
   after 10 quiet minutes. Each kind backs off (1, 2, 4… minutes, up to 30), the file name says why it was
-  taken, and the newest 80 are kept. Both are local files in the data folder. Nothing is sent anywhere.
+  taken, and the newest 80 are kept. These are saved at the size the game draws; when the game stretches its picture
+  (1920×1080), one frame with the window's own pixels (`raw-….png`) is saved as well, per start of the app and window
+  size (the newest 4 are kept). `diag.log` says how the stretch is undone (`Stretch`: "solved" or "averaged", and the
+  grey levels left over). All are local files in the data folder. Nothing is sent anywhere.
 
 See [docs/PLAN.md](docs/PLAN.md) for the design.

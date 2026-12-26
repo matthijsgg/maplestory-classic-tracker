@@ -9,8 +9,20 @@ namespace MapleTracker.Vision.Capture;
 /// fonts at their real size, so every capture is shrunk back to the size the game drew, and all areas are
 /// given in those coordinates (<see cref="Width"/> × <see cref="Height"/>).
 /// </summary>
-public sealed record GameView(PixelRect Client, int Width, int Height)
+/// <param name="Solved">
+/// The stretch is known to be plain bilinear (<see cref="StretchChooser"/>): captures are solved back to the game's own
+/// pixels (<see cref="Unstretch"/>) and read like an unstretched window's. Otherwise they are averaged down
+/// (<see cref="ImageOps.Shrink"/>), which blurs them the way <see cref="StretchModel"/> describes.
+/// </param>
+public sealed record GameView(PixelRect Client, int Width, int Height, bool Solved = false)
 {
+    /// <summary>The height of the picture the game draws for every larger window.</summary>
+    public const int PictureHeight = 768;
+
+    /// <summary>The width of that picture: the nearest even number with the window's shape (1366 for 16:9, 1228 for 1920×1200).</summary>
+    public static int PictureWidth(int windowWidth, int windowHeight) =>
+        2 * (int)Math.Round((double)windowWidth * PictureHeight / windowHeight / 2, MidpointRounding.AwayFromZero);
+
     /// <summary>The sizes the game draws at, largest first.</summary>
     public static readonly IReadOnlyList<(int Width, int Height)> NativeSizes =
         [(1366, 768), (1280, 720), (1024, 768), (800, 600)];
@@ -38,22 +50,35 @@ public sealed record GameView(PixelRect Client, int Width, int Height)
         return (windowWidth, windowHeight);
     }
 
-    /// <summary>A copy of one area (in drawn coordinates) of the game window, shrunk to the drawn size.</summary>
-    public Frame? Capture(PixelRect area)
+    /// <summary>How the readers must expect stretched text to look; null when they get the game's own pixels.</summary>
+    public StretchModel? Blur => Solved ? null : StretchModel.For(Client.Width, Client.Height, Width, Height);
+
+    /// <summary>A copy of one area (in drawn coordinates) of the game window, brought back to the drawn size.</summary>
+    public Frame? Capture(PixelRect area) => Capture(area, Grab);
+
+    /// <summary>A copy of window pixels, relative to the client area.</summary>
+    public Frame? Grab(PixelRect r) => ScreenCapture.Capture(new PixelRect(Client.X + r.X, Client.Y + r.Y, r.Width, r.Height));
+
+    /// <param name="grab">Copies window pixels, relative to the client area.</param>
+    internal Frame? Capture(PixelRect area, Func<PixelRect, Frame?> grab)
     {
         var r = area.ClampTo(Width, Height);
         if (r.IsEmpty) return null;
-        if (!IsStretched) return ScreenCapture.Capture(new PixelRect(Client.X + r.X, Client.Y + r.Y, r.Width, r.Height));
+        if (!IsStretched) return grab(r);
+        if (Solved)
+            return grab(Unstretch.Source(r, Client.Width, Client.Height, Width, Height)) is { } pixels
+                ? Unstretch.Recover(pixels, r, Client.Width, Client.Height, Width, Height)
+                : null;
 
         var (sx, sy, src) = SourceRect(r);
-        var copy = ScreenCapture.Capture(new PixelRect(Client.X + src.X, Client.Y + src.Y, src.Width, src.Height));
+        var copy = grab(src);
         return copy is null ? null : ImageOps.Shrink(copy, r.X * sx - src.X, r.Y * sy - src.Y, sx, sy, r.Width, r.Height);
     }
 
-    /// <summary>The whole game window, shrunk to the drawn size.</summary>
+    /// <summary>The whole game window, brought back to the drawn size.</summary>
     public Frame? CaptureAll() => Capture(new PixelRect(0, 0, Width, Height));
 
-    /// <summary>A screenshot of the whole window (e.g. loaded from disk), shrunk the way the tracker shrinks it.</summary>
+    /// <summary>A screenshot of the whole window (e.g. loaded from disk), averaged down the way the tracker does when it can't solve the stretch.</summary>
     public static Frame ShrinkWindowFrame(Frame window)
     {
         var view = For(new PixelRect(0, 0, window.Width, window.Height));
