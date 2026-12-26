@@ -17,7 +17,11 @@ public readonly record struct ValueRange(double Low, double High)
 /// <param name="Share">Your EXP for it, without the bonus.</param>
 /// <param name="Bonus">Its bonus line; null when that wasn't read.</param>
 /// <param name="MobExp">The EXP (event multiplier applied) of every mob it can have been. Empty: mob unknown.</param>
-public sealed record PartyKill(long Share, long? Bonus, IReadOnlyList<double> MobExp);
+public sealed record PartyKill(long Share, long? Bonus, IReadOnlyList<double> MobExp)
+{
+    /// <summary>Every r it can have had, when that is known per kill (<see cref="PartyStretch"/>): someone may have been AFK just then.</summary>
+    public IReadOnlyList<double>? R { get; init; }
+}
 
 /// <summary>What the kills say about where the floor (the share for a kill you did no damage to) lies.</summary>
 public enum FloorSign
@@ -126,6 +130,9 @@ public static class PartyShare
     /// </summary>
     private const double PileMobExp = 100;
 
+    /// <summary>See <see cref="InsideLimits"/>.</summary>
+    private const double MinSpread = 0.1;
+
     /// <summary>Halves that floating point puts just beside .5 count as both ways of rounding.</summary>
     private const double Eps = 1e-7;
 
@@ -193,16 +200,20 @@ public static class PartyShare
 
     /// <summary>
     /// Totals of a stretch in which r was one of <paramref name="rs"/> throughout. Values of r the kills speak against are
-    /// dropped, and the ranges span the rest. The margin holds about 95% of the time, not always: see <see cref="Extreme"/>.
+    /// dropped, and the ranges span the rest. When every kill has its own r (<see cref="PartyKill.R"/>), those are used instead.
+    /// The margin holds about 95% of the time, not always: see <see cref="Extreme"/>.
     /// </summary>
     public static PartyTotals Totals(IReadOnlyList<PartyKill> kills, IReadOnlyList<double> rs)
     {
         ArgumentOutOfRangeException.ThrowIfZero(rs.Count, nameof(rs));
         var known = kills.Where(k => k.MobExp.Count > 0).ToList();
+        var own = known.Count > 0 && known.All(k => k.R is not null);
         var fitting = rs.Distinct().Where(r => known.Count(k => !Fits(k, r)) <= MaxMisfits * known.Count).ToList();
         var left = fitting.Where(r => Floor(known, r) != FloorSign.Elsewhere).ToList();
+        var ownMisfits = own ? known.Count(k => !k.R!.Any(r => Fits(k, r))) : 0;
         // One set of kills for every r, so that the parts add up.
-        var used = left.Count == 0 ? [] : known.Where(k => left.All(r => Fits(k, r))).ToList();
+        var used = own ? ownMisfits > MaxMisfits * known.Count ? [] : known.Where(k => k.R!.Any(r => Fits(k, r))).ToList()
+            : left.Count == 0 ? [] : known.Where(k => left.All(r => Fits(k, r))).ToList();
 
         var share = used.Sum(k => k.Share);
         var bonus = (double)used.Sum(k => k.Bonus ?? 0);
@@ -212,18 +223,18 @@ public static class PartyShare
             Kills = kills.Count,
             Used = used.Count,
             Unnamed = kills.Count - known.Count,
-            Misfits = left.Count > 0 ? known.Count - used.Count : rs.Min(r => known.Count(k => !Fits(k, r))),
+            Misfits = own ? ownMisfits : left.Count > 0 ? known.Count - used.Count : rs.Min(r => known.Count(k => !Fits(k, r))),
             Share = share,
             Bonus = new ValueRange(bonus, bonus + unread),
             LeftOutExp = kills.Sum(k => k.Share + (k.Bonus ?? 0)) - share - (long)bonus,
             Reason = known.Count == 0 ? NoFigures.NoKnownKills
                 : used.Count > 0 ? NoFigures.None
-                : fitting.Count > 0 && left.Count == 0 ? NoFigures.FloorElsewhere
+                : !own && fitting.Count > 0 && left.Count == 0 ? NoFigures.FloorElsewhere
                 : NoFigures.Misfits,
         };
         if (totals.Reason != NoFigures.None) return totals;
 
-        var spans = left.Select(r => Span(used, r)).ToList();
+        var spans = own ? [Span(used, null)] : left.Select(r => Span(used, r)).ToList();
         var damage = new ValueRange(spans.Min(s => s.Damage.Low), spans.Max(s => s.Damage.High));
         var solo = new ValueRange(spans.Min(s => s.Solo.Low), spans.Max(s => s.Solo.High));
         return totals with
@@ -279,54 +290,103 @@ public static class PartyShare
         return sign;
     }
 
-    /// <summary>One mob a kill can have been, with your damage in EXP (d × E).</summary>
+    /// <summary>One mob and r a kill can have had, with your damage in EXP (d × E).</summary>
     /// <param name="Edge">The range reaches d = 0 or 1, which many kills have exactly.</param>
-    private readonly record struct Option(long Share, double Exp, double Low, double High, bool Edge);
-
-    private static (ValueRange Damage, ValueRange Solo) Span(IReadOnlyList<PartyKill> kills, double r)
+    private readonly record struct Option(double Exp, double Low, double High, bool Edge)
     {
-        var options = kills.Select(k => k.MobExp.Distinct()
-            .Select(e => (Exp: e, D: Damage(k.Share, e, r)))
-            .Where(x => x.D is not null)
-            .Select(x => new Option(k.Share, x.Exp, x.D!.Value.Low * x.Exp, x.D.Value.High * x.Exp,
-                x.D.Value.Low <= 0 || x.D.Value.High >= 1))
-            .ToArray()).ToList();
-        return (new ValueRange(Extreme(options, ratio: true, -1), Extreme(options, ratio: true, +1)),
-            new ValueRange(Extreme(options, ratio: false, -1), Extreme(options, ratio: false, +1)));
+        public double Value(int side) => !Edge ? (Low + High) / 2 : side > 0 ? High : Low;
+    }
+
+    /// <summary>Kills with the same amount that can have been the same.</summary>
+    private sealed record Group(long Share, int Kills, Option[] Edges, Option[] Inside);
+
+    private static (ValueRange Damage, ValueRange Solo) Span(IReadOnlyList<PartyKill> kills, double? r)
+    {
+        var groups = kills.GroupBy(k => (k.Share, Mobs: string.Join(",", k.MobExp), Rs: r is null ? string.Join(",", k.R!) : "")).Select(g =>
+        {
+            var first = g.First();
+            var options = first.MobExp.Distinct().SelectMany(e => (r is { } one ? [one] : first.R!).Select(x => (Exp: e, D: Damage(first.Share, e, x))))
+                .Where(x => x.D is not null)
+                .Select(x => new Option(x.Exp, x.D!.Value.Low * x.Exp, x.D.Value.High * x.Exp, x.D.Value.Low <= 0 || x.D.Value.High >= 1))
+                .Distinct().ToList();
+            return new Group(first.Share, g.Count(), options.Where(o => o.Edge).ToArray(), options.Where(o => !o.Edge).ToArray());
+        }).ToList();
+        var limits = InsideLimits(groups);
+        return (new ValueRange(Extreme(groups, limits, ratio: true, -1), Extreme(groups, limits, ratio: true, +1)),
+            new ValueRange(Extreme(groups, limits, ratio: false, -1), Extreme(groups, limits, ratio: false, +1)));
+    }
+
+    /// <summary>
+    /// How many kills of an amount can at most have been inside a band (neither none nor all of your damage), when another mob or
+    /// r puts the amount on an edge. Kills on an edge pile up on one amount; the others spread, so about as many of them must have given the
+    /// amounts beside it. Assumed is that your part of the damage, when not all or nothing, varies from kill to kill by about
+    /// <see cref="MinSpread"/>; if it were the same within 0.02 on every kill, the margin could be too small.
+    /// Mobs with so little EXP that the spread can still be one amount have no limit.
+    /// </summary>
+    private static Dictionary<long, int> InsideLimits(List<Group> groups)
+    {
+        var counts = groups.GroupBy(g => g.Share).ToDictionary(g => g.Key, g => g.Sum(x => x.Kills));
+        var limits = new Dictionary<long, int>();
+        foreach (var at in groups.GroupBy(g => g.Share))
+        {
+            var inside = at.SelectMany(g => g.Inside).ToList();
+            if (inside.Count == 0) continue;
+            // So many amounts wide are kills spread evenly over MinSpread. One amount holds 1 of those at most, those beside it the rest.
+            var width = 0.2 * MinSpread * inside.Min(o => o.Exp);
+            if (width < 1.2) continue;
+            var factor = Math.Max(1, 1 / (width - 1));
+            var beside = counts.GetValueOrDefault(at.Key - 1) + counts.GetValueOrDefault(at.Key + 1);
+            // Two standard deviations for chance, in the kills beside it and in its own.
+            limits[at.Key] = (int)(factor * beside + 2 * Math.Sqrt(factor * factor * beside + factor * beside + 1));
+        }
+        return limits;
     }
 
     /// <summary>
     /// The lowest (side −1) or highest (+1) damage: in EXP, or as a part of all mobs' EXP (<paramref name="ratio"/>).
     /// <list type="bullet">
-    /// <item>Of two possible mobs, always the one that takes it furthest: which mob gives an amount is no matter of chance.</item>
+    /// <item>Of the possible mobs and r, always those that take it furthest: which mob gives an amount is no matter of chance.
+    /// Only a pile of kills is not taken for something kills can't pile up on (<see cref="InsideLimits"/>).</item>
     /// <item>Kills that can have had none or all of your damage count with the end of their range. Many have exactly 0 or 1,
     /// all rounded the same way, so their errors add up instead of cancelling.</item>
     /// <item>The others' errors do cancel. Kills with the same amount are taken to err alike and the amounts apart from each
     /// other: two standard deviations of that, never more than all kills at the end of their range.</item>
     /// </list>
     /// </summary>
-    private static double Extreme(List<Option[]> kills, bool ratio, int side)
+    private static double Extreme(List<Group> groups, Dictionary<long, int> limits, bool ratio, int side)
     {
         // The highest Σx ÷ ΣE is found by taking the highest x − λE per kill, λ being the ratio so far (Dinkelbach).
         var lambda = 0.0;
-        var chosen = new Option[kills.Count];
+        var chosen = new List<(long Share, Option Option, int Kills)>();
         for (var round = 0; round < 50; round++)
         {
-            for (var i = 0; i < kills.Count; i++)
-                chosen[i] = kills[i].Length == 1 ? kills[i][0] : kills[i].MaxBy(o => side * (Value(o) - lambda * o.Exp));
+            chosen.Clear();
+            // What a choice adds.
+            double Worth(Option o) => side * (o.Value(side) - lambda * o.Exp);
+            foreach (var at in groups.GroupBy(g => g.Share))
+            {
+                var room = limits.GetValueOrDefault(at.Key, int.MaxValue) - at.Where(g => g.Edges.Length == 0).Sum(g => g.Kills);
+                foreach (var g in at.OrderByDescending(g => g.Edges.Length == 0 || g.Inside.Length == 0 ? 0 : g.Inside.Max(Worth) - g.Edges.Max(Worth)))
+                {
+                    var inside = g.Edges.Length == 0 ? g.Kills
+                        : g.Inside.Length == 0 || g.Inside.Max(Worth) <= g.Edges.Max(Worth) ? 0
+                        : Math.Clamp(room, 0, g.Kills);
+                    if (g.Edges.Length > 0) room -= inside; // the others are taken off already
+                    if (inside > 0) chosen.Add((g.Share, g.Inside.MaxBy(Worth), inside));
+                    if (inside < g.Kills) chosen.Add((g.Share, g.Edges.MaxBy(Worth), g.Kills - inside));
+                }
+            }
             if (!ratio) break;
-            var next = chosen.Sum(Value) / chosen.Sum(o => o.Exp);
+            var next = chosen.Sum(c => c.Kills * c.Option.Value(side)) / chosen.Sum(c => c.Kills * c.Option.Exp);
             if (Math.Abs(next - lambda) < 1e-12) break;
             lambda = next;
         }
 
-        var variance = chosen.Where(o => !o.Edge).GroupBy(o => (o.Share, o.Exp))
-            .Sum(g => Math.Pow(g.Count() * (g.First().High - g.First().Low) / 2, 2) / 3);
-        var limit = chosen.Sum(o => side > 0 ? o.High : o.Low);
-        var total = chosen.Sum(Value) + side * 2 * Math.Sqrt(variance);
+        var variance = chosen.Where(c => !c.Option.Edge).GroupBy(c => (c.Share, c.Option))
+            .Sum(g => Math.Pow(g.Sum(c => c.Kills) * (g.Key.Option.High - g.Key.Option.Low) / 2, 2) / 3);
+        var limit = chosen.Sum(c => c.Kills * (side > 0 ? c.Option.High : c.Option.Low));
+        var total = chosen.Sum(c => c.Kills * c.Option.Value(side)) + side * 2 * Math.Sqrt(variance);
         total = side > 0 ? Math.Min(total, limit) : Math.Max(total, limit);
-        return ratio ? total / chosen.Sum(o => o.Exp) : total;
-
-        double Value(Option o) => !o.Edge ? (o.Low + o.High) / 2 : side > 0 ? o.High : o.Low;
+        return ratio ? total / chosen.Sum(c => c.Kills * c.Option.Exp) : total;
     }
 }

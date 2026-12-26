@@ -18,6 +18,12 @@ internal sealed class PartyLevels
     /// <summary>Kills of a window that may not fit: a misread amount mustn't rule out the right set.</summary>
     private const int WindowMisfits = (int)(PartyShare.MaxMisfits * Window);
 
+    /// <summary>
+    /// Someone AFK for at least this many kills in a row is allowed for in the damage figures. Being idle for 10 s is enough to
+    /// get no share, so short breaks are common; for the first few kills of one the figures can be a little off.
+    /// </summary>
+    public const int ShortestBreak = 5;
+
     private readonly string _key;
 
     // Per set of members (bit i: Lit[i]) your level ÷ all levels, and the same if every one of them has gained a level
@@ -60,6 +66,10 @@ internal sealed class PartyLevels
     private bool Gives(long amount, double mobExp, int set, bool levelled) =>
         amount >= PartyShare.Band(mobExp, levelled ? _rLevelled[set] : _r[set]).Low && amount <= PartyShare.Band(mobExp, _r[set]).High;
 
+    /// <summary>The different r of these sets (bits as in <see cref="Eligible(IReadOnlyList{long}, IReadOnlyList{double}, bool)"/>).</summary>
+    public IReadOnlyList<double> Rs(uint sets) =>
+        Enumerable.Range(1, _r.Length - 1).Where(set => (sets & (1u << set)) != 0).Select(set => _r[set]).Distinct().ToList();
+
     /// <summary>
     /// Whether a mob can give this share, whoever of the members was eligible. All sets count, also those the kills around
     /// speak against: someone AFK for a kill or two leaves no trace, and ruling sets out gave wrong names then.
@@ -75,7 +85,18 @@ internal sealed class PartyLevels
     /// </para>
     /// </summary>
     /// <param name="levelled">Allow for a level gained since: see <see cref="Gives"/>.</param>
-    public uint[] Eligible(IReadOnlyList<long> amounts, IReadOnlyList<double> mobExp, bool levelled)
+    public uint[] Eligible(IReadOnlyList<long> amounts, IReadOnlyList<double> mobExp, bool levelled) =>
+        Eligible(Fits(amounts, mobExp, levelled), Window, WindowMisfits);
+
+    /// <summary>
+    /// The same for the damage figures: also the sets that fit only <see cref="ShortestBreak"/> kills in a row, all of them. A kill
+    /// that fits no set (misread) rules nothing out for those around it.
+    /// </summary>
+    public uint[] EligibleBriefly(IReadOnlyList<long> amounts, IReadOnlyList<double> mobExp) =>
+        Eligible(Fits(amounts, mobExp, levelled: false).Select(f => f == 0 ? uint.MaxValue : f).ToArray(), ShortestBreak, 0);
+
+    /// <summary>Per kill, the sets with which some mob gives its amount.</summary>
+    private uint[] Fits(IReadOnlyList<long> amounts, IReadOnlyList<double> mobExp, bool levelled)
     {
         var known = new Dictionary<long, uint>();
         foreach (var amount in amounts.Distinct())
@@ -85,9 +106,13 @@ internal sealed class PartyLevels
                 if (mobExp.Any(e => Gives(amount, e, set, levelled))) sets |= 1u << set;
             known[amount] = sets;
         }
-        var n = amounts.Count;
-        var fits = amounts.Select(a => known[a]).ToArray();
-        var window = Math.Min(Window, n);
+        return amounts.Select(a => known[a]).ToArray();
+    }
+
+    private uint[] Eligible(uint[] fits, int window, int allowed)
+    {
+        var n = fits.Length;
+        window = Math.Min(window, n);
         var misfits = new int[_r.Length];
         var next = new int[_r.Length]; // the first kill the set isn't marked for yet
         var possible = new uint[n];
@@ -96,7 +121,7 @@ internal sealed class PartyLevels
         {
             if ((fits[i] & (1u << set)) == 0) misfits[set]++;
             if (i >= window && (fits[i - window] & (1u << set)) == 0) misfits[set]--;
-            if (i < window - 1 || misfits[set] > WindowMisfits) continue;
+            if (i < window - 1 || misfits[set] > allowed) continue;
             for (var k = Math.Max(next[set], i - window + 1); k <= i; k++) possible[k] |= 1u << set;
             next[set] = i + 1;
         }
