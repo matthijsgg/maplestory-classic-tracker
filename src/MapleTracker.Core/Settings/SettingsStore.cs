@@ -182,6 +182,9 @@ public sealed class OverlaySettings
     /// <summary>The HUD's drops as a grid of icons with their counts (default), or as a list with names.</summary>
     public bool HudDropIcons { get; set; } = true;
 
+    /// <summary>The party line (your part of the damage, what the party gave), in the HUD and the Kills panel. Only shows with a party.</summary>
+    public bool PartyLine { get; set; } = true;
+
     /// <summary>Compact panels: each panel one short line with its main number, no title. With the HUD: folded to one line.</summary>
     public bool Compact { get; set; }
 

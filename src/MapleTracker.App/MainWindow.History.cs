@@ -7,6 +7,7 @@ using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Shapes;
 using MapleTracker.App.Overlay;
+using MapleTracker.Core.Party;
 using MapleTracker.Core.Tracking;
 
 namespace MapleTracker.App;
@@ -65,7 +66,7 @@ internal sealed partial class SettingsWindow
         if (!force && DateTime.UtcNow - _historyShownAt < TimeSpan.FromSeconds(5)) return;
         _historyShownAt = DateTime.UtcNow;
         var h = _settings.History;
-        var current = v.Snapshot.PlayTime > TimeSpan.Zero ? SessionRecord.From(v.SessionStarted, v.Snapshot) : null;
+        var current = v.Snapshot.PlayTime > TimeSpan.Zero ? SessionRecord.From(v.SessionStarted, v.Snapshot, party: v.Party) : null;
         _histBars = HistoryChart.Build(_host.History().Sessions, current, h.BySession, h.Metric, h.Days, v.Snapshot.At, TimeZoneInfo.Local);
         var all = _histBars.SelectMany(b => b.Sessions).Distinct().ToList();
         var total = HistoryChart.Value(all, h.Metric);
@@ -224,6 +225,11 @@ internal sealed partial class SettingsWindow
                 _histDetail.Children.Add(Hint($"{m.Map}{(m.Level is { } lv ? $" (level {lv})" : "")}{(m.Approximate ? " ≈" : "")}: " +
                                               $"{m.PlayMinutes:0} min, {Format.Exp(m.ExpGained, m.ExpApproximate)} EXP, {Format.Compact(m.MesosPickedUp)} mesos" +
                                               (m.Kills > 0 ? $", {Format.Number(m.Kills)} kills" : "")));
+        }
+        if (s.Party is { } party)
+        {
+            _histDetail.Children.Add(SubHeading("Party"));
+            foreach (var line in PartyText.Saved(party, v => Format.Compact(v))) _histDetail.Children.Add(Hint(line));
         }
         if (s.Drops is { Count: > 0 } drops)
         {

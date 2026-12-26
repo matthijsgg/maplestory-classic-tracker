@@ -24,6 +24,9 @@ public sealed record PartyRow(string? Fingerprint, bool Lit, string? Name = null
 /// <param name="Others">Without your own row. Rows that weren't recognised have no id.</param>
 public sealed record PartyPresence(int Members, int Lit, IReadOnlyList<PartyMemberState> Others);
 
+/// <summary>A row of the party panel as last read: who it is (null: not recognised), and whether they are on your map.</summary>
+public sealed record PartyMemberSeen(string? Id, bool Lit);
+
 /// <summary>Someone seen in the party panel. Kept on this PC only.</summary>
 public sealed class PartyMember
 {
@@ -135,6 +138,9 @@ public sealed class PartyRoster(Func<string, string, FingerprintMatch> compare, 
         }
     }
 
+    /// <summary>The panel's rows at the last reading, yours too. Not cleared when you leave the party: see <see cref="TrackerSession.InParty"/>.</summary>
+    public IReadOnlyList<PartyMemberSeen> InPanel { get; private set; } = [];
+
     /// <summary>
     /// Who is in the panel. A row is a member when it matches that one only; new people are added after
     /// <see cref="ReadingsToAdd"/> readings and <see cref="TimeToAdd"/>. A row it isn't sure of gets no id, never the nearest member.
@@ -179,6 +185,7 @@ public sealed class PartyRoster(Func<string, string, FingerprintMatch> compare, 
             }
             changed |= FindYou(rows, members);
 
+            InPanel = Enumerable.Range(0, rows.Count).Select(i => new PartyMemberSeen(members[i]?.Id, rows[i].Lit)).ToList();
             var you = Enumerable.Range(0, rows.Count).Where(i => members[i]?.You == true).ToList();
             presence = new PartyPresence(rows.Count, rows.Count(r => r.Lit), you.Count == 1
                 ? Enumerable.Range(0, rows.Count).Where(i => i != you[0])
@@ -270,6 +277,7 @@ public sealed class PartyRoster(Func<string, string, FingerprintMatch> compare, 
         {
             _members = [];
             _new = [];
+            InPanel = [];
             _onlyLit.Clear();
             File.Delete(path);
             File.Delete(path + ".tmp");

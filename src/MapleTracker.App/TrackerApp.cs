@@ -211,6 +211,7 @@ internal sealed class TrackerApp : Application
             HotkeysInUse: () => _hotkeys.InUse,
             SuspendHotkeys: on => _hotkeys.Suspended = on,
             Goals: _goals,
+            Party: _party,
             GoalsChanged: () =>
             {
                 SaveGoals();
@@ -709,8 +710,8 @@ internal sealed class TrackerApp : Application
         try
         {
             var log = SessionLog.Default();
-            if (end) log.Append(_session.StartedAt, _session.Snapshot(), _session.DropStretches());
-            else log.SaveCurrent(_session.StartedAt, _session.Snapshot(), _session.DropStretches());
+            if (end) log.Append(_session.StartedAt, _session.Snapshot(), _session.DropStretches(), _session.PartySummary(_party, fresh: true));
+            else log.SaveCurrent(_session.StartedAt, _session.Snapshot(), _session.DropStretches(), _session.PartySummary(_party, fresh: true));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -800,8 +801,10 @@ internal sealed class TrackerApp : Application
         }
 
         var accuracy = ObserveAccuracy(snapshot);
+        var party = _session.PartySummary(_party);
         var extras = new StatsExtras(eta, _trends.Exp, _trends.Mesos, _goalProgress, _icons.For,
-            RateSet.From(snapshot, _trends), _settings.Overlay.RateWindow, accuracy, accuracy is null ? null : RecordHint());
+            RateSet.From(snapshot, _trends), _settings.Overlay.RateWindow, accuracy, accuracy is null ? null : RecordHint(),
+            party, _settings.Overlay.PartyLine);
         var mobs = snapshot.MapName is { } map ? _gameData?.MobsOnMap(map) : null;
         var mapMobs = StatsContent.MapMobs(mobs, _gameData is not null, snapshot.MapName is not null);
         var trends = _settings.Overlay.ShowTrends;
@@ -814,7 +817,7 @@ internal sealed class TrackerApp : Application
         if (_statsWindow is { IsVisible: true } w)
             w.Refresh(StatsContent.Build(snapshot, mapMobs, _lastStatus, timers, maxLines: 30, extras, trends, window: true), timers, _overlay.IsVisible, _lastStatus);
         _mainWindow.ShowLive(new LiveView(snapshot, _session.StartedAt, timers, _lastStatus, eta, _trends, _goalProgress,
-            StatsContent.AccuracyText(accuracy, accuracy is null ? null : RecordHint())));
+            StatsContent.AccuracyText(accuracy, accuracy is null ? null : RecordHint()), party));
         WriteDiagnostics(snapshot);
     }
 
