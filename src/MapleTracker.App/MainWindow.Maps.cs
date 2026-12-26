@@ -117,7 +117,7 @@ internal sealed partial class SettingsWindow
         var page = Page("Maps", 
             "Your maps, best first. Tiers are relative to your own best map: S at 90% of it or more, then A 70%, B 50%, C 30%, " +
             "D below. A map needs 10 minutes of play to be ranked. Mesos/h is profit: mesos and items, minus potions.",
-            _mapLevelPrompt, choices, list, MonstersCard());
+            _mapLevelPrompt, choices, list, DropRatesCard(), MonstersCard());
         Scrolling.Nest(page, _monsterGrid, reserve: 150);
         return page;
     }
@@ -139,6 +139,7 @@ internal sealed partial class SettingsWindow
     {
         if (!force && DateTime.UtcNow - _mapsShownAt < TimeSpan.FromSeconds(5)) return;
         _mapsShownAt = DateTime.UtcNow;
+        RefreshDropRates(force);
         var m = _settings.Maps;
         var level = _host.Level.Level;
         _mapLevelPrompt.Visibility = level is null ? Visibility.Visible : Visibility.Collapsed;
@@ -203,23 +204,25 @@ internal sealed partial class SettingsWindow
 
     private static string Hours(TimeSpan t) => t.TotalHours.ToString(t.TotalHours < 10 ? "0.0" : "0", CultureInfo.InvariantCulture);
 
-    private void AddMapRow(params FrameworkElement[] cells)
+    private void AddMapRow(params FrameworkElement[] cells) => AddRow(_mapTable, cells);
+
+    private static void AddRow(Grid table, params FrameworkElement[] cells)
     {
-        var row = _mapTable.RowDefinitions.Count;
-        _mapTable.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        var row = table.RowDefinitions.Count;
+        table.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         if (row > 0)
         {
             var line = new Border { BorderBrush = Palette.Line, BorderThickness = new Thickness(0, 1, 0, 0) };
             Grid.SetRow(line, row);
             Grid.SetColumnSpan(line, cells.Length);
-            _mapTable.Children.Add(line);
+            table.Children.Add(line);
         }
         for (var c = 0; c < cells.Length; c++)
         {
             cells[c].Margin = new Thickness(c == 0 ? 0 : 6, 7, 0, 7);
             Grid.SetRow(cells[c], row);
             Grid.SetColumn(cells[c], c);
-            _mapTable.Children.Add(cells[c]);
+            table.Children.Add(cells[c]);
         }
     }
 
