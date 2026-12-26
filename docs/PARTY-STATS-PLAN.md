@@ -6,11 +6,11 @@ EXP amounts. This one **knows** them: your level, and each member's name and lev
 ## What the player gets
 
 > **Party with Aria (33) and Bo (29)** · 48 min · read 97% of kills
-> Your EXP 104K = level part 61K + damage part 34K + bonus 9K
+> Your EXP 99K = level part 63K + damage part 16K + bonus 20K
 > You did **≈41%** of the damage (±2%)
-> The same damage solo: ≈82K, so the party gave you **≈+27%**
+> The same damage solo: ≈82K, so the party gave you **≈+21%**
 
-(Example numbers.) "Kills" stays as decided: mobs that gave you EXP, yours and the party's apart, never split by map.
+(Example numbers, worked out with the formula below: you level 40, monsters worth 200K EXP in all.) "Kills" stays as decided: mobs that gave you EXP, yours and the party's apart, never split by map.
 
 ## Why levels make it precise
 
@@ -101,7 +101,7 @@ levels nothing changes.
 and compare. Unsure is "unknown", never the nearest. Done when the same name matches over different backgrounds, lit and grey, and similar names (Bo / B0) don't.
 Test with drawn names; real screenshots locally only, never committed.
 
-**P4. Display.** One party line in the HUD ("Party ≈+27% · you ≈41%"), the full block in the window, per stretch in the history. Levels are typed where the member is listed.
+**P4. Display.** One party line in the HUD ("Party ≈+21% · you ≈41%"), the full block in the window, per stretch in the history. Levels are typed where the member is listed.
 Session log: optional fields, without names (`level` only). Done when a solo player sees nothing new and every figure has its "≈" or margin.
 
 **P5. Party window.** Only if the screenshot shows levels there. Read when the window is open; never ask the player to open it more than once per new member.
