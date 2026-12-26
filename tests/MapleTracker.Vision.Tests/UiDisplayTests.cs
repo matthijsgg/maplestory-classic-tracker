@@ -116,6 +116,27 @@ public class UiDisplayTests
     }
 
     [Fact]
+    public void Reading_goes_on_when_the_status_bar_is_covered_after_one_look_at_another_size()
+    {
+        var (before, after) = (Window(1920, 1080, Shown.Stretched), Window(1920, 1080, Shown.Ideal1x));
+        var chooser = new StretchChooser();
+        Watch(chooser, before, 0, 10);
+        var s = 10;
+        while (!chooser.Switching && s < 20) chooser.Update(Client(after), Start.AddSeconds(++s), after.Crop);
+        Assert.True(chooser.Switching);
+
+        var covered = new Frame(1920, 1080, new byte[1920 * 1080 * 4]);
+        for (var i = 1; i <= 60; i++)
+        {
+            chooser.Update(Client(covered), Start.AddSeconds(s + i), covered.Crop);
+            if (i > 3) Assert.False(chooser.Switching, $"still not reading after {i} s");
+        }
+        Assert.Equal(UiDisplay.Stretched, chooser.Display); // as it was
+        Watch(chooser, after, s + 61, 10);
+        Assert.Equal(UiDisplay.Ideal1x, chooser.Display); // and settled once it shows again
+    }
+
+    [Fact]
     public void A_loading_screen_or_a_covered_status_bar_is_no_filter_and_no_ideal()
     {
         foreach (var shown in Enum.GetValues<Shown>())

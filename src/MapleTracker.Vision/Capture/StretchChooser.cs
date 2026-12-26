@@ -40,9 +40,15 @@ public sealed class StretchChooser
 
     /// <summary>
     /// The latest checks say that the window changed to or from UI Size "Ideal", and it isn't believed yet: what is read meanwhile is
-    /// read at the wrong size, so nothing should be counted from it. Never while it is only about the stretch or the filter.
+    /// read at the wrong size, so nothing should be counted from it. Never while it is only about the stretch or the filter, and not for
+    /// long: when the next checks can't tell (something covers the status bar), reading goes on as it was.
     /// </summary>
-    public bool Switching => _agree > 0 && _pending != _chosen && (IsIdeal(_pending.Display) || IsIdeal(_chosen.Display));
+    public bool Switching => _agree > 0 && _pending != _chosen && _checked - _agreed <= SwitchingAtMost && (IsIdeal(_pending.Display) || IsIdeal(_chosen.Display));
+
+    /// <summary>How long after a check that saw another size nothing is read; the checks are 1 second apart then.</summary>
+    private static readonly TimeSpan SwitchingAtMost = TimeSpan.FromSeconds(3);
+
+    private DateTimeOffset _checked, _agreed; // the last call, and the last look that spoke for the pending way
 
     private static bool IsIdeal(UiDisplay display) => display is UiDisplay.Ideal1x or UiDisplay.Ideal2x;
 
@@ -105,6 +111,7 @@ public sealed class StretchChooser
     /// <summary>Checks the window when it is time to. True when the way to read it changed.</summary>
     public bool Update(PixelRect client, DateTimeOffset now, Func<PixelRect, Frame?> capture)
     {
+        _checked = now;
         if (_window != (client.Width, client.Height))
         {
             _window = (client.Width, client.Height);
@@ -133,6 +140,7 @@ public sealed class StretchChooser
         }
         _agree = seen == _pending && _agree > 0 ? _agree + 1 : 1;
         _pending = seen;
+        _agreed = now;
         _next = now + WhileDeciding;
         if (_agree < Agreeing) return false;
 
