@@ -113,6 +113,20 @@ public sealed partial class PickupLogReader(TextFinder ocr, PickupLogParser pars
     /// <summary>How many of <see cref="LastSeen"/> did not parse as a pickup.</summary>
     public int LastUnread { get; private set; }
 
+    /// <summary>
+    /// The picture is another height now (the window was resized, or is captured another way): the log hangs from the bottom edge,
+    /// so its lines, their grid and the place to look moved with it.
+    /// </summary>
+    /// <returns>How many rows further down the same lines are read from now on (<see cref="PickupLogTracker.Moved"/>).</returns>
+    public int Resized(int oldHeight, int newHeight)
+    {
+        _region = null;
+        var before = _gridPhase ?? ShadowTextLines.DefaultGridPhase(oldHeight);
+        var after = ShadowTextLines.Mod(before + newHeight - oldHeight, ShadowTextLines.LinePitch);
+        if (_gridPhase is not null) _gridPhase = after;
+        return (newHeight - oldHeight + before - after) / ShadowTextLines.LinePitch;
+    }
+
     public async Task<IReadOnlyList<PickupLogLine>> ReadAsync(Frame frame, StatusBarLayout? status, DateTimeOffset now)
     {
         var area = SearchArea(frame.Width, frame.Height, status, now);

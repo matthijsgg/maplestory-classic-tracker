@@ -168,6 +168,7 @@ internal sealed partial class SettingsWindow : Window
     private readonly TextBox _processNames = new();
     private readonly TextBox _titlePrefixes = new();
     private readonly ListBox _windows = new() { Height = 170 };
+    private readonly TextBlock _displayText = new() { TextWrapping = TextWrapping.Wrap };
 
     // Prices.
     private readonly DataGrid _priceGrid = new();
@@ -280,7 +281,8 @@ internal sealed partial class SettingsWindow : Window
         var (brush, text) = status switch
         {
             null => (Palette.TextMuted, "Starting…"),
-            { State: EngineState.Reading } => (Palette.Good, "Tracking"),
+            { State: EngineState.Reading, Advice: null } => (Palette.Good, "Tracking"),
+            { State: EngineState.Reading } => (Palette.Warn, "Tracking"),
             { State: EngineState.Searching } => (Palette.Warn, status.Detail),
             { State: EngineState.Paused } => (Palette.TextDim, status.Detail),
             _ => (Palette.Bad, status.Detail),
@@ -289,7 +291,11 @@ internal sealed partial class SettingsWindow : Window
         _statusText.Text = text;
         _statusText.Foreground = brush == Palette.TextMuted ? Palette.TextDim : Palette.Text;
         _statusPill.Background = Palette.Input;
-        _statusPill.ToolTip = status is { Window: { } w } ? $"{w.Window.ProcessName} — {w.Window.Title}" : "Pick the game's window in Settings → Game window if it isn't found.";
+        var display = Format.Display(status);
+        _displayText.Text = "Seen now: " + (display ?? "nothing yet") + ".";
+        _statusPill.ToolTip = status is { Window: { } w }
+            ? $"{w.Window.ProcessName} — {w.Window.Title}" + (display is null ? "" : "\nDisplay: " + display) + (status.Advice is { } advice ? "\n" + advice : "")
+            : "Pick the game's window in Settings → Game window if it isn't found.";
         SyncState();
     }
 
@@ -655,7 +661,10 @@ internal sealed partial class SettingsWindow : Window
         row.Children.Add(use);
         var pick = Card("Pick from open windows", null, _windows, row);
         RefreshWindows();
-        return [match, pick];
+        var shown = Card("Game display",
+            "The UI Size in the game's settings. Default and Ideal are both read. The display filter (Default Ratio, Filter Applied) " +
+            "makes numbers hard to read: turn it off.", _displayText);
+        return [match, pick, shown];
     }
 
     private UIElement PricesPage()

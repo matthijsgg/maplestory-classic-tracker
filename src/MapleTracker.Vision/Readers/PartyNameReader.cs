@@ -103,10 +103,11 @@ public sealed class PartyNameReader
     /// <summary>The members of <paramref name="panel"/>, in its order.</summary>
     /// <param name="copy">The copy the panel was read in (<see cref="PartyPanelReader.SearchArea"/>), as <paramref name="view"/> captured it.</param>
     /// <param name="copyX">Where the copy's top left is in the game's picture, in drawn pixels.</param>
-    /// <param name="view">How the window was captured; null for a picture that wasn't stretched.</param>
+    /// <param name="view">How the window was captured; null for a picture that wasn't stretched. Only an averaged copy is blurred:
+    /// every other way, a 2×2 one included, gives the same pixels and so the same letters.</param>
     public IReadOnlyList<PartyNameReading> Read(Frame copy, int copyX, int copyY, PartyPanelReading panel, GameView? view = null)
     {
-        var kind = view is not { IsStretched: true } ? Kind.Drawn : view.Solved ? Kind.Solved : Kind.Averaged;
+        var kind = view is null ? Kind.Drawn : view.IsAveraged ? Kind.Averaged : view.Solved ? Kind.Solved : Kind.Drawn;
         var unblur = kind != Kind.Averaged ? null : UnblurFor((double)view!.Client.Width / view.Width, (double)view.Client.Height / view.Height);
         var rows = panel.Rows.Select(r => Prepare(copy, copyX, copyY, r, unblur)).ToList();
         var starts = Starts(rows);

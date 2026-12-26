@@ -37,8 +37,13 @@ exclusive fullscreen.
 **1366×768 reads best.** The game's 1920×1080 mode draws the same 1366×768 picture and stretches it to fill the
 window, which blurs all text. The tracker brings what it copies back to 1366×768 before reading. It checks on the
 status bar whether the stretch can be undone exactly; then it reads the game's own pixels, also in other window shapes
-such as 1920×1200 (not yet confirmed in live play). Otherwise (for example with "Filter Applied") it averages the
-window down, and the pickup log reads less well (about 3 in 4 lines a 1366×768 window gives).
+such as 1920×1200 (not yet confirmed in live play). Otherwise it averages the window down, and the pickup log reads less
+well (about 3 in 4 lines a 1366×768 window gives).
+
+**The game's UI Size setting.** "Default" (above) and "Ideal" are both read; "Ideal" isn't stretched, so it reads like
+1366×768 (recognised on drawn pictures only, not yet confirmed on a real one). Turn **"Filter Applied"** off: it sharpens the
+picture and turns light text plain white, which can't be undone. When the filter keeps the tracker from reading, the panels say
+so. Settings → Game window shows which setting the tracker sees.
 
 ```
 dotnet run --project src/MapleTracker.App
@@ -337,8 +342,9 @@ dotnet test
   being used (HP/MP jumps), the open inventory, a new map, a level-up or death, an unreadable status bar, and
   after 10 quiet minutes. Each kind backs off (1, 2, 4… minutes, up to 30), the file name says why it was
   taken, and the newest 80 are kept. These are saved at the size the game draws; when the game stretches its picture
-  (1920×1080), one frame with the window's own pixels (`raw-….png`) is saved as well, per start of the app and window
-  size (the newest 4 are kept). `diag.log` says how the stretch is undone (`Stretch`: "solved" or "averaged", and the
+  (1920×1080), or shows its interface unstretched in a larger window ("Ideal"), frames with the window's own pixels (`raw-….png`) are saved
+  as well: per start of the app and window size, one before the display setting is recognised and one for each setting seen (the
+  newest 6 are kept). `diag.log` says which setting that is (`Display`) and how the stretch is undone (`Stretch`: "solved" or "averaged", and the
   grey levels left over). All are local files in the data folder. Nothing is sent anywhere.
 
 See [docs/PLAN.md](docs/PLAN.md) for the design.

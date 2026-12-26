@@ -51,7 +51,7 @@ internal static class Lines
         foreach (var path in files)
         {
             var name = Path.GetFileName(path);
-            var frame = GameView.ShrinkWindowFrame(await Frame.LoadAsync(path));
+            var frame = StretchCheck.AsRead(await Frame.LoadAsync(path));
             foreach (var (row, read) in await ReadFrame(frame, ocr, parser))
                 reads[Key(name, row)] = read;
             if (Score.Option(args, "--sheets") is not null)

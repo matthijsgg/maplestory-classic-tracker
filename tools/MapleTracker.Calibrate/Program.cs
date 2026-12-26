@@ -34,7 +34,8 @@ using MapleTracker.Vision.Readers;
 //       --window reads the way the tracker does when the game window had that size (stretched).
 //   stretch <screenshot.png> [--window w,h] [--client x,y] [--save <out.png>]
 //       Whether the game's stretch can be undone exactly in a raw screenshot, as the app decides it: what each picture
-//       size leaves over (grey levels) and the choice. The screenshot may have the title bar and borders on it (Alt+PrtSc).
+//       size leaves over (grey levels) and the choice. Also which display setting it shows (UI Size Default or Ideal, the
+//       filter) and what says so: 2x2 blocks, at which size the level is found, the white share around the labels. The screenshot may have the title bar and borders on it (Alt+PrtSc).
 //       --window: the size of the game's picture area on screen; without it, the largest usual size that fits.
 //       --client: where that area starts in the screenshot; without it, looked for. --save: the picture as the app reads it.
 //   stretch-fit <sharp.png> <stretched.png> x,y,w,h [...] [--scan]
@@ -85,7 +86,7 @@ switch (args[0])
             ? new GlyphClassifier(JsonSerializer.Deserialize<List<GlyphTemplate>>(File.ReadAllText(tpl))!)
             : GlyphClassifier.LoadDefault();
         Console.WriteLine($"templates: {classifier.Templates.Count}");
-        var frame = MapleTracker.Vision.Capture.GameView.ShrinkWindowFrame(await Frame.LoadAsync(args[1])); // as the app sees it
+        var frame = StretchCheck.AsRead(await Frame.LoadAsync(args[1])); // as the app sees it
         var lines = await finder.ReadAsync(frame);
         if (args.Contains("--ocr"))
             foreach (var l in lines) Console.WriteLine($"  ocr [{l.Box.X},{l.Box.Y} {l.Box.Width}x{l.Box.Height}] {l.Text}");
@@ -158,7 +159,7 @@ switch (args[0])
     case "read":
     {
         // Runs every reader on one screenshot, as the app would on one frame.
-        var frame = MapleTracker.Vision.Capture.GameView.ShrinkWindowFrame(await Frame.LoadAsync(args[1])); // as the app sees it
+        var frame = StretchCheck.AsRead(await Frame.LoadAsync(args[1])); // as the app sees it
         var lines = await finder.ReadAsync(frame);
         var layout = await StatusBarReader.FindAsync(finder, frame, lines);
         var status = layout is null ? null : new StatusBarReader(GlyphClassifier.LoadDefault()).Read(frame, layout);
@@ -183,7 +184,7 @@ switch (args[0])
     case "pickup-lines":
     {
         // The pickup log lines the glyph reader cuts out of a screenshot, and how it reads them.
-        var frame = MapleTracker.Vision.Capture.GameView.ShrinkWindowFrame(await Frame.LoadAsync(args[1])); // as the app sees it
+        var frame = StretchCheck.AsRead(await Frame.LoadAsync(args[1])); // as the app sees it
         var classifier = GlyphClassifier.LoadPickupFont();
         Console.WriteLine($"pickup templates: {classifier.Templates.Count}");
         foreach (var line in ShadowTextLines.Find(frame, PickupArea(frame), ShadowTextLines.DefaultGridPhase(frame.Height)))
@@ -217,7 +218,7 @@ switch (args[0])
         var ok = true;
         foreach (var entry in manifest)
         {
-            var frame = MapleTracker.Vision.Capture.GameView.ShrinkWindowFrame(await Frame.LoadAsync(entry.Image));
+            var frame = StretchCheck.AsRead(await Frame.LoadAsync(entry.Image));
             var found = ShadowTextLines.Find(frame, PickupArea(frame), ShadowTextLines.DefaultGridPhase(frame.Height));
             var next = 0;
             foreach (var expected in entry.Lines)

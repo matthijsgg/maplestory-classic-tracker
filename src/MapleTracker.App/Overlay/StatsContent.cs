@@ -92,7 +92,7 @@ internal static class StatsContent
         if (PartyExp(s.Kills, exp.GainedSession, window) is { } partyExp) expRows.Add(StatRow.Stat("Party", partyExp));
         if (s.Kills?.Multiplier is { } x) expRows.Add(StatRow.Stat("Event", "×" + Format.Decimal(x, "0.##")));
         foreach (var g in Goals(extras, expGoals: true)) expRows.Add(StatRow.Stat(GoalText.Label(g.Goal), GoalText.Short(g)));
-        if (status is { State: not EngineState.Reading } st) expRows.Add(StatRow.Note(st.Detail));
+        if (StatusNote(status) is { } note) expRows.Add(StatRow.Note(note));
 
         var m = s.Mesos;
         var mesoRows = new List<StatRow>
@@ -289,6 +289,9 @@ internal static class StatsContent
         };
     }
 
+    /// <summary>What the panels say about reading: what to do about it when that is known, else why nothing is read; null while all is well.</summary>
+    private static string? StatusNote(EngineStatus? status) => status?.Advice ?? (status is { State: not EngineState.Reading } ? status.Detail : null);
+
     /// <summary>
     /// What the HUD shows (<see cref="HudView"/>): EXP/h with time to the next level, profit/h with the session's profit,
     /// mesos picked up with mesos/h, and the drops by value from <paramref name="drops"/>. Kept next to <see cref="Build"/> so they agree.
@@ -323,7 +326,7 @@ internal static class StatsContent
             Clock: Format.Clock(s.PlayTime),
             Reading: status is null or { State: EngineState.Reading } && !idle,
             Idle: idle,
-            Status: status is { State: not EngineState.Reading } st ? st.Detail : null,
+            Status: StatusNote(status),
             Party: extras.PartyShort,
             Drops: drops,
             Items: items,
