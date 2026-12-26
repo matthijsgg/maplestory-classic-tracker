@@ -57,10 +57,12 @@ internal sealed record HudModel(
     bool Idle,
     string? Status,
     HudDrops Drops,
-    IReadOnlyList<HudItem> Items);
+    IReadOnlyList<HudItem> Items,
+    DropHoverInfo HiddenHover,
+    DropHoverInfo UnidentifiedHover);
 
-/// <summary>A drop row with its icon.</summary>
-internal sealed record HudItem(string Name, long Count, long Added, ImageSource? Icon);
+/// <summary>A drop row with its icon, and the lines shown under its name on hover (<see cref="StatsContent.DropDetail"/>).</summary>
+internal sealed record HudItem(string Name, long Count, long Added, ImageSource? Icon, IReadOnlyList<string> Detail);
 
 /// <summary>The HUD card's content. Hosted by a <see cref="PanelWindow"/>, which draws the card and moves it.</summary>
 internal sealed partial class HudView : UserControl
@@ -138,7 +140,7 @@ internal sealed partial class HudView : UserControl
         if (icons)
         {
             var cells = m.Items.Select(i => new Row(i)).ToList();
-            if (d.Unidentified > 0) cells.Add(Row.Unknown(d.Unidentified));
+            if (d.Unidentified > 0) cells.Add(Row.Unknown(d.Unidentified, m.UnidentifiedHover));
             DropGrid.ItemsSource = cells;
             // The grid has no names: say which items were just picked up, else which one was last.
             var lit = m.Items.Where(i => i.Added > 0).Select(i => $"+{Format.Number(i.Added)} {i.Name}").ToList();
@@ -154,6 +156,9 @@ internal sealed partial class HudView : UserControl
             UnidentifiedCount.Text = Format.Number(d.Unidentified);
             DropGrid.ItemsSource = null;
         }
+        // Found by DropHover, like the Tag in the item templates. (Hidden while there is nothing behind them.)
+        DropsNoteMore.Tag = DropsMore.Tag = m.HiddenHover;
+        Unidentified.Tag = m.UnidentifiedHover;
         Status.Text = m.Status ?? "";
         Status.Visibility = Shown(m.Status is not null);
 
@@ -174,7 +179,10 @@ internal sealed partial class HudView : UserControl
     private sealed class Row(HudItem item, bool unknown = false)
     {
         /// <summary>The grid's cell for drops whose name wasn't read for certain.</summary>
-        public static Row Unknown(long count) => new(new HudItem("Unidentified", count, 0, null), unknown: true);
+        public static Row Unknown(long count, DropHoverInfo hover) => new(new HudItem(hover.Title, count, 0, null, hover.Lines), unknown: true);
+
+        /// <summary>What <see cref="DropHover"/> shows for it.</summary>
+        public DropHoverInfo Hover => new(item.Name, item.Detail);
 
         public string Name => item.Name;
         public string Count => Format.Number(item.Count);

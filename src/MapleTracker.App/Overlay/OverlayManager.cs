@@ -70,9 +70,9 @@ internal sealed class OverlayManager
         }
         _hud.SetFontSize(settings.Overlay.FontSize);
         _panels[HudId].SetBody(_hud);
-        // Item names and values on hover, over the full Drops panel's grid (compact shows no grid).
-        _dropHover = new DropHover(() => _panels["drops"], () => !_editMode && !Compact, settings.Overlay.FontSize,
-            settings.Overlay.HideFromCapture);
+        // Item names and values on hover, over the HUD's drops or the full Drops panel's grid (folded and compact show no items).
+        _dropHover = new DropHover(() => _panels[Hud ? HudId : "drops"], () => !_editMode && !Compact && IsVisible("drops"),
+            settings.Overlay.FontSize, settings.Overlay.HideFromCapture);
         ApplyMode();
     }
 
