@@ -61,7 +61,7 @@ Today both `r` and `d` are unknown, so a mob is named from a band whose edges ar
 The party panel under the minimap shows names and HP bars. We read only the bars today, and as far as known it shows no levels. So:
 
 1. **Who is there**: a small fingerprint of each name's pixels in the panel. The same picture is the same member, without having to read it. A name for
-   display is read with OCR and can be corrected.
+   display is shown only when its letters can be nothing else (never with an I or l in it); else the player types it.
 2. **Their level, first time**: read from the game's party window if it shows levels (*to be confirmed by a screenshot*). Else the player types it once
    per member. Until then, today's estimate is used, marked "≈".
 3. **Later**: remembered per member with the date. When the amounts stop fitting, the level is stale: the tracker looks which higher
@@ -93,7 +93,7 @@ A stretch ends when someone joins, leaves, changes map, goes AFK or levels, or y
 |---|---|---|---|
 | **P1** | The maths, from known levels | nothing | new `Core/Party/PartyShare.cs`, tests |
 | **P2** | Members: store, type a level, use it in kill naming | P1 | new `Core/Party/PartyRoster.cs`; `KillTracker`, `PartyNaming`, `KillRegimes` |
-| **P3** | Recognise members in the panel | nothing | `Vision/Readers/PartyPanelReader.cs`, new `PartyNameReader.cs`; at the end `TrackerEngine` |
+| **P3** | Recognise members in the panel (reader built; `TrackerEngine` doesn't use it yet) | nothing | new `Vision/Readers/PartyNameReader.cs`; at the end `TrackerEngine` |
 | **P4** | Show it: Kills section, window, session log | P1, P2 | `StatsContent`, `SessionLog`, settings page |
 | **P5** | Read levels from the party window | the screenshot; P2, P3 | new `Vision/Readers/PartyWindowReader.cs` |
 
@@ -122,6 +122,19 @@ levels nothing changes.
 and compare. Unsure is "unknown", never the nearest. Done when the same name matches over different backgrounds, lit and grey, and similar names (Bo / B0) don't.
 Test with drawn names; real screenshots locally only, never committed.
 
+*Built (2026-12-26), not yet used by the app, and never tried on a real panel:* `PartyNameReader`. The fingerprint is the exact shape of the letters, so two are the same only when
+every pixel is. A name is taken only when its letters come out clean; else there is no fingerprint and a later look must do. In a stretched window it reads the solved pixels, or sharpens the averaged ones first
+(`Unblur`). To check it: `Calibrate party-names <raw screenshot.png> --art --zoom rows.png` (the output shows names: keep it local).
+
+- **How the panel looks** comes from two other projects that agree with each other: [Maple.GD](https://github.com/y-ufo/maplegd) (rebuilds the game's window) and
+  [Maple Classic Exp Overlay](https://github.com/beanguri/Maple-Classic-Exp-Overlay) (measured the bars and the panel on recordings). A see-through light grey panel, 150 wide or the widest name + 100, so names are never
+  cut off; names in Arial 12 from 22 in, star or bullet before them in columns of their own. A new member with a long name moves all names, so the place isn't part of the fingerprint.
+- **Not settled: the letters' colour.** Our notes of 2026-12-02 say white (grey when away); the two others say black (Maple.GD: #404040 when away). The reader takes any grey from black to white.
+- **Can't be told apart:** names that differ only in a capital I for a small l: the font draws them the same. In one party, neither then gets a fingerprint; in different parties they pass for each other.
+- **Unsure, not different:** names 1–3 pixels apart (i/l, h/n, C/O).
+- **Still possible:** something that covers exactly the last letters of a name of up to 50 pixels wide leaves a shorter name. It is only wrong if another member has that name. So take a member as known, or new, only after
+  two equal looks some seconds apart.
+
 **P4. Display.** One party line in the HUD ("Party ≈+21% · you ≈41%"), the full block in the window, per stretch in the history. Levels are typed where the member is listed.
 Session log: optional fields, without names (`level` only). Done when a solo player sees nothing new and every figure has its "≈" or margin.
 
@@ -129,5 +142,6 @@ Session log: optional fields, without names (`level` only). Done when a solo pla
 
 ## Needed from the owner
 
-1. A screenshot of the game's **party window**, and one of the party panel with a member away. Decides P5.
+1. A screenshot of the game's **party window**, and one of the party panel with a member away (the whole
+   window, as PNG). The first decides P5, the second shows whether P3 looks for names in the right place and colour.
 2. One recorded party session (10 minutes) with everyone's level written down: the real check of the formula, which so far rests on one duo with a partner level that was only roughly known.

@@ -21,14 +21,34 @@ internal static class StretchCheck
             Console.WriteLine("stretch <screenshot.png> [--window w,h] [--client x,y] [--save <out.png>]");
             return 1;
         }
-        var shot = await Frame.LoadAsync(args[1]);
+        if (Open(await Frame.LoadAsync(args[1]), args) is not var (window, view)) return 1;
+
+        if (Array.IndexOf(args, "--save") is var s and > 0 && s + 1 < args.Length && view.IsStretched)
+        {
+            var picture = Picture(window, view);
+            await picture.SavePngAsync(args[s + 1]);
+            Console.WriteLine($"Saved:      {args[s + 1]} ({picture.Width}x{picture.Height})");
+        }
+        return 0;
+    }
+
+    /// <summary>The picture the game drew, brought back the way the app does for this view.</summary>
+    public static Frame Picture(Frame window, GameView view) =>
+        view.Solved ? Unstretch.Recover(window, view.Width, view.Height) : GameView.ShrinkWindowFrame(window);
+
+    /// <summary>
+    /// The game's window in a screenshot, and how the app would undo its stretch; prints what was found and why. Null when the
+    /// window (given with <c>--window</c> and <c>--client</c>) isn't in the screenshot.
+    /// </summary>
+    public static (Frame Window, GameView View)? Open(Frame shot, string[] args)
+    {
         Console.WriteLine($"Screenshot: {shot.Width}x{shot.Height}");
         var given = Pair(args, "--window");
         var (w, h) = given ?? Guess(shot);
         if (w <= 0 || h <= 0 || w > shot.Width || h > shot.Height)
         {
             Console.WriteLine($"A {w}x{h} window doesn't fit in this screenshot.");
-            return 1;
+            return null;
         }
         Console.WriteLine($"Game area:  {w}x{h}" + (given is null ? " (guessed; --window w,h to set it)" : ""));
 
@@ -36,7 +56,7 @@ internal static class StretchCheck
         if (candidates.Count == 0)
         {
             Console.WriteLine("Choice:     none needed, the game draws at this size.");
-            return 0;
+            return (shot.Crop(new PixelRect(0, 0, w, h)), new GameView(new PixelRect(0, 0, w, h), w, h));
         }
 
         (int X, int Y)? at = Pair(args, "--client");
@@ -55,7 +75,7 @@ internal static class StretchCheck
         if ((window.Width, window.Height) != (w, h))
         {
             Console.WriteLine("The game area runs off the screenshot.");
-            return 1;
+            return null;
         }
 
         var fits = StretchChooser.Measure(w, h, candidates, window.Crop);
@@ -73,14 +93,7 @@ internal static class StretchCheck
         Console.WriteLine(view.Solved ? "            The stretch is undone exactly; the normal readers read it."
             : view.IsStretched ? "            Averaged down and read as blurred text, as before."
             : "            Read at the window's own size, as before.");
-
-        if (Array.IndexOf(args, "--save") is var s and > 0 && s + 1 < args.Length)
-        {
-            var picture = view.Solved ? Unstretch.Recover(window, view.Width, view.Height) : GameView.ShrinkWindowFrame(window);
-            await picture.SavePngAsync(args[s + 1]);
-            Console.WriteLine($"Saved:      {args[s + 1]} ({picture.Width}x{picture.Height})");
-        }
-        return 0;
+        return (window, view);
     }
 
     private static (int W, int H) Guess(Frame shot)

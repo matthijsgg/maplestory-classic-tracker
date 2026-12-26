@@ -40,6 +40,10 @@ using MapleTracker.Vision.Readers;
 //   stretch-fit <sharp.png> <stretched.png> x,y,w,h [...] [--scan]
 //       Which window size a stretched frame came from: blurs areas of a sharp 1366×768 frame for each size and
 //       compares them with the stretched one (use areas that never change, like the HUD buttons).
+//   party-names <screenshot.png> [<another.png> ...] [--art] [--zoom <out.png>] [--area x,y,w,h] [--averaged-from WxH]
+//       The party panel's rows: where each name was looked for, its colour and fingerprint, and which fingerprints are the same.
+//       Screenshots are of the game window, uncropped. --zoom saves the rows enlarged, --art draws the letters as text.
+//       THE OUTPUT SHOWS PLAYERS' NAMES: keep it on this PC. See PartyNames.cs.
 //   build <manifest.json> <out.json>
 //       Builds digit templates from screenshots whose status-bar text is known.
 //       Manifest: [{ "image": "path", "hp": "[332/562]", "mp": "[540/838]", "exp": "23,785[69.30%]" }]
@@ -67,6 +71,7 @@ if (args[0] == "words") return await Words.RunAsync(args);
 if (args[0] == "words-show") return await Words.ShowAsync(args);
 if (args[0] == "items-fetch") return await ItemNames.FetchAsync();
 if (args[0] == "fade") return await Fade.RunAsync(args);
+if (args[0] == "party-names") return await PartyNames.RunAsync(args);
 
 // --lang nl-NL: use that installed OCR language instead of the one the app would pick.
 var finder = new TextFinder(args.SkipWhile(a => a != "--lang").Skip(1).FirstOrDefault());
