@@ -1,7 +1,8 @@
 # Honest party stats: plan
 
 Builds on [PARTY-EXP-PLAN.md](PARTY-EXP-PLAN.md) (how shared EXP is recognised today). That plan estimates the party's levels from the
-EXP amounts. This one **knows** them: your level, and each member's name and level. Status: plan, nothing built.
+EXP amounts. This one **knows** them: your level, and each member's name and level. Status: P1 (the maths) is built and tested with
+the simulator, not yet used by the app or checked against a real session.
 
 ## What the player gets
 
@@ -32,13 +33,18 @@ Today both `r` and `d` are unknown, so a mob is named from a band whose edges ar
 | 10 | 4–6 | ±25% |
 | 41 | 15–23 | ±6% |
 | 100 | 36–56 | ±2–3% |
-| 200 | 72–112 | ±1% |
+| 200 | 72–112 | ±1.25% |
 
-  Rounding errors mostly cancel over many kills, so session totals are far better than one kill.
+  Over many kills rounding errors cancel only in part: kills you didn't touch, or did alone, are all rounded the same way. Measured in the
+  simulator (duo, 60 kills): ±0.3% with 200 EXP mobs, ±1.2% with 100, ±3% with 41 and ±16% with 10. More kills hardly help: 600 give the
+  same. So with small mobs your damage stays a rough figure.
 - **Who was eligible**: the panel shows who is on your map (lit bar), but not who is AFK. The lowest amount for a mob (a kill you didn't touch) gives it away.
   You 40, others 38, 43 and 47, mob of 200 EXP: 82, 77 or 74 with one of them, 53, 51 or 49 with two, 38 with all. All different. With
-  10 EXP mobs they aren't; then the stats say so.
-- **A check on the levels**: with E from about 200, a duo's lowest amount moves by about 1 EXP per level. Earlier test data (you 27, mob 41, 15 to 23
+  10 EXP mobs they aren't; then the stats say so. **One low amount isn't enough**: a 53 is also possible, with some damage of yours, for each
+  set with a lower floor (51, 49, 38). Only when the lowest amount *piles up* (5 times or more, and at least 4 × (its neighbour's count + 1)) is it taken as
+  the floor. In the simulator (80 kills) that left just the true set in 100 of 100 sessions with 200 EXP mobs, and in none with 10 EXP mobs.
+- **A check on the levels**: with E from about 200, a duo's lowest amount moves by about 1 EXP per level around
+  level 40 (0.4 around level 100, so there 1 level off often doesn't show). Earlier test data (you 27, mob 41, 15 to 23
   EXP) fits only a partner of 31–34; they were about 33.
 
 ## What stays unknown (and is said so)
@@ -69,9 +75,14 @@ drop data or pictures.
 Per kill with a known mob, `r` and multiplier `m` (`E' = E × m`): level part `0.8 r E'`, damage part `0.2 d E'`, bonus as read. Over a stretch:
 
 - `your damage = Σ d E' ÷ Σ E'`, with its margin from rounding and from kills with two possible mobs (calculate with both, show the span).
-- `same damage solo = Σ d E'`; `party gain = (Σ share + Σ bonus) ÷ Σ d E' − 1`. Not shown when your damage is under 5%: the ratio then means nothing.
+- `same damage solo = Σ d E'`; `party gain = (Σ share + Σ bonus) ÷ Σ d E' − 1`. Not shown when your damage may be under 5% (the low end of its range): the ratio then means nothing.
 - `d` outside 0–1 beyond rounding means a wrong mob, level or eligibility. Count these as misfits. **Over 5% misfits: show no party figures for the stretch, but the
   reason** ("Bo's level doesn't fit any more"). This is what keeps the stats honest.
+- Misfits alone miss a level that is typed too **high**: the band moves down, and only kills that were nearly all yours stick out at the top (you 40, partner 38
+  typed as 41, 200 EXP: 82–122 becomes 79–119). So a stretch is also refused when the lowest or highest amount piles up inside the band
+  instead of on its edge (mobs of 100 EXP or more only; smaller ones pile up by themselves).
+- Not in the margin, because EXP can't show it: a wrong level too small to be noticed (1 EXP is 2.5% of the damage on a 200 EXP mob), and someone outside the
+  party hitting your mobs, which looks like less damage by you.
 - Missed kills aren't filled in. The share of kills read is always shown.
 
 A stretch ends when someone joins, leaves, changes map, goes AFK or levels, or you level.
@@ -92,6 +103,13 @@ P1 and P3 can run at the same time. The rules in [tasks/README.md](tasks/README.
 set that fits, `Totals(kills)` as above. Test against `PartySimulator`, extended with real levels, AFK, sizes 2–6 and mobs of 10–400 EXP. Done when over 100 seeds the true damage
 share lies within the shown margin at least 95 times, each additive part adds up to the EXP received, and a level that is 3 off is reported as a misfit in a
 duo on 200 EXP mobs.
+
+*Built (2026-12-26):* `PartyShare` (`R`, `Band`, `Damage`, `Eligible`, `Totals`). Over sizes 2–6, mobs of 10–400 EXP, with and without an AFK member, and 5, 60 or 600 kills,
+the true damage share lay within the margin in 97–100 of 100 seeds. You 40, partner 38, 60 kills: 3 too low and 3 too high were both reported in 100 of 100. By the
+5% rule alone, 3 too high was reported in 98, but in only 36 when no kill was all yours; the pile-up rule finds the rest. Two limits no method gets round:
+- 3 too high can't be seen if you had some damage on every kill but never nearly all of it.
+- At high levels 3 off can round to the very same amounts on 200 EXP mobs (you 96, partner 122). With at most 30 levels between you this never happens while your
+  levels add up to 217 or less.
 
 **P2. Members.** The roster file, and `r` from known levels in place of `PlausibleR`; the estimate stays for unknown members and mixes with known ones. Include level changes.
 Done when the simulator shows no more wrong names than today for sizes 2–6 and fewer "X or Y", all `PartyKillTests` pass, and without
