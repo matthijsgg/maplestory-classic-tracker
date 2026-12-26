@@ -13,7 +13,7 @@ One brief per agent. Each can be handed over on its own: "do docs/tasks/01-perce
 
 The party stats have their own plan, with tasks P1–P5: [PARTY-STATS-PLAN.md](../PARTY-STATS-PLAN.md).
 
-Party stats: P1 to P4 are done; names and figures are still to be checked in a real party. P5 waits for a screenshot of the party window.
+Party stats: P1 to P4 are done; names and figures are still to be checked in a real party. P5 (read levels from the party window, and ask the player to open it) is decided and waits for a screenshot of that window.
 
 ## Rules for every task
 

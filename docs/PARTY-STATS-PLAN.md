@@ -62,7 +62,7 @@ The party panel under the minimap shows names and HP bars. We read only the bars
 
 1. **Who is there**: a small fingerprint of each name's pixels in the panel. The same picture is the same member, without having to read it. A name for
    display is shown only when its letters can be nothing else (never with an I or l in it); else the player types it.
-2. **Their level, first time**: read from the game's party window if it shows levels (*to be confirmed by a screenshot*). Else the player types it once
+2. **Their level, first time**: read from the game's party window, which shows levels (the owner, 2026-12-26); the player is asked to open it when one is missing. Or the player types it once
    per member. Until then, today's estimate is used, marked "≈".
 3. **Later**: remembered per member with the date. When the amounts stop fitting, the level is stale: the tracker looks which higher
    level fits, uses it as "≈" when only one does, and asks when several do. It never changes a typed level silently.
@@ -199,10 +199,21 @@ Session log: the optional field `party` (`SessionParty`): party size, kills, ran
 - **±** in a party of 3+ only from 120 kills with the same people and levels (at most 5% of the kills may lack that).
 - Working it out takes 20 to 60 ms for 6,000 kills, so it is kept for 5 s, and a minute while no kill is read.
 
-**P5. Party window.** Only if the screenshot shows levels there. Read when the window is open; never ask the player to open it more than once per new member.
+**P5. Party window. Decided (2026-12-26): it shows levels, and the player is asked to open it.** Waits only for a screenshot: where the names and levels
+are in it isn't known. Known from another project (mscw-battle-analysis): its title reads "PARTY LIST [2/6]".
+
+- **Asking:** when the level of someone on your map is missing, or no longer fits the kills, the HUD's party line says "open the party window" in place of
+  "type levels in MapleTracker". One look settles everyone in it. Ask again only for someone new or a level that stopped fitting. Typing stays possible.
+  Don't ask before the reader works: an instruction that does nothing is worse than typing.
+- **Reading** (`PartyWindowReader`): only while the window is open; two equal looks before a level counts, 1 to 250.
+- **Whose level:** the name in the window must be the same as a member's (`PartyNameReader.Compare`, if the window draws names in the same font; to be checked). Not
+  sure: no level, never the nearest name. Never by the order of the rows alone. Your own row must agree with the status bar's level, else nothing of that look is used.
+- **Which wins:** a level read replaces a typed or inferred one, with the date. Reading it never lowers a level that was read before without two more looks.
+- **Meanwhile:** the window may cover the party panel; then no presence is read, instead of a wrong one.
+- Names and levels stay in `party-members.json` as before.
 
 ## Needed from the owner
 
 1. A screenshot of the game's **party window**, and one of the party panel with a member away (the whole
-   window, as PNG). The first decides P5, the second shows whether P3 looks for names in the right place and colour.
+   window, as PNG). The first shows P5 where to read, the second shows whether P3 looks for names in the right place and colour.
 2. One recorded party session (10 minutes) with everyone's level written down: the real check of the formula, which so far rests on one duo with a partner level that was only roughly known.
