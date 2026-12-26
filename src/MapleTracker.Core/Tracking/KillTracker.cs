@@ -1,4 +1,5 @@
 using MapleTracker.Core.Parsing;
+using MapleTracker.Core.Party;
 
 namespace MapleTracker.Core.Tracking;
 
@@ -37,7 +38,22 @@ public enum KillRegime
 public sealed record PartyPanelState(int Members, int LitMembers)
 {
     public int LitOthers => Math.Max(0, LitMembers - 1);
+
+    /// <summary>Who the other rows are; null when that wasn't looked at. Without it, or without levels, only the counts are used.</summary>
+    public IReadOnlyList<PartyMemberState>? Others { get; init; }
+
+    /// <summary>Your level; null when not known for sure.</summary>
+    public int? YourLevel { get; init; }
+
+    /// <summary>Every lit row is recognised, so it is certain who is on the map.</summary>
+    internal bool Recognised => Others is null || Others.Count(m => m.Lit) == LitOthers && Others.All(m => !m.Lit || m.Id is not null);
 }
+
+/// <summary>Another party member as the panel shows them now.</summary>
+/// <param name="Id">The roster's id (<see cref="PartyRoster"/>); null when the row wasn't recognised this time.</param>
+/// <param name="Lit">On your map and channel.</param>
+/// <param name="Level">Null when not known.</param>
+public sealed record PartyMemberState(string? Id, bool Lit, int? Level);
 
 /// <summary>
 /// For the "solo / party" indicator. <see cref="Regime"/>: of the latest kills. <see cref="Members"/> and
@@ -257,6 +273,7 @@ public sealed class KillTracker(TimeProvider? time = null)
     private readonly LinkedList<DateTimeOffset> _barTimes = new(), _chunkTimes = new(); // bar gains; unexplained ones
 
     private PartyPanelState? _panel;
+    private PartyLevels? _levels; // of the lit members in _panel, when known
     private DateTimeOffset _panelAt = DateTimeOffset.MinValue;
     private bool _panelSeen;
     private long _bonusLinesRead;
@@ -309,6 +326,8 @@ public sealed class KillTracker(TimeProvider? time = null)
             Bonus = bonus, Partner = partner,
             BarExact = _barIsExact, LitOthers = PanelLitOthers(now), Members = PanelMembers(now), NoPanel = PanelAbsent(now),
         };
+        kill.LevelsUnread = kill.LitOthers is null || _panel is { Recognised: false };
+        if (!kill.LevelsUnread) kill.Levels = _levels;
         if (bonus is > 0 || partner) PartyProven(now);
         m.Kills.Add(kill);
         m.Amounts[exp] = m.Amounts.GetValueOrDefault(exp) + 1;
@@ -381,6 +400,8 @@ public sealed class KillTracker(TimeProvider? time = null)
     public void PartyPanel(PartyPanelState? state)
     {
         _panel = state;
+        if (state is null) _levels = null;
+        else if (state.Recognised) _levels = PartyLevels.From(state, _levels);
         _panelAt = _time.GetUtcNow();
         if (state is not null)
         {
@@ -403,6 +424,7 @@ public sealed class KillTracker(TimeProvider? time = null)
             node.Value.LitOthers = null;
             node.Value.Members = null;
             node.Value.NoPanel = false;
+            node.Value.LevelsUnread = true;
             node.Value.Owner.Dirty = true;
         }
     }
@@ -865,6 +887,24 @@ public sealed class KillTracker(TimeProvider? time = null)
         KillRegimes.Classify(m.Kills, trustNoBonusLines: _bonusLinesRead > 0);
     }
 
+    /// <summary>
+    /// The stretches of party kills with every level known, oldest first (<see cref="PartyStretch"/>). Works through all
+    /// kills: for showing and saving, not for every reading.
+    /// </summary>
+    public IReadOnlyList<PartyStretch> PartyStretches(Func<string, IReadOnlyList<MobInfo>?>? mobsForMap)
+    {
+        Settle(_time.GetUtcNow());
+        var stretches = new List<PartyStretch>();
+        foreach (var m in _maps.Values)
+        {
+            Classify(m);
+            if (m.Kills.All(k => k.Levels is null)) continue;
+            if (MobsFor(m, m.Name == UnknownMap ? null : mobsForMap?.Invoke(m.Name), out _) is { } mobs)
+                stretches.AddRange(PartyStretch.Of(m.Name, m.Kills, mobs));
+        }
+        return stretches.OrderBy(s => s.From).ToList();
+    }
+
     private static string MapKey(string? map) => string.IsNullOrWhiteSpace(map) ? UnknownMap : map.Trim();
 
     private MapKills Map(string? map)
@@ -928,6 +968,13 @@ internal sealed class KillRecord(KillTracker.MapKills owner, DateTimeOffset at, 
 
     /// <summary>The panel was looked for at the kill and not found: no party, unless a bonus line proves otherwise.</summary>
     public bool NoPanel { get; set; }
+
+    /// <summary>The levels on the map at the kill; null when not all were known. Filled in by <see cref="KillRegimes"/> for unread ones.</summary>
+    public PartyLevels? Levels { get; set; }
+
+    /// <summary>The panel wasn't read, or a row wasn't recognised: who was there isn't known.</summary>
+    public bool LevelsUnread { get; set; }
+
     public KillRegime Regime { get; set; }
     public int Episode { get; set; }
     public long Total => Amount + (Bonus ?? 0);

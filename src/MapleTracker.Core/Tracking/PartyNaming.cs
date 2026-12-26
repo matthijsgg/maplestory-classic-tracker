@@ -1,3 +1,5 @@
+using MapleTracker.Core.Party;
+
 namespace MapleTracker.Core.Tracking;
 
 /// <summary>
@@ -15,6 +17,8 @@ namespace MapleTracker.Core.Tracking;
 /// small shares, kills where you did some damage repeat too.)
 /// Shares under <see cref="SmallShare"/> EXP are named against bands one EXP wider at each end: rounding moves such small
 /// bands' edges by a whole EXP (a party of 4 or more gives shares of a few EXP).
+/// With every lit member's level known (<see cref="PartyLevels"/>) r isn't estimated: every set of them can have been
+/// eligible, and a mob fits when it does with any. Kills no set explains (a level is wrong) are named from the estimate.
 /// A kill is named when one mob's band holds it, "X or Y" for two, else not at all. Never one picked at random.</item>
 /// </list>
 /// </summary>
@@ -67,6 +71,12 @@ internal static class PartyNaming
                      .GroupBy(i => kills[i].Episode))
         {
             var indexes = episode.ToList();
+            var levels = kills[indexes[0]].Levels; // the same for the whole episode
+            if (levels is not null)
+            {
+                indexes = NameByLevels(indexes, levels);
+                if (indexes.Count == 0) continue;
+            }
             var partners = indexes.Where(i => kills[i].Partner).Select(i => kills[i].Amount).ToHashSet();
             var rs = PlausibleR(indexes.Select(i => kills[i].Amount).ToList(), mobs, best, partners.Count > 0 ? partners : null);
             foreach (var i in indexes)
@@ -82,6 +92,26 @@ internal static class PartyNaming
             }
         }
         return (names.ToList(), best);
+
+        // Names the kills the levels explain; returns the others.
+        List<int> NameByLevels(List<int> indexes, PartyLevels levels)
+        {
+            var sets = levels.Eligible(indexes.Select(i => kills[i].Amount).ToList(), mobs.Select(m => m.Exp * best).ToList(), levelled: true);
+            var byAmount = indexes.Select(i => kills[i].Amount).Distinct()
+                .ToDictionary(a => a, a => mobs.Where(m => levels.CanGive(a, m.Exp * best)).ToList());
+            var rest = new List<int>();
+            foreach (var (i, set) in indexes.Zip(sets))
+            {
+                if (set == 0 || byAmount[kills[i].Amount].Count == 0)
+                {
+                    rest.Add(i);
+                    continue;
+                }
+                var mob = Fitting(byAmount[kills[i].Amount]);
+                names[i] = (mob, mob is not null);
+            }
+            return rest;
+        }
     }
 
     /// <summary>

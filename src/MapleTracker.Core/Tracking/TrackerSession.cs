@@ -1,6 +1,7 @@
 using MapleTracker.Core.GameData;
 using MapleTracker.Core.Settings;
 using MapleTracker.Core.Parsing;
+using MapleTracker.Core.Party;
 using MapleTracker.Core.Pricing;
 
 namespace MapleTracker.Core.Tracking;
@@ -398,9 +399,28 @@ public sealed class TrackerSession
     /// The party panel under the minimap: its rows and how many have a lit HP bar (you included). Null members:
     /// looked for and not found, which means you are not in a party.
     /// </summary>
-    public void FeedPartyPanel(int? members, int litMembers = 0)
+    /// <param name="others">Who the other rows are (<see cref="PartyRoster.Resolve"/>), without you; null when not looked at.</param>
+    public void FeedPartyPanel(int? members, int litMembers = 0, IReadOnlyList<PartyMemberState>? others = null)
     {
-        lock (_lock) Kills.PartyPanel(members is { } n ? new PartyPanelState(n, litMembers) : null);
+        lock (_lock)
+        {
+            Kills.PartyPanel(members is { } n
+                ? new PartyPanelState(n, litMembers) { Others = others, YourLevel = Level?.Trusted }
+                : null);
+        }
+    }
+
+    /// <summary>The stretches of party kills with known levels (<see cref="KillTracker.PartyStretches"/>). Not part of the
+    /// snapshot, so that ids and levels can't end up in saved sessions.</summary>
+    public IReadOnlyList<PartyStretch> PartyStretches()
+    {
+        lock (_lock) return Kills.PartyStretches(MobsForMap);
+    }
+
+    /// <summary>Whether the levels used now still fit the kills, for <see cref="PartyRoster.Apply"/>; null when there is nothing to say.</summary>
+    public PartyLevelCheck? CheckPartyLevels()
+    {
+        lock (_lock) return PartyLevelCheck.Of(Kills.PartyStretches(MobsForMap).LastOrDefault());
     }
 
     /// <summary>The last kills read, as classified now: "Exp 40+4 shared" (diagnostics).</summary>
