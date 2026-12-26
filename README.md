@@ -35,8 +35,10 @@ Requires Windows 10/11, the .NET 10 SDK, and the game in **windowed** mode. An o
 exclusive fullscreen.
 
 **1366×768 reads best.** The game's 1920×1080 mode draws the same 1366×768 picture and stretches it to fill the
-window, which blurs all text. The tracker shrinks what it copies back to 1366×768 before reading, so it works
-there too, but the pickup log reads less well (about 3 in 4 lines a 1366×768 window gives).
+window, which blurs all text. The tracker brings what it copies back to 1366×768 before reading. It checks on the
+status bar whether the stretch can be undone exactly; then it reads the game's own pixels, also in other window shapes
+such as 1920×1200 (not yet confirmed in live play). Otherwise (for example with "Filter Applied") it averages the
+window down, and the pickup log reads less well (about 3 in 4 lines a 1366×768 window gives).
 
 ```
 dotnet run --project src/MapleTracker.App
@@ -293,7 +295,8 @@ dotnet test
   - `read <image>` runs every reader.
   - `stretch <screenshot.png>` says whether the game's stretch can be undone exactly in a raw screenshot (a
     diagnostics `raw-*.png`, or Alt+PrtSc with the title bar on it), what is left over, and what the app would do.
-    `--save <out.png>` writes the picture as the app would read it; `read <out.png>` then runs the readers on that.
+    `--save <out.png>` writes the picture as the app would read it; `read <out.png>` then runs the readers on that. Diagnostics frames
+    from a "solved" window aren't blurred: give the commands that read the pickup log `--no-stretch` for them.
   - `build <manifest> <out.json>` rebuilds the digit templates (`tools/MapleTracker.Calibrate/status-font.manifest.json`).
   - `score [--margin <m>]` scores the glyph reader, to compare a change with what it replaces: right, unknown
     (`?`) and wrong characters of the live glyphs in the font files (each read without its own screenshot's

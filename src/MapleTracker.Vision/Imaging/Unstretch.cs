@@ -329,8 +329,8 @@ public static class Unstretch
 public readonly record struct StretchFit(double? Horizontal, double? Vertical)
 {
     /// <summary>
-    /// The most that may be left over. Real windows: 0.2–0.3. Seen when it is not a plain bilinear stretch: 3.2–3.7 with
-    /// the game's "Filter Applied".
+    /// The most that may be left over. Real windows: 0.2–0.3. Seen when it is not a plain bilinear stretch: 3.3–3.7 with
+    /// the game's "Filter Applied", and 2.4–3.5 for a real status bar stretched with a bicubic filter.
     /// </summary>
     public const double Limit = 1.0;
 
