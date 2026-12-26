@@ -170,10 +170,11 @@ version, the small download for installed copies. Tags must be plain versions (`
   and profit/h in the panels are over the last 5 minutes played (fast, but one good drop makes them jump), the last
   hour played (steadier; the whole session until an hour has been played) or the whole session. The panels say which
   ("EXP/h · 1 h"); the stats window lists all three. Idle time and time with the game not in front never count.
-- **Item names and values on hover**: point at an item in the Drops panel to see its name, how many, what they're
-  worth, and the NPC and Free Market price of one; on "+N", the items behind it. The panels stay click-through:
-  MapleTracker only looks where the cursor is (ten times a second, while the Drops panel is shown) and draws a small
-  box beside it. Clicks still go to the game.
+- **Item names and values on hover**: point at an item in the HUD's drops (icons or list) or in the Drops panel to see its
+  name, how many, what they're worth, and the NPC and Free Market price of one; on "+N more", the items behind it; in the
+  HUD, on the "?" of unidentified drops, what they were read as. Not while the HUD is folded or being moved. The panels
+  stay click-through: MapleTracker only looks where the cursor is (ten times a second, while the drops are shown) and
+  draws a small box beside it. Clicks still go to the game.
 - **Stream view** (*Display* → *Stream view*, off by default): writes the chosen sections' lines to
   `stream.txt` and `stream.html` in the data folder's `stream` folder once a second, for OBS. Use `stream.html` as a
   Browser source (local file; `?row` for one line, `?size=20`, `?bare`) or `stream.txt` as a Text source read from a

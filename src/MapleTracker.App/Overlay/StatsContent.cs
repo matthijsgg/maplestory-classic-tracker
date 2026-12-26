@@ -288,7 +288,7 @@ internal static class StatsContent
             : "–";
         var soFar = s.Profit.Profit;
         var mesoRate = rate.Mesos is > 0 and var mr && s.PlayTime >= ExpTracker.MinRateTime ? Format.Compact(mr) + "/h" : "";
-        var items = drops.Rows.Select(r => new HudItem(r.Item, r.Count, r.Added, extras.Icons?.Invoke(r.Item))).ToList();
+        var items = drops.Rows.Select(r => new HudItem(r.Item, r.Count, r.Added, extras.Icons?.Invoke(r.Item), DropDetail(r.Line))).ToList();
         return new HudModel(
             ExpLabel: w == RateWindow.Recent ? "EXP / HOUR" : $"EXP / HOUR · {RateSet.Label(w).ToUpperInvariant()}",
             ExpRate: rate.Exp is > 0 and var e ? Format.Compact(e) : "–",
@@ -303,7 +303,9 @@ internal static class StatsContent
             Idle: idle,
             Status: status is { State: not EngineState.Reading } st ? st.Detail : null,
             Drops: drops,
-            Items: items);
+            Items: items,
+            HiddenHover: HiddenHover(drops.Hidden),
+            UnidentifiedHover: new DropHoverInfo("Unidentified", UnidentifiedDetail(drops.Readings)));
     }
 
     public const string NotCountedTip = "Not counted: Remove consumables from profit is on.";
@@ -333,11 +335,28 @@ internal static class StatsContent
             var n = unknown.Sum(d => d.Count);
             rows.Add(StatRow.Note($"+ {Format.Number(n)} unidentified") with
             {
-                Detail = "Picked up, but the name couldn't be read for certain. Read as:\n" +
-                         string.Join("\n", unknown.Take(12).Select(d => $"{d.Count}× {d.Item}")) + (unknown.Count > 12 ? $"\n+{unknown.Count - 12} more" : ""),
+                Detail = string.Join("\n", UnidentifiedDetail(unknown)),
             });
         }
         return rows;
+    }
+
+    /// <summary>The most lines a hover box lists; the rest is one "+N more" line.</summary>
+    private const int MaxHoverLines = 12;
+
+    /// <summary>What hovering the unidentified drops shows: why they have no name, and what they were read as.</summary>
+    private static IReadOnlyList<string> UnidentifiedDetail(IReadOnlyList<DropLine> readings) =>
+        ["Picked up, but the name couldn't be read for certain. Read as:", .. Listed(readings, d => $"{d.Count}× {d.Item}")];
+
+    /// <summary>What hovering the HUD's "+N more" shows: the items it stands for, "Snail Shell · 5 picked up · worth 25".</summary>
+    private static DropHoverInfo HiddenHover(IReadOnlyList<DropLine> hidden) =>
+        new($"{hidden.Count} more item{(hidden.Count == 1 ? "" : "s")}", Listed(hidden, d => $"{d.Item} · {DropDetail(d)[0]}"));
+
+    private static List<string> Listed(IReadOnlyList<DropLine> lines, Func<DropLine, string> text)
+    {
+        var list = lines.Take(MaxHoverLines).Select(text).ToList();
+        if (lines.Count > MaxHoverLines) list.Add($"+{lines.Count - MaxHoverLines} more");
+        return list;
     }
 
     /// <summary>
