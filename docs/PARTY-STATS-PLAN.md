@@ -83,6 +83,8 @@ Per kill with a known mob, `r` and multiplier `m` (`E' = E × m`): level part `0
   instead of on its edge (mobs of 100 EXP or more only; smaller ones pile up by themselves).
 - Not in the margin, because EXP can't show it: a wrong level too small to be noticed (1 EXP is 2.5% of the damage on a 200 EXP mob), and someone outside the
   party hitting your mobs, which looks like less damage by you.
+- **Someone AFK for a while may leave no trace** (see P2), so in a party of 3+ each kill counts with every set of members it can have had. That makes the
+  range honest, and wide: often 30–70 points with mixed mobs.
 - Missed kills aren't filled in. The share of kills read is always shown.
 
 A stretch ends when someone joins, leaves, changes map, goes AFK or levels, or you level.
@@ -141,12 +143,36 @@ pass, and without levels nothing changes. (First version: "and fewer X or Y". Th
   player is asked. In a party of 3+ any member can be the one, so there it nearly always asks. With 10–42 EXP mobs a few levels don't show at all (nor do they change names).
   In 1,800 runs with right levels there were 2 false alarms (party of 4, mixed mobs), and a wrong level was only inferred once in 9,000 other runs, for a level typed too high.
 
+*Margins with AFK members (P2b, 2026-12-26).* With one member AFK for 20 of every 60 kills, the true damage lay outside the range far too often. Two causes: kills just before
+or after the change, counted in the neighbouring stretch, and breaks inside a stretch that never showed, because the kills also fit the other set. On mixed mobs the second
+was about two thirds of the misses. Now `PartyStretch` gives each kill every r it can have had: from the 20 kills around it, or from any 5 in a row that a set explains
+(a break of 5 kills or more is allowed for, a shorter one can leave the figure a little off). No kills are left out. Use `PartyStretch.Totals()`.
+
+Also new: an amount that piles up is no longer taken for damage that would have spread over the amounts beside it. Simulated: you 40, others 38, 43, 47, 33, 36; 200 kills, 35% without
+your damage, 10% all yours; 60 seeds. True share inside the range, and the width of the range in points, before → after:
+
+| Members | Mobs 24/41/88/150 | 24/41/88/150, AFK | 120/200 | 120/200, AFK | only 200 | only 200, AFK |
+|---|---|---|---|---|---|---|
+| 2 | 100%, 2.7 → 2.7 | | 100%, 0.9 → 0.9 | | 100%, 0.8 → 0.8 | |
+| 3 | 100%, 28 → 47 | 63% → 100%, 20 → 50 | 100%, 27 → 22 | 67% → 100%, 20 → 32 | 100%, 0.9 → 1.8 | 29% → 99.7%, 1.2 → 7.6 |
+| 4 | 100%, 31 → 52 | 87% → 100%, 22 → 61 | 100%, 29 → 28 | 97% → 100%, 24 → 40 | 100%, 0.8 → 4.0 | 30% → 99.6%, 1.0 → 8.9 |
+| 5 | 100%, 44 → 70 | 100%, 38 → 72 | 100%, 28 → 35 | 99% → 100%, 26 → 42 | 100%, 1.0 → 5.5 | 38% → 99.6%, 1.1 → 8.6 |
+| 6 | 100%, 42 → 72 | 100%, 40 → 75 | 100%, 27 → 33 | 100%, 25 → 41 | 100%, 0.9 → 6.0 | 43% → 100%, 1.1 → 8.8 |
+
+- **It can't honestly be narrow in a party of 3+ with several kinds of mobs.** The pile rule alone would take 2–13 points off the ranges without AFK, but allowing for unseen AFK adds more
+  than that in most cases. Taking the mix of mobs from the certain kills would narrow it further, but only by assuming you do the same damage to every kind of mob.
+- Over 539 setups (7 mob lists, uneven mixes, 7 ways of dealing damage, regular and irregular AFK; 200 seeds each) all but one held in at least 95%; the exception had 94.5%, at most 0.9 points off.
+  The 5 kills were chosen on these same setups (20 and 10 gave under 95% in 22 and 9 of them).
+- **Assumed: your part of the damage varies from kill to kill.** If it is nearly the same on every kill (within 0.02), the range can be wrong, by up to about 40 points in a party of 3+. That was
+  already so for some setups before; the pile rule adds a few. Spread over 0.05 or more it held.
+
 **P3. Recognition.** From each `PartyPanelRow`, cut the name, make it independent of the background (the map shows through) and of grey (member away),
 and compare. Unsure is "unknown", never the nearest. Done when the same name matches over different backgrounds, lit and grey, and similar names (Bo / B0) don't.
 Test with drawn names; real screenshots locally only, never committed.
 
 **P4. Display.** One party line in the HUD ("Party ≈+21% · you ≈41%"), the full block in the window, per stretch in the history. Levels are typed where the member is listed.
-Session log: optional fields, without names (`level` only). Done when a solo player sees nothing new and every figure has its "≈" or margin.
+Session log: optional fields, without names (`level` only). In a party of 3+ show your damage as a range ("you 25–55%"), never as its middle, and
+nothing when it is too wide to say much (suggestion: over 40 points). The single "≈41%" is for ranges up to about 10 points: duos, and maps with one kind of mob. Done when a solo player sees nothing new and every figure has its "≈" or margin.
 
 **P5. Party window.** Only if the screenshot shows levels there. Read when the window is open; never ask the player to open it more than once per new member.
 
