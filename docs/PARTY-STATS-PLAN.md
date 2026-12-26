@@ -110,6 +110,9 @@ the true damage share lay within the margin in 97–100 of 100 seeds. You 40, pa
 - 3 too high can't be seen if you had some damage on every kill but never nearly all of it.
 - At high levels 3 off can round to the very same amounts on 200 EXP mobs (you 96, partner 122). With at most 30 levels between you this never happens while your
   levels add up to 217 or less.
+- In bigger parties one wrong level shows later. Checked with a separate simulation (mobs of 41, 100 and 200 EXP, 200 runs; you 40, others 38, 43 and 47):
+  with one level 3 off, figures were still shown in 12–22% of the runs at 60 kills, 1–5% at 120 and none at 300. They were then about 2–3 points off, at worst
+  5, and mostly outside the margin. 1 off is never reported there and costs under 1 point. **For P4:** in a party of 3+, mark the figure "≈" without a ± until about 120 kills.
 
 **P2. Members.** The roster file, and `r` from known levels in place of `PlausibleR`; the estimate stays for unknown members and mixes with known ones. Include level changes.
 Done when the simulator shows no more wrong names than today for sizes 2–6 and fewer "X or Y", all `PartyKillTests` pass, and without
