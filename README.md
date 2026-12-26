@@ -235,7 +235,7 @@ version, the small download for installed copies. Tags must be plain versions (`
   size and what it gave. You see it first and choose what is on it; then *Copy* or *Save as PNG*. MapleTracker draws it from its own
   numbers, so it is no screenshot: no character or party names or levels of others, no chat, no clock time, and nothing
   hidden in the file. The date is only on it if you tick it. What isn't known is left out, and "≈" stays. For a saved session,
-  what the drops are worth is at today's prices; profit is as counted when it was saved. Nothing is uploaded.
+  what the drops are worth is at today's prices; profit is as counted when it was saved. A small line credits maplestory.io and Cozy Markets when their data is on it. Nothing is uploaded.
 - **Goals** (kept in `goals.json`): gain *X* EXP, finish this level, reach *X*% of it, reach level *N*, or a meso
   "worth" (mesos + items looted at NPC, FM or the better price − potions; items can be left out). They add up over
   sessions and restarts unless *Count only this session*, show progress and an ETA (paused while idle) on the

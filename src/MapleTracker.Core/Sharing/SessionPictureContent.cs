@@ -1,4 +1,5 @@
 using System.Globalization;
+using MapleTracker.Core.CozyMarkets;
 using MapleTracker.Core.Display;
 using MapleTracker.Core.Parsing;
 using MapleTracker.Core.Party;
@@ -67,6 +68,9 @@ public sealed record SessionPictureContent
     /// <summary>The party in <see cref="PartyText"/>'s words; null without figures.</summary>
     public IReadOnlyList<string>? Party { get; init; }
 
+    /// <summary>Whose data is on it: "Game data: maplestory.io · Prices from Cozy Markets"; null when neither is.</summary>
+    public string? Credit { get; init; }
+
     /// <param name="zone">For the date.</param>
     public static SessionPictureContent From(PictureSession session, PictureItems items, SessionPictureSettings show, TimeZoneInfo zone)
     {
@@ -74,16 +78,34 @@ public sealed record SessionPictureContent
         var (map, lastMapOnly, more) = MainMap(r);
         var split = map is null ? default : DisplayText.SplitMap(map);
         var region = string.Join(" · ", new[] { lastMapOnly ? "Last map" : null, split.Region }.OfType<string>());
+        var figures = FiguresOf(session, items, show);
+        var drops = show.Drops ? DropsOf(session, items) : null;
         return new SessionPictureContent
         {
             Map = show.Map ? split.Name : null,
             Region = show.Map && map is not null && region.Length > 0 ? region : null,
             MoreMaps = show.Map && more > 0 ? $"+ {more} more map{(more == 1 ? "" : "s")}" : null,
             Facts = FactsOf(r, show, zone),
-            Figures = FiguresOf(session, items, show),
-            Drops = show.Drops ? DropsOf(session, items) : null,
+            Figures = figures,
+            Drops = drops,
+            Credit = CreditFor(r, items, figures.Any(f => f.Id == "profit"), drops),
             Party = show.Party && r.Party is { } party ? PartyText.Picture(party) : null,
         };
+    }
+
+    /// <summary>
+    /// Both sources are credited wherever their data shows, and a picture leaves the app. Prices count when they are in the profit or in a
+    /// drop's value; for a saved session that is by today's prices, since it doesn't keep where they came from.
+    /// </summary>
+    private static string? CreditFor(SessionRecord r, PictureItems items, bool profit, PictureDrops? drops)
+    {
+        var valued = Named(r).Where(d => profit || drops?.Items.Any(i => i.Item == d.Key) == true).ToList();
+        var gameData = drops?.Items.Any(d => d.Icon is not null) == true || valued.Any(d => items.Prices.Get(d.Key)?.Source == PriceSource.GameData);
+        var market = valued.Any(d => items.Prices.OnlineFmSource(d.Key)?.StartsWith("Cozy Markets", StringComparison.Ordinal) == true &&
+            Worth(d.Key, d.Value, items) is { Counted: true, Value: { AtNpcForLackOfFm: false, Amount: { } amount } } &&
+            amount == items.Prices.Get(d.Key)!.FreeMarketPrice * d.Value);
+        var credit = string.Join(" · ", new[] { gameData ? "Game data: maplestory.io" : null, market ? CozyMarketsClient.Attribution : null }.OfType<string>());
+        return credit.Length > 0 ? credit : null;
     }
 
     /// <summary>Which of the check boxes change anything for this session. The date always does.</summary>

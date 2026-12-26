@@ -33,6 +33,8 @@ so it fits in the real font; the test lays out every case with narrow to very wi
 - **Size:** Discord shows a picture about 550 × 350, so the figures are large and the drops are next to them, which keeps the picture
   low. One or two drops go under the figures instead.
 - **Icons** are drawn at 2× (1× for large ones), never in between. One that isn't there yet takes no space, and is filled in when it arrives.
+- **Credit:** one small line at the bottom, only for the sources used: "Game data: maplestory.io" (icons, NPC prices) and "Prices from Cozy Markets"
+  (their terms ask for it).
 - **Clipboard:** a bitmap and a "PNG" stream, as programs differ in what they take.
 
 ## To check on Windows

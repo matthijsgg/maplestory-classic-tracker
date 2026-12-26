@@ -90,6 +90,12 @@ public static class SessionPictureLayout
         if (c.Party is { Count: > 0 } party) y = Party(p, party, y);
 
         var end = c.Drops is null && c.Figures.Count == 0 && c.Party is null ? y - 30 : y - Gap;
+        if (c.Credit is { } credit)
+        {
+            end += 34;
+            p.Text(credit, Margin, end, 22, false, PictureColor.TextDim, Inner);
+            end += 6;
+        }
         return new SessionPicture(Width, (int)Math.Ceiling(end + Margin), p.Elements,
             c.Drops?.Items.Where(d => d.Icon is null).Select(d => d.Item).ToList() ?? []);
     }

@@ -61,6 +61,9 @@ public sealed class PriceBook
         return $"{fm.Source} · {(days <= 0 ? "today" : days == 1 ? "1 day ago" : $"{days} days ago")}";
     }
 
+    /// <summary>The online source of the item's FM price; null when it has none, or one typed in.</summary>
+    public string? OnlineFmSource(string item) => Own(item.Trim())?.FreeMarketPrice is null ? OnlineFm(item)?.Source : null;
+
     private FmPrice? OnlineFm(string item) =>
         FreeMarket is { } fm && GameData?.Item(item) is { } known ? fm.Get(known.Id) : null;
 

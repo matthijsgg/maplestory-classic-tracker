@@ -148,4 +148,23 @@ public sealed class ItemValuationTests : IDisposable
             File.Delete(path);
         }
     }
+
+    [Fact]
+    public void A_session_picture_credits_the_sources_it_uses_and_no_others()
+    {
+        string? Credit(string item, bool icon, bool drops = true) => Sharing.SessionPictureContent.From(
+            new Sharing.PictureSession(new Tracking.SessionRecord { PlayMinutes = 10, Drops = new() { [item] = 2 } }),
+            new Sharing.PictureItems(_prices, _profit, _ => icon ? new Sharing.IconSize(30, 30) : null),
+            new SessionPictureSettings { Drops = drops }, TimeZoneInfo.Utc).Credit;
+
+        _prices.FreeMarket!.Add([new FmPrice(1302000, 90_000, "Cozy Markets (Zenith)", _time.GetUtcNow()),
+            new FmPrice(4000001, 90_000, "Cozy Markets (Zenith)", _time.GetUtcNow())]);
+        Assert.Equal("Game data: maplestory.io · Prices from Cozy Markets", Credit("Sword", icon: true));
+        Assert.Equal("Prices from Cozy Markets", Credit("Sword", icon: false));
+        Assert.Equal("Game data: maplestory.io", Credit("Snail Shell", icon: true)); // valued at NPC: its FM price isn't used
+        Assert.Null(Credit("Sword", icon: true, drops: false)); // neither drops nor profit on it
+
+        _prices.Set(new ItemPrice("Sword", null, null, 80_000, PriceSource.Manual));
+        Assert.Null(Credit("Sword", icon: false)); // typed in by the player
+    }
 }
