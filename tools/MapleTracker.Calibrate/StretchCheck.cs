@@ -34,7 +34,21 @@ internal static class StretchCheck
 
     /// <summary>The picture the game drew, brought back the way the app does for this view.</summary>
     public static Frame Picture(Frame window, GameView view) =>
-        view.Solved ? Unstretch.Recover(window, view.Width, view.Height) : GameView.ShrinkWindowFrame(window);
+        view.Solved ? Unstretch.Recover(window, view.Width, view.Height)
+        : view.Doubled ? ImageOps.Halve(window)
+        : view.IsStretched ? GameView.ShrinkWindowFrame(window) : window;
+
+    /// <summary>
+    /// A screenshot of the game window (or a diagnostics frame, which has the size the game draws at) as the other commands read it:
+    /// with UI Size "Ideal" at its own size, else a stretched one averaged down.
+    /// </summary>
+    public static Frame AsRead(Frame window) =>
+        UiLook.At(window.Width, window.Height, StretchChooser.Candidates(window.Width, window.Height), window.Crop).Display switch
+        {
+            UiDisplay.Ideal1x => window,
+            UiDisplay.Ideal2x => ImageOps.Halve(window),
+            _ => GameView.ShrinkWindowFrame(window),
+        };
 
     /// <summary>
     /// The game's window in a screenshot, and how the app would undo its stretch; prints what was found and why. Null when the
@@ -83,17 +97,42 @@ internal static class StretchCheck
             Console.WriteLine($"Residual:   {fit} horizontal/vertical if drawn at {drawn.Width}x{drawn.Height} " +
                               $"(limit {StretchFit.Limit:0.0}): {(fit.Fits switch { true => "fits", false => "doesn't fit", _ => "can't tell" })}");
 
+        // What tells the other display settings apart.
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        var look = UiLook.At(w, h, candidates, window.Crop);
+        var took = clock.Elapsed.TotalMilliseconds;
+        Console.WriteLine($"Blocks:     {UiLook.IsDoubled(w, h, window.Crop) switch
+        {
+            true => "the status bar is made of 2x2 blocks (Ideal at 2x)",
+            null => "part of the status bar is made of 2x2 blocks: is something over the rest?",
+            _ => "no 2x2 blocks",
+        }}");
+        Console.WriteLine($"Level:      at 1x {Level(new GameView(new PixelRect(0, 0, w, h), w, h))}, " +
+                          $"at the Default size {Level(new GameView(new PixelRect(0, 0, w, h), candidates[^1].Width, candidates[^1].Height))}");
+        Console.WriteLine("White:      " + (UiLook.WhiteShare(w, h, (double)h / candidates[^1].Height, window.Crop) is { } white
+            ? FormattableString.Invariant($"{100 * white:0.00}% around the status bar's labels at the Default size (filter: over {100 * UiLook.FilteredWhite:0.0}%; ") +
+              "means something only when no stretch fits and the level is seen at the Default size)"
+            : "something white is over the status bar's labels, or it isn't there"));
+        Console.WriteLine($"Look:       {look.Display?.ToString() ?? "can't tell"} ({took:0} ms, the first one)");
+
         // The app's own decision, over as many checks as it takes.
         var chooser = new StretchChooser();
         var client = new PixelRect(0, 0, w, h);
         for (var k = 0; k < StretchChooser.Agreeing; k++)
             chooser.Update(client, DateTimeOffset.UnixEpoch + k * StretchChooser.WhileDeciding, window.Crop);
         var view = chooser.View(client);
+        Console.WriteLine($"Mode:       {(chooser.Decided ? chooser.Display.ToString() : "not decided")}");
         Console.WriteLine($"Choice:     {chooser.Describe()}");
         Console.WriteLine(view.Solved ? "            The stretch is undone exactly; the normal readers read it."
+            : view.Doubled ? "            One pixel of every 2x2 block; the normal readers read it."
             : view.IsStretched ? "            Averaged down and read as blurred text, as before."
             : "            Read at the window's own size, as before.");
+        if (chooser.Display == UiDisplay.Filtered) Console.WriteLine("            " + FilterNotice.Text);
         return (window, view);
+
+        string Level(GameView v) => UiLook.LevelAt(v, window.Crop) is { } level
+            ? level.Level is { } n ? $"reads {n}" : $"{level.Boxes} boxes"
+            : "not seen";
     }
 
     private static (int W, int H) Guess(Frame shot)

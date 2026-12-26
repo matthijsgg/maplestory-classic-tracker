@@ -6,7 +6,7 @@ One brief per agent. Each can be handed over on its own: "do docs/tasks/01-perce
 |---|---|---|---|
 | [01](01-percent-only-exp.md) | EXP from level 57, where the bar shows only a percentage | **done**; a real level 57+ bar still to be checked | |
 | [02](02-undo-the-stretch.md) | Stretched windows: undo the stretch exactly, and more window shapes | **done**; the owner's own window still to be checked | |
-| [03](03-ui-size-and-filter.md) | UI Size "Ideal" and "Filter Applied": recognise and handle | now; needs screenshots to confirm | none |
+| [03](03-ui-size-and-filter.md) | UI Size "Ideal" and "Filter Applied": recognise and handle | **done**; screenshots of "Ideal" and "Filter Applied" still needed to confirm | |
 | [04](04-hud-item-hover.md) | Item names and prices on hover, in the HUD | **done**; to be tried on Windows | |
 | 05 | Drop rates, collected locally: **done** in pull request #39 (`DropLog`, `DropRates`) | | |
 | [06](06-drop-sharing.md) | Drop rates: sharing among players | after the owner's decisions | none |

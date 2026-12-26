@@ -27,7 +27,9 @@ public enum EngineState
     Reading,
 }
 
-public sealed record EngineStatus(EngineState State, GameWindowState? Window, string Detail);
+/// <param name="Display">How the game shows itself in its window; null while that isn't known.</param>
+/// <param name="Advice">A line for the user about what keeps the tracker from reading (<see cref="FilterNotice"/>); null: nothing known.</param>
+public sealed record EngineStatus(EngineState State, GameWindowState? Window, string Detail, UiDisplay? Display = null, string? Advice = null);
 
 /// <summary>What the readers saw, for the local diagnostics log. Only produced while diagnostics are on.</summary>
 public sealed record EngineDiagnostics(
@@ -50,6 +52,7 @@ public sealed record EngineDiagnostics(
     IReadOnlyDictionary<string, long>? QuickSlotsUsed = null,
     string? StretchedFrom = null, // the window's size when the game stretches its picture to fill it
     string? Stretch = null, // how the stretch is undone, and what that leaves over (StretchChooser.Describe)
+    string? Display = null, // the display setting seen (UiDisplay), or "Deciding"
     string? RawLevel = null,
     string? PartyPanel = null, // "2 rows, 1 lit", "none", or null when not read
     IReadOnlyList<string>? QuickSlotItems = null, // "r0c3 Meat", or "r1c3 ? (closest Lemon 31.2)"
@@ -123,8 +126,10 @@ public sealed class TrackerEngine
     private DateTimeOffset _lastFind = DateTimeOffset.MinValue, _lastStatusOk;
     private (int W, int H) _frameSize, _windowSize; // the size the game draws at, and its window's size
     private StretchModel? _stretch; // how the game blurs its picture when it stretches it; null when it doesn't, or when that is undone
-    private readonly StretchChooser _chooser = new(); // whether the stretch can be undone exactly
-    private readonly HashSet<(int W, int H)> _rawSaved = new(); // window sizes with a raw diagnostics frame since the start
+    private readonly StretchChooser _chooser = new(); // how the game shows itself in the window, and so how that is captured
+    private readonly FilterNotice _filterNotice = new();
+    private bool _logRead; // a line of the pickup log was read in this check
+    private readonly HashSet<(int W, int H, UiDisplay?)> _rawSaved = new(); // what a raw diagnostics frame was saved of since the start
     private readonly StretchedCountCache _countCache = new();
     private StatusBarReading? _lastReading;
 
@@ -237,6 +242,19 @@ public sealed class TrackerEngine
 
     private async Task<EngineStatus> TickAsync()
     {
+        _logRead = false;
+        var status = await ReadAsync();
+        if (status.State is EngineState.NoGame or EngineState.Paused) return status;
+        var percent = status.State == EngineState.Reading && _lastReading is { HasExp: true } r ? r.ExpPercent : null;
+        return status with
+        {
+            Display = _chooser.Decided ? _chooser.Display : null,
+            Advice = _filterNotice.Update(_time.GetUtcNow(), _chooser.FilterSeen, percent, _logRead),
+        };
+    }
+
+    private async Task<EngineStatus> ReadAsync()
+    {
         var window = _locator.Locate();
         if (window is null) return new EngineStatus(EngineState.NoGame, null, "Game window not found");
         if (Suspended || window.IsMinimized || !window.IsForeground)
@@ -248,17 +266,22 @@ public sealed class TrackerEngine
         var session = _session();
         // In the 1920×1080 mode the game stretches a 1366×768 picture: shrink every copy back to that.
         // Where that stretch can be undone exactly, the copies are the game's own pixels and read like a 1366×768 window's.
+        // With UI Size "Ideal" there is no stretch: the copies are a larger picture with the interface at its own size.
         var chosen = _chooser.Update(client, now, GameView.For(client).Grab);
         var view = _chooser.View(client);
         if (chosen || (client.Width, client.Height) != _windowSize)
         {
             _windowSize = (client.Width, client.Height);
+            if (_frameSize.H != 0 && _frameSize.H != view.Height)
+                session.MovePickupLog(_pickups.Resized(_frameSize.H, view.Height)); // the same lines, on other rows
             _frameSize = (view.Width, view.Height);
             _stretch = view.Blur;
             _pickups.Stretch = _stretch;
             _layout = null; // resized, or read another way: find everything again
         }
         var (w, h) = _frameSize;
+        if (_chooser.Switching) // for two seconds or so: numbers read at the wrong size could be taken for potions used or EXP
+            return new EngineStatus(EngineState.Searching, window, "Checking the game's UI size");
 
         // Finding needs the whole window; reading only needs the small areas found here.
         Frame? full = null;
@@ -297,6 +320,7 @@ public sealed class TrackerEngine
             var sw = Stopwatch.StartNew();
             var pickupLines = await _pickups.ReadAreaAsync(pickupCopy, pickupArea, w, h, now);
             pickupSeen = _pickups.LastSeen;
+            _logRead = pickupLines.Count > 0;
             if (DiagnosticsDirectory is not null)
                 lock (_diagLock)
                 {
@@ -537,6 +561,7 @@ public sealed class TrackerEngine
                 QuickSlots: slotsNow, QuickSlotsUsed: new Dictionary<string, long>(_slotCounts.Used),
                 StretchedFrom: _windowSize != _frameSize ? $"{_windowSize.W}x{_windowSize.H}" : null,
                 Stretch: _chooser.Describe(),
+                Display: _chooser.Decided ? _chooser.Display.ToString() : "Deciding",
                 RawLevel: r?.Level?.Raw ?? _diag?.RawLevel,
                 PartyPanel: _partyRead,
                 QuickSlotItems: _slotNames.OrderBy(n => n.Key).Select(n => n.Value.Match is { Item: { } item }
@@ -546,14 +571,15 @@ public sealed class TrackerEngine
     }
 
     /// <summary>
-    /// Diagnostics frames are saved at the size the game draws. For a stretched window, also one with the window's own pixels
-    /// per size and app start: what checking the stretch needs. Not one of the rotating frames; the newest few are kept.
+    /// Diagnostics frames are saved at the size the game draws. For a window larger than that, also one with the
+    /// window's own pixels per size and display setting (one before it is decided) and app start: what checking the stretch, "Ideal" and
+    /// the filter needs. Not one of the rotating frames; the newest few are kept.
     /// </summary>
     private async Task SaveRawFrameAsync(string directory, GameView view, DateTimeOffset now)
     {
-        const int kept = 4;
-        var size = (view.Client.Width, view.Client.Height);
-        if (!view.IsStretched || _rawSaved.Contains(size) || ScreenCapture.Capture(view.Client) is not { } raw) return;
+        const int kept = 6;
+        var size = (view.Client.Width, view.Client.Height, _chooser.Decided ? _chooser.Display : (UiDisplay?)null);
+        if (_chooser.Display == UiDisplay.Native || _rawSaved.Contains(size) || ScreenCapture.Capture(view.Client) is not { } raw) return;
         _rawSaved.Add(size);
         try
         {

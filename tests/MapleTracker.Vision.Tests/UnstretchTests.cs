@@ -212,7 +212,7 @@ public class UnstretchTests(ITestOutputHelper output)
 /// <summary>A status bar as the game draws it unstretched: white pixel digits 7 high, lime brackets, on dark grey.</summary>
 internal static class StatusText
 {
-    private static readonly Dictionary<char, string[]> Font = new()
+    internal static readonly Dictionary<char, string[]> Font = new()
     {
         ['0'] = [".###.", "#...#", "#...#", "#...#", "#...#", "#...#", ".###."],
         ['1'] = [".#", "##", ".#", ".#", ".#", ".#", ".#"],

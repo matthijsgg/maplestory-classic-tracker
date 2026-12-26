@@ -77,7 +77,7 @@ public class LevelReaderTests
     }
 
     /// <summary>Level boxes as the game draws them, from the reader's own templates ('X': a blot that is no digit).</summary>
-    private static Frame Draw(string digits)
+    internal static Frame Draw(string digits)
     {
         string[][] font =
         [

@@ -3,10 +3,12 @@ using MapleTracker.Vision.Imaging;
 namespace MapleTracker.Vision.Capture;
 
 /// <summary>
-/// Decides, for the game window at its current size, whether its stretch can be undone exactly (<see cref="Unstretch"/>).
-/// Every few seconds the status bar is checked: if a bilinear stretch of a 768-line picture explains it, copies are solved
-/// back and the normal readers read them. If not, everything stays as <see cref="GameView.For"/> has it. The choice only
-/// changes when several checks in a row agree; a check that can't tell (a loading screen) doesn't count.
+/// Decides, for the game window at its current size, how the game shows itself in it (<see cref="UiDisplay"/>) and so how the window
+/// is captured: the only place that does. Every few seconds the status bar is checked (<see cref="UiLook"/>): if a bilinear stretch
+/// of a 768-line picture explains it, copies are solved back (<see cref="Unstretch"/>); with UI Size "Ideal" they are taken 1:1, or one
+/// pixel of every 2×2 block. The normal readers read all of these. If nothing explains it, everything stays as
+/// <see cref="GameView.For"/> has it. The choice only changes when several checks in a row agree; a check that can't tell (a loading
+/// screen) doesn't count.
 /// </summary>
 public sealed class StretchChooser
 {
@@ -15,16 +17,43 @@ public sealed class StretchChooser
 
     private (int W, int H) _window;
     private IReadOnlyList<(int Width, int Height)> _candidates = [];
-    private (int Width, int Height)? _chosen, _pending; // the picture that explains the window; null: none does
+    private (UiDisplay Display, (int Width, int Height) Drawn) _chosen, _pending; // what explains the window; Unknown: nothing does
     private int _agree;
     private bool _decided;
     private DateTimeOffset _next = DateTimeOffset.MinValue;
-    private IReadOnlyList<((int Width, int Height) Drawn, StretchFit Fit)> _last = [];
+    private UiLook? _last;
 
     /// <summary>How the window is read now.</summary>
-    public GameView View(PixelRect client) => _chosen is { } c && _window == (client.Width, client.Height)
-        ? new GameView(client, c.Width, c.Height, Solved: true)
-        : GameView.For(client);
+    public GameView View(PixelRect client) => _window != (client.Width, client.Height) ? GameView.For(client) : _chosen.Display switch
+    {
+        UiDisplay.Stretched => new GameView(client, _chosen.Drawn.Width, _chosen.Drawn.Height, Solved: true),
+        UiDisplay.Ideal1x => new GameView(client, client.Width, client.Height),
+        UiDisplay.Ideal2x => new GameView(client, client.Width / 2, client.Height / 2, Doubled: true),
+        _ => GameView.For(client),
+    };
+
+    /// <summary>What was decided for the window; <see cref="UiDisplay.Unknown"/> until then.</summary>
+    public UiDisplay Display => _window != default && _candidates.Count == 0 ? UiDisplay.Native : _chosen.Display;
+
+    /// <summary>Every check needed was made, or none is.</summary>
+    public bool Decided => _decided || Display == UiDisplay.Native;
+
+    /// <summary>
+    /// The latest checks say that the window changed to or from UI Size "Ideal", and it isn't believed yet: what is read meanwhile is
+    /// read at the wrong size, so nothing should be counted from it. Never while it is only about the stretch or the filter, and not for
+    /// long: when the next checks can't tell (something covers the status bar), reading goes on as it was.
+    /// </summary>
+    public bool Switching => _agree > 0 && _pending != _chosen && _checked - _agreed <= SwitchingAtMost && (IsIdeal(_pending.Display) || IsIdeal(_chosen.Display));
+
+    /// <summary>How long after a check that saw another size nothing is read; the checks are 1 second apart then.</summary>
+    private static readonly TimeSpan SwitchingAtMost = TimeSpan.FromSeconds(3);
+
+    private DateTimeOffset _checked, _agreed; // the last call, and the last look that spoke for the pending way
+
+    private static bool IsIdeal(UiDisplay display) => display is UiDisplay.Ideal1x or UiDisplay.Ideal2x;
+
+    /// <summary>The filter is on, and the latest check still sees it (not a loading screen, nor something over the status bar).</summary>
+    public bool FilterSeen => _chosen.Display == UiDisplay.Filtered && _last?.Display == UiDisplay.Filtered;
 
     /// <summary>
     /// The pictures a window of this size may be stretched from: the one <see cref="GameView.DrawnSize"/> assumes, and one
@@ -82,50 +111,56 @@ public sealed class StretchChooser
     /// <summary>Checks the window when it is time to. True when the way to read it changed.</summary>
     public bool Update(PixelRect client, DateTimeOffset now, Func<PixelRect, Frame?> capture)
     {
+        _checked = now;
         if (_window != (client.Width, client.Height))
         {
             _window = (client.Width, client.Height);
             _candidates = Candidates(client.Width, client.Height);
-            _chosen = _pending = null;
+            _chosen = _pending = default;
             _agree = 0;
             _decided = false;
             _next = now;
-            _last = [];
+            _last = null;
         }
         if (_candidates.Count == 0 || now < _next) return false;
         _next = now + (_decided ? OnceDecided : WhileDeciding);
 
-        _last = Measure(client.Width, client.Height, _candidates, capture);
-        (int, int)? fits = null;
-        if (_last.Count > 0 && _last[0].Fit.Fits == true) fits = _last[0].Drawn;
-        else if (_last.Count == 0 || _last.Any(r => r.Fit.Fits is null)) return false; // can't tell
+        _last = UiLook.At(client.Width, client.Height, _candidates, capture);
+        if (_last.Display is not { } display) return false; // can't tell
+        // Ideal and the filter are only believed on clear signs, and only given up for clear signs of something else: the status
+        // bar's level can be covered while the rest of it isn't.
+        if (display == UiDisplay.Unknown && !_last.AtDefaultSize &&
+            _chosen.Display is UiDisplay.Ideal1x or UiDisplay.Ideal2x or UiDisplay.Filtered) return false;
+        var seen = (display, _last.Drawn);
 
-        if (_decided && fits == _chosen)
+        if (_decided && seen == _chosen)
         {
             _agree = 0;
             return false;
         }
-        _agree = fits == _pending && _agree > 0 ? _agree + 1 : 1;
-        _pending = fits;
+        _agree = seen == _pending && _agree > 0 ? _agree + 1 : 1;
+        _pending = seen;
+        _agreed = now;
         _next = now + WhileDeciding;
         if (_agree < Agreeing) return false;
 
-        var changed = fits != _chosen;
-        (_chosen, _decided, _agree) = (fits, true, 0);
+        var before = View(client);
+        (_chosen, _decided, _agree) = (seen, true, 0);
         _next = now + OnceDecided;
-        return changed;
+        return View(client) != before; // whether the filter is on makes no difference to the copies
     }
 
     /// <summary>
     /// For diag.log: "solved, 1366x768 left 0.21/0.27" (grey levels left over, horizontal/vertical); "averaged, …" when the
-    /// stretch is known but doesn't fit; "as is, …" for a window read at its own size. Null when nothing is stretched.
+    /// stretch is known but doesn't fit; "halved, …" for 2×2 blocks; "as is, …" for a window read at its own size. Then the white
+    /// share, when it was needed. Null when nothing is stretched.
     /// </summary>
     public string? Describe()
     {
         if (_candidates.Count == 0) return null;
-        var how = _chosen is not null ? "solved" : GameView.DrawnSize(_window.W, _window.H) != _window ? "averaged" : "as is";
-        return $"{how}{(_decided ? "" : " (deciding)")}, " +
-               (_last.Count == 0 ? "not measured" : string.Join(", ", _last.Select(r => $"{r.Drawn.Width}x{r.Drawn.Height} left {r.Fit}")));
+        var view = View(new PixelRect(0, 0, _window.W, _window.H));
+        var how = view.Solved ? "solved" : view.Doubled ? "halved" : view.IsStretched ? "averaged" : "as is";
+        return $"{how}{(_decided ? "" : " (deciding)")}, {_last?.ToString() ?? "not measured"}";
     }
 
     /// <summary>

@@ -103,7 +103,7 @@ public class QuickSlotReaderTests
         (0xEE, 0xFF, 0xFF), (0xDD, 0xEE, 0xFF), (0xBB, 0xDD, 0xFF), (0xAA, 0xCC, 0xFF), (0x99, 0xCC, 0xFF),
     ];
 
-    private static void DrawSlot(Frame f, int x, int y, string[] digits)
+    internal static void DrawSlot(Frame f, int x, int y, string[] digits)
     {
         Fill(f, x + 2, y + 1, 28, 28, 0xF8, 0xF9, 0xFA);
         Fill(f, x + 3, y, 26, 1, 0x79, 0x83, 0x96);       // top run
@@ -123,7 +123,7 @@ public class QuickSlotReaderTests
         }
     }
 
-    private static void Fill(Frame f, int x, int y, int w, int h, byte r, byte g, byte b)
+    internal static void Fill(Frame f, int x, int y, int w, int h, byte r, byte g, byte b)
     {
         for (var yy = y; yy < y + h; yy++)
         for (var xx = x; xx < x + w; xx++)

@@ -329,6 +329,12 @@ public sealed class TrackerSession
     public IReadOnlyList<PickupEvent> FeedPickupLog(IReadOnlyList<string> lines) =>
         FeedPickupLog(lines.Select((text, i) => new PickupLogLine(i - lines.Count, text)).ToList());
 
+    /// <summary>The window's size changed, and with it the rows of the pickup log's lines (<see cref="PickupLogTracker.Moved"/>).</summary>
+    public void MovePickupLog(int rows)
+    {
+        lock (_lock) _pickupLog.Moved(rows);
+    }
+
     /// <summary>The pickup log as currently on screen. Returns the messages counted now.</summary>
     public IReadOnlyList<PickupEvent> FeedPickupLog(IReadOnlyList<PickupLogLine> lines)
     {

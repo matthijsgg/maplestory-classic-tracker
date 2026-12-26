@@ -79,14 +79,27 @@ internal static class Format
     public static string Fraction(double f) => (Math.Floor(f * 1000) / 10).ToString("0.#", Inv) + "%";
 
     /// <summary>
-    /// The line windows show while the game isn't being read (the numbers then stop changing), or null while it is.
+    /// The line windows show while the game isn't being read (the numbers then stop changing), or null while it is. When it is
+    /// known what to do about it, that instead.
     /// </summary>
-    public static string? NotReading(Vision.EngineStatus? status) => status?.State switch
+    public static string? NotReading(Vision.EngineStatus? status) => status?.Advice ?? status?.State switch
     {
         null or Vision.EngineState.Reading => null,
         Vision.EngineState.Paused => "MapleStory not in front: showing the last values",
         Vision.EngineState.NoGame => "MapleStory not found: showing the last values",
-        _ => status.Detail + ": showing the last values",
+        _ => status!.Detail + ": showing the last values",
+    };
+
+    /// <summary>The game's display setting as seen, in the game's words where it has them; null while it isn't known.</summary>
+    public static string? Display(Vision.EngineStatus? status) => status?.Display switch
+    {
+        Vision.Capture.UiDisplay.Native => "drawn at the window's size",
+        Vision.Capture.UiDisplay.Stretched => "UI Size Default (stretched)",
+        Vision.Capture.UiDisplay.Ideal1x => "UI Size Ideal (1×)",
+        Vision.Capture.UiDisplay.Ideal2x => "UI Size Ideal (2×)",
+        Vision.Capture.UiDisplay.Filtered => "display filter on",
+        Vision.Capture.UiDisplay.Unknown => "not recognised, read as UI Size Default",
+        _ => null,
     };
 
     public static string Duration(TimeSpan? t) => DisplayText.Duration(t);
