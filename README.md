@@ -162,6 +162,10 @@ version, the small download for installed copies. Tags must be plain versions (`
   them): the panel is the surest sign of who can share your EXP, and it is only read while it can be seen. Without
   it the tracker falls back on the bar and the amounts, which take a few kills to notice a partner going AFK or
   coming back.
+  The tracker also remembers who was in your party, by how their name looks in the panel, in `party-members.json` on this PC.
+  With everyone's level it can name party kills more surely (typing the levels comes with the party stats). Names and
+  levels are never put in `sessions.jsonl`, `diag.log` or the drop data. How the panel draws names is still to be checked
+  on a real screenshot; when a name can't be read for certain it is left out, and party kills are named as before.
   `sessions.jsonl` keeps the EXP per kill for each map (solo and party kills apart, with each stretch of party
   play), the party bonus and your party's kills, so earlier sessions can be named later too. The bonus line's
   wording is a setting (`PickupPatterns.BonusExp`); when a bonus line isn't read, the bar's extra EXP is used.

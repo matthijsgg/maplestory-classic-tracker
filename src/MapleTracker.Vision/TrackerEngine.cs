@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using MapleTracker.Core.Diagnostics;
 using MapleTracker.Core.Parsing;
+using MapleTracker.Core.Party;
 using MapleTracker.Core.Settings;
 using MapleTracker.Core.Tracking;
 using MapleTracker.Vision.Capture;
@@ -64,6 +65,9 @@ public sealed class TrackerEngine
     private static readonly TimeSpan FindEvery = TimeSpan.FromSeconds(10);
     private static readonly TimeSpan FindAfterFailing = TimeSpan.FromSeconds(3);
     private static readonly TimeSpan PartyPanelEvery = TimeSpan.FromSeconds(1);
+
+    /// <summary>How often the kills are compared with the party's levels.</summary>
+    private static readonly TimeSpan PartyLevelsEvery = TimeSpan.FromSeconds(30);
     private const int MaxFramesKept = 80;
 
     private readonly AppSettings _settings;
@@ -141,6 +145,8 @@ public sealed class TrackerEngine
     private long _prevBonusUnread;
     private DateTimeOffset _lastPartyRead = DateTimeOffset.MinValue;
     private string? _partyRead;
+    private readonly PartyNameReader _partyNames = new();
+    private DateTimeOffset _lastLevelCheck = DateTimeOffset.MinValue;
 
     public TrackerEngine(AppSettings settings, Func<TrackerSession> session, TimeProvider? time = null)
     {
@@ -170,6 +176,12 @@ public sealed class TrackerEngine
 
     /// <summary>Set while the user is arranging panels: reading pauses.</summary>
     public volatile bool Suspended;
+
+    /// <summary>
+    /// The people the player was in a party with: recognised in the party panel, for the levels party EXP depends on. Null:
+    /// only how many there are is read.
+    /// </summary>
+    public volatile PartyRoster? Party;
 
     public string OcrLanguage => _ocr.Language;
 
@@ -335,8 +347,23 @@ public sealed class TrackerEngine
             if (Copy(view, full, area) is { } copy)
             {
                 var party = PartyPanelReader.Read(copy);
-                session.FeedPartyPanel(party?.Members, party?.Lit ?? 0);
-                _partyRead = party?.ToString() ?? "none";
+                IReadOnlyList<PartyMemberState>? others = null;
+                var unread = "";
+                if (party is not null && Party is { } roster)
+                {
+                    var names = _partyNames.Read(copy, area.X, area.Y, party, view);
+                    others = roster.Resolve(names.Select(n => new PartyRow(n.Fingerprint, n.Lit, n.Name)).ToList()).Others;
+                    // Never the names: only how many were read, and why the others weren't.
+                    unread = $", {names.Count(n => n.Fingerprint is not null)} names" +
+                             string.Concat(names.Select(n => n.Why).OfType<string>().Distinct().Select(why => "; " + why));
+                }
+                session.FeedPartyPanel(party?.Members, party?.Lit ?? 0, others);
+                _partyRead = party is null ? "none" : party + unread;
+                if (others is not null && now - _lastLevelCheck >= PartyLevelsEvery)
+                {
+                    _lastLevelCheck = now;
+                    if (session.CheckPartyLevels() is { } check) Party?.Apply(check);
+                }
             }
         }
 

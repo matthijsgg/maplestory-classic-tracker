@@ -1,3 +1,4 @@
+using MapleTracker.Core.Party;
 using MapleTracker.Vision.Capture;
 using MapleTracker.Vision.Glyphs;
 using MapleTracker.Vision.Imaging;
@@ -153,6 +154,14 @@ public sealed class PartyNameReader
             if (first.Differences(second, dx, dy) < SurelyDifferent) return PartyNameMatch.Unsure;
         return PartyNameMatch.Different;
     }
+
+    /// <summary><see cref="Compare"/> as <see cref="Core.Party.PartyRoster"/> asks for it. By name: the two enums' orders differ.</summary>
+    public static FingerprintMatch Match(string stored, string read) => Compare(stored, read) switch
+    {
+        PartyNameMatch.Same => FingerprintMatch.Same,
+        PartyNameMatch.Different => FingerprintMatch.Different,
+        _ => FingerprintMatch.Unsure,
+    };
 
     private const int SurelyDifferent = 4;
 

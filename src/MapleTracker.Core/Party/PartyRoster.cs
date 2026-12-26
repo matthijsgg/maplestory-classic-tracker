@@ -92,8 +92,16 @@ public sealed class PartyRoster(Func<string, string, FingerprintMatch> compare, 
     public const int MinLevel = 1;
     public const int MaxLevel = 250;
 
-    /// <summary>Someone new is only added when read this many times in a row: a half-drawn row isn't a person.</summary>
+    /// <summary>
+    /// Someone new is only added when read this many times in a row, over at least <see cref="TimeToAdd"/>: a half-drawn
+    /// row, or a name with something lying over it for a moment, isn't a person.
+    /// </summary>
     public const int ReadingsToAdd = 3;
+
+    public static readonly TimeSpan TimeToAdd = TimeSpan.FromSeconds(10);
+
+    /// <summary>While a row can't be read, whoever was being added is waited for this long.</summary>
+    private static readonly TimeSpan NewKept = TimeSpan.FromSeconds(60);
 
     /// <summary>Your row is always lit, so whoever is the only lit one this often is you.</summary>
     public const int ReadingsToBeYou = 10;
@@ -109,7 +117,7 @@ public sealed class PartyRoster(Func<string, string, FingerprintMatch> compare, 
     private readonly object _lock = new();
     private readonly TimeProvider _time = time ?? TimeProvider.System;
     private List<PartyMember> _members = [];
-    private List<(string Fingerprint, int Readings)> _new = [];
+    private List<(string Fingerprint, int Readings, DateTimeOffset First, DateTimeOffset Last)> _new = [];
     private readonly Dictionary<string, int> _onlyLit = [];
 
     /// <summary>Raised (on the caller's thread) when something that is saved changed.</summary>
@@ -129,7 +137,7 @@ public sealed class PartyRoster(Func<string, string, FingerprintMatch> compare, 
 
     /// <summary>
     /// Who is in the panel. A row is a member when it matches that one only; new people are added after
-    /// <see cref="ReadingsToAdd"/> readings. A row it isn't sure of gets no id, never the nearest member.
+    /// <see cref="ReadingsToAdd"/> readings and <see cref="TimeToAdd"/>. A row it isn't sure of gets no id, never the nearest member.
     /// </summary>
     public PartyPresence Resolve(IReadOnlyList<PartyRow> rows)
     {
@@ -138,7 +146,8 @@ public sealed class PartyRoster(Func<string, string, FingerprintMatch> compare, 
         lock (_lock)
         {
             var found = rows.Select(r => r.Fingerprint is { } print ? Find(print) : (null, false)).ToList();
-            var seen = new List<(string, int)>();
+            var now = _time.GetUtcNow();
+            var seen = new List<(string Fingerprint, int Readings, DateTimeOffset First, DateTimeOffset Last)>();
             var members = new PartyMember?[rows.Count];
             for (var i = 0; i < rows.Count; i++)
             {
@@ -147,15 +156,20 @@ public sealed class PartyRoster(Func<string, string, FingerprintMatch> compare, 
                 if (members[i] is not null && found.Count(f => ReferenceEquals(f.Member, members[i])) > 1) members[i] = null;
                 if (!found[i].New) continue;
                 var print = rows[i].Fingerprint!;
-                var readings = _new.Where(n => compare(n.Fingerprint, print) == FingerprintMatch.Same).Select(n => n.Readings).DefaultIfEmpty().Max() + 1;
-                if (readings < ReadingsToAdd || seen.Any(s => compare(s.Item1, print) != FingerprintMatch.Different))
+                var before = _new.FindIndex(n => compare(n.Fingerprint, print) == FingerprintMatch.Same);
+                var (readings, first) = before < 0 ? (1, now) : (_new[before].Readings + 1, _new[before].First);
+                if (readings < ReadingsToAdd || now - first < TimeToAdd || seen.Any(s => compare(s.Fingerprint, print) != FingerprintMatch.Different))
                 {
-                    seen.Add((print, readings));
+                    seen.Add((print, readings, first, now));
                     continue;
                 }
                 _members.Add(members[i] = new PartyMember { Fingerprints = [print] });
                 changed = true;
             }
+            // A row that can't be read now may be one of them.
+            if (rows.Any(r => r.Fingerprint is null))
+                seen.AddRange(_new.Where(n => now - n.Last <= NewKept && seen.All(s => compare(s.Fingerprint, n.Fingerprint) != FingerprintMatch.Same)
+                    && _members.All(m => !m.Fingerprints.Contains(n.Fingerprint))));
             _new = seen;
             for (var i = 0; i < rows.Count; i++)
             {

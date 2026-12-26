@@ -93,7 +93,7 @@ A stretch ends when someone joins, leaves, changes map, goes AFK or levels, or y
 |---|---|---|---|
 | **P1** | The maths, from known levels | nothing | new `Core/Party/PartyShare.cs`, tests |
 | **P2** | Members: store, type a level, use it in kill naming | P1 | new `Core/Party/PartyRoster.cs`; `KillTracker`, `PartyNaming`, `KillRegimes` |
-| **P3** | Recognise members in the panel (reader built; `TrackerEngine` doesn't use it yet) | nothing | new `Vision/Readers/PartyNameReader.cs`; at the end `TrackerEngine` |
+| **P3** | Recognise members in the panel (built, and joined to the roster in `TrackerEngine`) | nothing | new `Vision/Readers/PartyNameReader.cs`; at the end `TrackerEngine` |
 | **P4** | Show it: Kills section, window, session log | P1, P2 | `StatsContent`, `SessionLog`, settings page |
 | **P5** | Read levels from the party window | the screenshot; P2, P3 | new `Vision/Readers/PartyWindowReader.cs` |
 
@@ -145,7 +145,7 @@ pass, and without levels nothing changes. (First version: "and fewer X or Y". Th
 and compare. Unsure is "unknown", never the nearest. Done when the same name matches over different backgrounds, lit and grey, and similar names (Bo / B0) don't.
 Test with drawn names; real screenshots locally only, never committed.
 
-*Built (2026-12-26), not yet used by the app, and never tried on a real panel:* `PartyNameReader`. The fingerprint is the exact shape of the letters, so two are the same only when
+*Built (2026-12-26), never tried on a real panel:* `PartyNameReader`. The fingerprint is the exact shape of the letters, so two are the same only when
 every pixel is. A name is taken only when its letters come out clean; else there is no fingerprint and a later look must do. In a stretched window it reads the solved pixels, or sharpens the averaged ones first
 (`Unblur`). To check it: `Calibrate party-names <raw screenshot.png> --art --zoom rows.png` (the output shows names: keep it local).
 

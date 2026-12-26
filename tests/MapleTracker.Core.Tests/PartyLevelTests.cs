@@ -278,7 +278,11 @@ public class PartyLevelTests(ITestOutputHelper output)
     {
         const string name = "ZzyzxPartner", print = "print-Qq7Qq7", typed = "187";
         var roster = new PartyRoster((a, b) => a == b ? FingerprintMatch.Same : FingerprintMatch.Different, _time);
-        for (var i = 0; i < 5; i++) roster.Resolve([new PartyRow("me", true, "ZzyzxMe"), new PartyRow(print, true, name)]);
+        for (var i = 0; i < 5; i++)
+        {
+            roster.Resolve([new PartyRow("me", true, "ZzyzxMe"), new PartyRow(print, true, name)]);
+            _time.Advance(TimeSpan.FromSeconds(5));
+        }
         var (me, partner) = (roster.Members[0].Id, roster.Members[1].Id);
         roster.SetYou(me, true);
         roster.SetLevel(partner, int.Parse(typed));

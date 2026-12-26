@@ -14,12 +14,14 @@ using MapleTracker.Core.Diagnostics;
 using MapleTracker.Core.Hotkeys;
 using MapleTracker.Core.GameData;
 using MapleTracker.Core.Network;
+using MapleTracker.Core.Party;
 using MapleTracker.Core.Pricing;
 using MapleTracker.Core.Settings;
 using MapleTracker.Core.Tracking;
 using MapleTracker.Core.Updates;
 using MapleTracker.Vision;
 using MapleTracker.Vision.Ocr;
+using MapleTracker.Vision.Readers;
 
 namespace MapleTracker.App;
 
@@ -58,6 +60,7 @@ internal sealed class TrackerApp : Application
     private bool _streamFailed; // told once that the stream files can't be written
     private GoalBook _goals = null!;
     private LearnedDrops _learned = null!;
+    private PartyRoster _party = null!;
     private IReadOnlyList<GoalProgress> _goalProgress = [];
     private SessionHistory.Result? _history;
     private DispatcherTimer? _refresh;
@@ -125,6 +128,8 @@ internal sealed class TrackerApp : Application
         _level = new CharacterLevel(_settings.Character);
         _level.Changed += () => Dispatcher.BeginInvoke(Save); // level-ups come from the engine's thread
         _learned = LearnedDrops.Load(LearnedDrops.DefaultPath);
+        _party = PartyRoster.Load(PartyRoster.DefaultPath, PartyNameReader.Match);
+        _party.Changed += () => Dispatcher.BeginInvoke(SaveParty); // from the engine's thread
         RecoverSession();
         _session = NewSession();
         _timers = new StatTimers(_settings.Overlay.TimerNames);
@@ -308,7 +313,7 @@ internal sealed class TrackerApp : Application
         TrackerEngine engine;
         try
         {
-            engine = new TrackerEngine(_settings, () => _session);
+            engine = new TrackerEngine(_settings, () => _session) { Party = _party };
         }
         catch (InvalidOperationException ex)
         {
@@ -479,6 +484,7 @@ internal sealed class TrackerApp : Application
         if (_session is not null) SaveSession(end: true);
         if (_goals is not null) SaveGoals();
         if (_learned is not null) SaveLearned();
+        if (_party is not null) SaveParty();
         _statsWindow?.CloseForGood(); // remembers its position before settings are saved
         if (_settings is not null) Save();
         _hotkeys?.Dispose();
@@ -732,6 +738,18 @@ internal sealed class TrackerApp : Application
         try
         {
             _learned.Save(LearnedDrops.DefaultPath);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+        }
+    }
+
+    private void SaveParty()
+    {
+        if (!_party.Dirty) return;
+        try
+        {
+            _party.Save(PartyRoster.DefaultPath);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {

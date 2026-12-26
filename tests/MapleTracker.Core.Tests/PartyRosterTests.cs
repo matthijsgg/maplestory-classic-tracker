@@ -21,8 +21,13 @@ public sealed class PartyRosterTests : IDisposable
 
     private PartyRoster New() => new(Compare, _time);
 
-    private static PartyPresence Read(PartyRoster r, int times, params PartyRow[] rows) =>
-        Enumerable.Range(0, times).Select(_ => r.Resolve(rows)).ToList()[^1];
+    /// <summary>Readings 5 seconds apart.</summary>
+    private PartyPresence Read(PartyRoster r, int times, params PartyRow[] rows) =>
+        Enumerable.Range(0, times).Select(_ =>
+        {
+            _time.Advance(TimeSpan.FromSeconds(5));
+            return r.Resolve(rows);
+        }).ToList()[^1];
 
     private static PartyRow Lit(string? print, string? name = null) => new(print, true, name);
 
@@ -54,6 +59,22 @@ public sealed class PartyRosterTests : IDisposable
         Assert.Equal((2, 1), (p.Members, p.Lit));
         Assert.Equal(new PartyMemberState(Id(r, "bo"), false, 33), Assert.Single(p.Others));
         Assert.Equal("Bo", r.Members.Single(m => m.Fingerprints.Contains("bo")).Name);
+    }
+
+    [Fact]
+    public void Someone_new_is_only_added_after_ten_seconds_and_unread_looks_in_between_do_not_start_it_again()
+    {
+        var r = New();
+        for (var i = 0; i < 9; i++)
+        {
+            r.Resolve([Lit("bo")]);
+            _time.Advance(TimeSpan.FromSeconds(1));
+        }
+        Assert.Empty(r.Members); // nine readings, but something may lie over the name
+        r.Resolve([Lit(null)]);
+        _time.Advance(TimeSpan.FromSeconds(1));
+        r.Resolve([Lit("bo")]);
+        Assert.Single(r.Members);
     }
 
     [Fact]
@@ -120,10 +141,11 @@ public sealed class PartyRosterTests : IDisposable
     {
         var r = WithBo();
         var bo = Id(r, "bo");
+        var typedOn = _time.GetUtcNow();
         r.Rename(bo, "Bo the Brave");
         Read(r, 1, Lit("me"), Lit("bo", "B0"));
         var m = r.Members.Single(x => x.Id == bo);
-        Assert.Equal(("Bo the Brave", 33, false, _time.GetUtcNow()), (m.Name!, m.Level!.Value, m.LevelInferred, m.LevelOn!.Value));
+        Assert.Equal(("Bo the Brave", 33, false, typedOn), (m.Name!, m.Level!.Value, m.LevelInferred, m.LevelOn!.Value));
         Assert.Throws<ArgumentOutOfRangeException>(() => r.SetLevel(bo, 0));
         Assert.Throws<ArgumentOutOfRangeException>(() => r.SetLevel(bo, 251));
     }
