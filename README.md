@@ -97,7 +97,7 @@ version, the small download for installed copies. Tags must be plain versions (`
 - The **main window** opens at start. Its header shows whether the game is being read. The first pages on the left
   show what is tracked and update live: **Overview** (everything the tray menu does, a dashboard: EXP/h with its
   trend arrow and line, the level bar and time to next level, profit/h, then mesos/h, level/h, cost per EXP, the
-  share of time active and what deaths cost, this session's maps, goals and timers), **Maps** (a tier list of your maps), **History** (a bar chart
+  share of time active and what deaths cost, this session's maps, goals and timers), **Maps** (a tier list of your maps, and drop rates per monster), **History** (a bar chart
   per day or session; the game data's monsters are at the bottom of Maps) and **Goals**. **Prices** holds your own prices
   and Cozy Markets' Free Market prices; **Settings** holds everything else in sections (Display, Timers, Hotkeys,
   Game window, Game data, Updates, Troubleshooting), with buttons at the top to jump to each. Changes apply when you
@@ -235,6 +235,17 @@ version, the small download for installed copies. Tags must be plain versions (`
   by `|` ("Henesys Market: 50 | Ellinia: 48"), the map as the minimap shows it. A potion's cost is the price at the
   shop where you last restocked it (the quick-slot count went up on that map), or the cheapest shop before that.
   Prices typed in the list above win over this file, and the game data's NPC sell price wins over its `NpcSell`.
+- Main window → *Maps* → **Drop rates**: pick a monster to see how often you picked up each item (and mesos) per kill,
+  with the range the true rate is most likely in. They come from all your sessions since this was added; older ones
+  didn't keep which kills and drops went together. Where several monsters share a map, the game doesn't say which one
+  dropped what. An item named after a monster is that monster's, and the drop table rules others out; what is left is
+  divided by how the mix of kills differed from one ten minutes to the next, and marked "≈". If the mix hardly
+  differs, the range stays wide. The drop table comes from an older version of the game, so a monster it misses an item
+  for can have its drops credited to another. Rates count what you *pick up* (what you leave lying lowers them), and kills
+  made in a party are left out.
+  How it is stored: each `sessions.jsonl` line has a `dropData` list, one record per map per ten minutes with the raw
+  counts, never rates. Each record stands on its own, has a random id so none is counted twice, and says nothing about
+  who you are (only the day, map and level), so that players' records could be put together later. Nothing is sent now.
 - Main window → *Maps*, at the bottom: the game data's monsters, for reference. There is nothing to import: kills are named
   from the monsters that spawn on the map you're on. (The old monster CSV is gone; an old `monsters.json` is left
   alone and no longer read.)

@@ -49,12 +49,21 @@ public sealed record SessionRecord
     /// <summary>Gains per map and level. Null in lines from older versions.</summary>
     public List<SessionMapRecord>? ByMap { get; init; }
 
+    /// <summary>
+    /// Kills and pickups per stretch of play, for drop rates (<see cref="DropRates"/>). Each stands on its own and names
+    /// nobody, so these alone can be shared later. Null in lines from older versions, and when nothing was killed.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<DropStretch>? DropData { get; init; }
+
     /// <summary>Saved by the autosave and added after a crash or shutdown, so it may miss up to 5 minutes.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool Recovered { get; init; }
 
-    public static SessionRecord From(DateTimeOffset startedAt, SessionSnapshot s, bool recovered = false) => new()
+    public static SessionRecord From(DateTimeOffset startedAt, SessionSnapshot s, bool recovered = false,
+        IReadOnlyList<DropStretch>? dropData = null) => new()
     {
+        DropData = dropData is { Count: > 0 } ? dropData.ToList() : null,
         Started = startedAt,
         Ended = s.At,
         PlayMinutes = Math.Round(s.PlayTime.TotalMinutes, 1),
@@ -258,19 +267,19 @@ public sealed class SessionLog(string path)
     public string CurrentPath => Path.Combine(Path.GetDirectoryName(Path.GetFullPath(path))!, "current-session.json");
 
     /// <summary>The session ended (reset or exit): adds its line and drops the autosave, which it replaces.</summary>
-    public void Append(DateTimeOffset startedAt, SessionSnapshot s)
+    public void Append(DateTimeOffset startedAt, SessionSnapshot s, IReadOnlyList<DropStretch>? dropData = null)
     {
-        if (s.PlayTime >= MinPlayTime) AppendRecord(SessionRecord.From(startedAt, s));
+        if (s.PlayTime >= MinPlayTime) AppendRecord(SessionRecord.From(startedAt, s, dropData: dropData));
         DeleteCurrent();
     }
 
     /// <summary>Saves the running session, replacing the last autosave.</summary>
-    public void SaveCurrent(DateTimeOffset startedAt, SessionSnapshot s)
+    public void SaveCurrent(DateTimeOffset startedAt, SessionSnapshot s, IReadOnlyList<DropStretch>? dropData = null)
     {
         if (s.PlayTime < MinPlayTime) return;
         Directory.CreateDirectory(Path.GetDirectoryName(CurrentPath)!);
         var temp = CurrentPath + ".tmp";
-        File.WriteAllText(temp, JsonSerializer.Serialize(SessionRecord.From(startedAt, s, recovered: true), Json));
+        File.WriteAllText(temp, JsonSerializer.Serialize(SessionRecord.From(startedAt, s, recovered: true, dropData), Json));
         File.Move(temp, CurrentPath, overwrite: true);
     }
 
