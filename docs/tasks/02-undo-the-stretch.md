@@ -15,13 +15,16 @@ Measured on 1920×1080 frames from another project (beanguri's test fixtures; re
 | windowed 1920×1080, vertical / horizontal | **0.27 / 0.21** | 2.16 / 1.63 |
 | windowed 1920×1200 | **0.31 / 0.21** | 2.43 / 1.66 |
 | "Filter Applied" 1920×1080 | 3.63 / 3.56 | worse |
-| full screen 1920×1080 | about 2–2.5 with every kernel | same |
+| full screen | **0.24 / 0.29** (corrected, see below) | |
 
 So windowed is plain bilinear, and it can be solved backwards. On the first frame the recovered text looks the same as text from a real
 1× window; our averaged copy differs from the recovered one by 14 on average and up to 99.
 
 **Not settled:** `StretchModel` was fitted on the owner's own screenshots and found bicubic. They may have had the
-filter on (unproven). And no kernel explains the full-screen frame. So the new way must check itself and fall back.
+filter on (unproven). So the new way must check itself and fall back.
+
+*Corrected afterwards:* this brief first said no kernel explains the full-screen frame. That crop came from a 5120×2880 screen; measured at
+that size it is plain bilinear too.
 
 Second problem: `GameView.DrawnSize` knows only 1366×768, 1280×720, 1024×768 and 800×600. 1920×1200 (16:10) counts as "not
 stretched" and is read at the wrong size.

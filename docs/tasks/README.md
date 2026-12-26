@@ -4,17 +4,16 @@ One brief per agent. Each can be handed over on its own: "do docs/tasks/01-perce
 
 | # | Task | Can start | Shares files with |
 |---|---|---|---|
-| [01](01-percent-only-exp.md) | EXP from level 57, where the bar shows only a percentage | now | 02 (`TrackerEngine`) |
-| [02](02-undo-the-stretch.md) | Stretched windows: undo the stretch exactly, and more window shapes | now | 01 (`TrackerEngine`) |
-| [03](03-ui-size-and-filter.md) | UI Size "Ideal" and "Filter Applied": recognise and handle | after 02 | 02 |
-| [04](04-hud-item-hover.md) | Item names and prices on hover, in the HUD | now | none |
+| [01](01-percent-only-exp.md) | EXP from level 57, where the bar shows only a percentage | **done**; a real level 57+ bar still to be checked | |
+| [02](02-undo-the-stretch.md) | Stretched windows: undo the stretch exactly, and more window shapes | **done**; the owner's own window still to be checked | |
+| [03](03-ui-size-and-filter.md) | UI Size "Ideal" and "Filter Applied": recognise and handle | now; needs screenshots to confirm | none |
+| [04](04-hud-item-hover.md) | Item names and prices on hover, in the HUD | **done**; to be tried on Windows | |
 | 05 | Drop rates, collected locally: **done** in pull request #39 (`DropLog`, `DropRates`) | | |
 | [06](06-drop-sharing.md) | Drop rates: sharing among players | after the owner's decisions | none |
 
 The party stats have their own plan, with tasks P1–P5: [PARTY-STATS-PLAN.md](../PARTY-STATS-PLAN.md).
 
-Order that avoids conflicts: **01, 02, 04 and P1 together; then 03 and P2; then the rest.** 01 and 02 both touch
-`TrackerEngine.cs`, in different places: merge 01 first.
+Party stats: P1 is done; P2 and P3 are under way, then P4.
 
 ## Rules for every task
 
@@ -34,8 +33,8 @@ Order that avoids conflicts: **01, 02, 04 and P1 together; then 03 and P2; then 
 .NET 10 SDK: `apt-get install dotnet-sdk-10.0` (Ubuntu 24.04). On 2026-12-26 this passed on Linux:
 
 ```sh
-dotnet test tests/MapleTracker.Core.Tests                                        # 697 passed
-dotnet test tests/MapleTracker.Vision.Tests -p:EnableWindowsTargeting=true       # 241 passed
+dotnet test tests/MapleTracker.Core.Tests                                        # 829 passed
+dotnet test tests/MapleTracker.Vision.Tests -p:EnableWindowsTargeting=true       # 285 passed
 dotnet build src/MapleTracker.App -p:EnableWindowsTargeting=true                 # builds; cannot run
 ```
 
