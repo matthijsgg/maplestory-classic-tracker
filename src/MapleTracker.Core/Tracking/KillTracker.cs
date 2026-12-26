@@ -320,7 +320,7 @@ public sealed class KillTracker(TimeProvider? time = null)
 
         // Its EXP line was missed: one more kill. Its EXP is the bar's that came with it (just before or soon after).
         var m = Map(map);
-        m.Missed++;
+        m.Miss(now, 1);
         EstimatedMissed++;
         _orphanBonusExp += bonus;
         PartyProven(now);
@@ -438,6 +438,25 @@ public sealed class KillTracker(TimeProvider? time = null)
             }
         }
         return all.OrderBy(x => x.Item1.At).ToList();
+    }
+
+    /// <summary>Every kill with its time and monster as named now, by map (<see cref="DropLog"/>).</summary>
+    internal IReadOnlyList<MapKillLog> ByMap(Func<string, IReadOnlyList<MobInfo>?>? mobsForMap)
+    {
+        Settle(_time.GetUtcNow());
+        var maps = new List<MapKillLog>();
+        foreach (var m in _maps.Values)
+        {
+            Classify(m);
+            var mobs = MobsFor(m, m.Name == UnknownMap ? null : mobsForMap?.Invoke(m.Name), out _);
+            if (mobs is null) continue; // nothing to name its kills by
+            var (names, multiplier) = PartyNaming.Identify(m.Kills, mobs);
+            var one = mobs.Select(x => x.Name).ToHashSet(); // "X or Y" is no one monster
+            maps.Add(new MapKillLog(m.Name, multiplier,
+                m.Kills.Select((k, i) => new NamedKill(k.At, names[i].Mob is { } mob && one.Contains(mob) ? mob : null, k.Regime)).ToList(),
+                m.Misses.ToList()));
+        }
+        return maps;
     }
 
     /// <param name="mobsForMap">The mobs on a map, or null when not known (no game data for it yet).</param>
@@ -670,7 +689,7 @@ public sealed class KillTracker(TimeProvider? time = null)
                 continue;
             }
             var missed = MissedKills(exp, recent);
-            m.Missed += missed;
+            m.Miss(at, missed);
             m.MissedExp += exp;
             EstimatedMissed += missed;
         }
@@ -836,8 +855,15 @@ public sealed class KillTracker(TimeProvider? time = null)
         public required string Name;
         public readonly List<KillRecord> Kills = [];
         public readonly Dictionary<long, long> Amounts = new();
+        public readonly List<(DateTimeOffset At, long Count)> Misses = [];
         public long Missed, MissedExp;
         public bool Dirty;
+
+        public void Miss(DateTimeOffset at, long count)
+        {
+            Missed += count;
+            Misses.Add((at, count));
+        }
     }
 }
 

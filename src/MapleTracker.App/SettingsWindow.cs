@@ -1101,7 +1101,7 @@ internal sealed partial class SettingsWindow : Window
             "reads text from them with Windows' built-in OCR, on this PC."));
         var open = new Button { Content = "Open data folder", HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 6, 0, 0) };
         open.Click += (_, _) => _host.Actions.OpenDataFolder();
-        var data = Card("Your data", "Settings, prices, goals and the session log stay on this PC, in:",
+        var data = Card("Your data", "Settings, prices, goals and the session log (with the kills and drops for drop rates) stay on this PC, in:",
             new TextBox { Text = AppInfo.SettingsDirectory, IsReadOnly = true }, open);
         var back = new Button { Content = "Diagnostics are in Settings → Troubleshooting", Style = Theme.Style("QuietButton"), HorizontalAlignment = HorizontalAlignment.Left };
         back.Click += (_, _) => SelectTab("Troubleshooting");

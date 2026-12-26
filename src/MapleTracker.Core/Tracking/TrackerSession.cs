@@ -69,6 +69,7 @@ public sealed class TrackerSession
     private readonly PickupLogTracker _pickupLog;
     private readonly object _lock = new();
     private readonly ProfitSettings _profit;
+    private readonly DropLog _dropLog;
 
     /// <param name="level">The character's level, shared by all sessions; null to not track levels.</param>
     /// <param name="autoPause">Auto-pause settings, read live; null: never idle.</param>
@@ -82,6 +83,7 @@ public sealed class TrackerSession
         _prices = prices;
         _pickupLog = new PickupLogTracker(new PickupLogParser(patterns), _time);
         StartedAt = _time.GetUtcNow();
+        _dropLog = new DropLog(StartedAt);
         Exp = new ExpTracker(_time);
         Mesos = new MesoTracker(_time);
         Drops = new DropTracker(_time);
@@ -195,6 +197,7 @@ public sealed class TrackerSession
         string? Retry(string reading) => _retried.Add(state + "|" + reading) ? ItemName(reading, sure: false)?.Name : null;
         var renamed = Drops.Resolve(Retry);
         if (renamed.Count > 0) CurrentMap.Drops.Resolve(renamed.GetValueOrDefault);
+        _dropLog.Renamed(renamed);
     }
 
     public void FeedStatus(long? exp, decimal? percent, int? hp, int? hpMax, int? mp, int? mpMax)
@@ -257,6 +260,8 @@ public sealed class TrackerSession
         {
             var events = _pickupLog.Feed(lines);
             if (events.Count > 0) MarkActivity();
+            var now = _time.GetUtcNow();
+            if (events.Count > 0) _dropLog.Level(now, Level?.Level);
             foreach (var ev in events)
             {
                 switch (ev.Kind)
@@ -264,6 +269,7 @@ public sealed class TrackerSession
                     case PickupKind.Mesos:
                         Mesos.AddPickup(ev.Amount);
                         if (ev.Amount > 0) CurrentMap.Mesos += ev.Amount;
+                        _dropLog.Mesos(now, MapName, ev.Amount);
                         break;
                     case PickupKind.Item:
                         var real = ItemName(ev.ItemName!, ev.SureName);
@@ -273,7 +279,8 @@ public sealed class TrackerSession
                             MapName is { } here && _prices.GameData?.Vocabulary.IsItem(item) == true &&
                             _prices.GameData.CandidateMaps(here).Count > 0) // a map the game has, not a misreading of one
                             Learned?.Saw(here, item);
-                        Drops.Add(item, ev.Amount, ev.Tab, known: real is not null);
+                        if (Drops.Add(item, ev.Amount, ev.Tab, known: real is not null) is { } counted)
+                            _dropLog.Item(now, MapName, counted.Item, counted.Known, ev.Amount);
                         Picked(item, ev.Amount);
                         CurrentMap.Drops.Add(item, ev.Amount, ev.Tab, known: real is not null);
                         if (_itemNotes.Count < 200)
@@ -463,6 +470,19 @@ public sealed class TrackerSession
                 return;
             MapName = read;
             MarkActivity();
+        }
+    }
+
+    /// <summary>
+    /// What was killed and picked up, stretch by stretch, for drop rates (<see cref="DropRates"/>). Worked out from the
+    /// whole session, so for saving and showing, not for every second.
+    /// </summary>
+    public IReadOnlyList<DropStretch> DropStretches()
+    {
+        lock (_lock)
+        {
+            RetryUnmatched();
+            return _dropLog.Stretches(Kills.ByMap(MobsForMap), _prices.GameData?.Version);
         }
     }
 

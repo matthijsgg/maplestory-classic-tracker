@@ -18,10 +18,11 @@ public sealed class DropTracker(TimeProvider? time = null)
     private readonly List<DropEntry> _drops = [];
 
     /// <param name="known">Whether <paramref name="item"/> is a real item name rather than a reading.</param>
-    public void Add(string item, long count, string? tab, bool known = false)
+    /// <returns>The line it was counted on, as it is now; null when there was nothing to count.</returns>
+    public DropEntry? Add(string item, long count, string? tab, bool known = false)
     {
         var name = item.Trim();
-        if (name.Length == 0 || count <= 0) return;
+        if (name.Length == 0 || count <= 0) return null;
         // An exact match first; else the item with the most pickups that this can be a reading of.
         var i = _drops.FindIndex(e => string.Equals(e.Item, name, StringComparison.OrdinalIgnoreCase));
         // A known name doesn't join another known item that it merely looks like ("Snail Shell" isn't "Red Snail Shell").
@@ -39,7 +40,7 @@ public sealed class DropTracker(TimeProvider? time = null)
         if (i < 0)
         {
             _drops.Add(new DropEntry(name, count, tab, _time.GetUtcNow(), known));
-            return;
+            return _drops[^1];
         }
         var e = _drops[i];
         _drops[i] = e with
@@ -50,6 +51,7 @@ public sealed class DropTracker(TimeProvider? time = null)
             LastSeen = _time.GetUtcNow(),
             Tab = tab is not null && FuzzyText.Unknown(tab) <= FuzzyText.Unknown(e.Tab) ? tab : e.Tab ?? tab,
         };
+        return _drops[i];
     }
 
     /// <summary>

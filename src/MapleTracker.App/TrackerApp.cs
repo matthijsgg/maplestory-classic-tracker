@@ -703,8 +703,8 @@ internal sealed class TrackerApp : Application
         try
         {
             var log = SessionLog.Default();
-            if (end) log.Append(_session.StartedAt, _session.Snapshot());
-            else log.SaveCurrent(_session.StartedAt, _session.Snapshot());
+            if (end) log.Append(_session.StartedAt, _session.Snapshot(), _session.DropStretches());
+            else log.SaveCurrent(_session.StartedAt, _session.Snapshot(), _session.DropStretches());
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
