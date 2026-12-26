@@ -39,6 +39,16 @@ public sealed record MapLine(
         Mesos + ItemsValue - (leaveOutConsumables ? ConsumablesValue : 0) - PotionCost;
 }
 
+/// <summary>An item picked up on a map: in how many pickups, and how many of it in all.</summary>
+public sealed record LootLine(string Item, long Pickups, long Count);
+
+/// <summary>
+/// What was picked up on one map in a session. Next to the map's kills per monster (<see cref="MapMobKills"/>) it is what
+/// drop rates per monster are worked out from.
+/// </summary>
+/// <param name="Unidentified">Pickups whose item name wasn't read for certain.</param>
+public sealed record MapLoot(string Map, IReadOnlyList<LootLine> Items, long Unidentified, long MesoPickups);
+
 /// <summary>
 /// Adds up a session's gains per map and level, using the map name current when each gain arrives. Gains before
 /// the map is known go under <see cref="KillTracker.UnknownMap"/>. Readings of one map name ("Ground I",
@@ -102,6 +112,17 @@ public sealed class MapStats(TimeProvider? time = null)
             .OrderByDescending(l => l.PlayTime)
             .ToList();
 
+    /// <summary>What was picked up per map, all levels together: for drop rates (<see cref="MapLoot"/>).</summary>
+    public IReadOnlyList<MapLoot> Loot() =>
+        _entries.GroupBy(e => e.Map, MapNames.Comparer)
+            .Select(g => new MapLoot(g.Key,
+                g.SelectMany(e => e.Drops.Entries).Where(d => d.Known).GroupBy(d => d.Item, StringComparer.OrdinalIgnoreCase)
+                    .Select(d => new LootLine(d.Key, d.Sum(x => x.Pickups), d.Sum(x => x.Count)))
+                    .OrderByDescending(d => d.Pickups).ToList(),
+                g.SelectMany(e => e.Drops.Entries).Where(d => !d.Known).Sum(d => d.Pickups),
+                g.Sum(e => e.MesoPickups)))
+            .ToList();
+
     public sealed class Entry(string map, int? level, TimeProvider time)
     {
         public string Map { get; internal set; } = map;
@@ -110,6 +131,9 @@ public sealed class MapStats(TimeProvider? time = null)
         public TimeSpan PlayTime { get; set; }
         public long Exp { get; set; }
         public long Mesos { get; set; }
+
+        /// <summary>Messages of mesos picked up.</summary>
+        public long MesoPickups { get; set; }
         public long Kills { get; set; }
         public DropTracker Drops { get; } = new(time);
         public Dictionary<string, long> Potions { get; } = new(StringComparer.OrdinalIgnoreCase);

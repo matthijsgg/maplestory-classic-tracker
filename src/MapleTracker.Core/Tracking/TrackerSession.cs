@@ -53,7 +53,11 @@ public sealed record SessionSnapshot(
     IReadOnlyList<MapLine>? ByMap = null,
     int? Level = null,
     IdleState? Idle = null,
-    IReadOnlyList<PotionLine>? Potions = null);
+    IReadOnlyList<PotionLine>? Potions = null)
+{
+    /// <summary>What was picked up on each map, all levels together (for drop rates; see <see cref="KillStats.MobsByMap"/>).</summary>
+    public IReadOnlyList<MapLoot>? Loot { get; init; }
+}
 
 /// <summary>
 /// Auto-pause (<see cref="ActivityMonitor"/>): whether the session is idle now (and since when), all idle time
@@ -263,7 +267,11 @@ public sealed class TrackerSession
                 {
                     case PickupKind.Mesos:
                         Mesos.AddPickup(ev.Amount);
-                        if (ev.Amount > 0) CurrentMap.Mesos += ev.Amount;
+                        if (ev.Amount > 0)
+                        {
+                            CurrentMap.Mesos += ev.Amount;
+                            CurrentMap.MesoPickups++;
+                        }
                         break;
                     case PickupKind.Item:
                         var real = ItemName(ev.ItemName!, ev.SureName);
@@ -512,7 +520,7 @@ public sealed class TrackerSession
                 Kills.Stats(Exp.PlayTime, MobsForMap),
                 Maps.Lines(_prices, ChoiceFor), Level?.Level,
                 new IdleState(Activity.IsIdle, Activity.IdleSince, Activity.IdleTime, !Activity.WasOff),
-                potions);
+                potions) { Loot = Maps.Loot() };
         }
     }
 }

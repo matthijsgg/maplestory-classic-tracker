@@ -3,7 +3,11 @@ using MapleTracker.Core.Parsing;
 namespace MapleTracker.Core.Tracking;
 
 /// <param name="Known">The name is a real item name (snapped to the known names, <see cref="ItemNameMatcher"/>), not just as read.</param>
-public sealed record DropEntry(string Item, long Count, string? Tab, DateTimeOffset LastSeen, bool Known = false);
+public sealed record DropEntry(string Item, long Count, string? Tab, DateTimeOffset LastSeen, bool Known = false)
+{
+    /// <summary>How many pickup messages <see cref="Count"/> came from: one message can be several of an item.</summary>
+    public long Pickups { get; init; } = 1;
+}
 
 /// <summary>
 /// Counts items from pickup messages (best effort: a line can be missed while looting heavily).
@@ -47,6 +51,7 @@ public sealed class DropTracker(TimeProvider? time = null)
             Item = e.Known ? e.Item : known || FuzzyText.Quality(name) > FuzzyText.Quality(e.Item) ? name : e.Item,
             Known = e.Known || known,
             Count = e.Count + count,
+            Pickups = e.Pickups + 1,
             LastSeen = _time.GetUtcNow(),
             Tab = tab is not null && FuzzyText.Unknown(tab) <= FuzzyText.Unknown(e.Tab) ? tab : e.Tab ?? tab,
         };
@@ -74,7 +79,7 @@ public sealed class DropTracker(TimeProvider? time = null)
             var into = _drops[j];
             _drops[j] = into with
             {
-                Known = true, Count = into.Count + e.Count, LastSeen = into.LastSeen > e.LastSeen ? into.LastSeen : e.LastSeen,
+                Known = true, Count = into.Count + e.Count, Pickups = into.Pickups + e.Pickups, LastSeen = into.LastSeen > e.LastSeen ? into.LastSeen : e.LastSeen,
                 Tab = into.Tab ?? e.Tab,
             };
         }

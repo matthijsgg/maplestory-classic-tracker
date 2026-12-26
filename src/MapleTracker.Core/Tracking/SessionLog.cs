@@ -49,6 +49,13 @@ public sealed record SessionRecord
     /// <summary>Gains per map and level. Null in lines from older versions.</summary>
     public List<SessionMapRecord>? ByMap { get; init; }
 
+    /// <summary>
+    /// Kills per monster and pickups per item on each map: what drop rates per monster are worked out from. Null in lines
+    /// from older versions, whose <see cref="Drops"/> don't say on which map.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<SessionLootRecord>? LootByMap { get; init; }
+
     /// <summary>Saved by the autosave and added after a crash or shutdown, so it may miss up to 5 minutes.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool Recovered { get; init; }
@@ -118,8 +125,33 @@ public sealed record SessionRecord
             PotionCost = m.PotionCost,
             Kills = m.Kills,
         }).ToList(),
+        LootByMap = LootRecords(s),
         Recovered = recovered,
     };
+
+    private static List<SessionLootRecord>? LootRecords(SessionSnapshot s)
+    {
+        var kills = s.Kills?.MobsByMap ?? [];
+        var loot = s.Loot ?? [];
+        var maps = kills.Select(k => k.Map).Concat(loot.Select(l => l.Map)).Distinct(Parsing.MapNames.Comparer);
+        var records = maps.Select(map =>
+        {
+            var k = kills.FirstOrDefault(x => Parsing.MapNames.Comparer.Equals(x.Map, map));
+            var l = loot.FirstOrDefault(x => Parsing.MapNames.Comparer.Equals(x.Map, map));
+            return new SessionLootRecord
+            {
+                Map = map,
+                Mobs = k?.Mobs.ToList() ?? [],
+                UnnamedKills = k?.Unnamed ?? 0,
+                MissedKills = k?.Missed ?? 0,
+                Items = l?.Items.ToList() ?? [],
+                UnidentifiedPickups = l?.Unidentified ?? 0,
+                MesoPickups = l?.MesoPickups ?? 0,
+            };
+        }).Where(r => r.Mobs.Count > 0 || r.UnnamedKills > 0 || r.MissedKills > 0 || r.Items.Count > 0 ||
+                      r.UnidentifiedPickups > 0 || r.MesoPickups > 0).ToList();
+        return records.Count > 0 ? records : null;
+    }
 
     private static Dictionary<string, Dictionary<string, long>>? AmountsJson(
         IReadOnlyDictionary<string, IReadOnlyDictionary<long, long>>? amounts) =>
@@ -169,6 +201,21 @@ public sealed record SessionMapRecord
     /// </summary>
     [JsonIgnore]
     public bool Approximate { get; init; }
+}
+
+/// <summary>
+/// One map of a session, for drop rates per monster (<see cref="MapMobKills"/>, <see cref="MapLoot"/>). It has kills of
+/// maps without pickups too: those are kills that dropped nothing you picked up.
+/// </summary>
+public sealed record SessionLootRecord
+{
+    public string Map { get; init; } = "";
+    public List<MobKills> Mobs { get; init; } = [];
+    public long UnnamedKills { get; init; }
+    public long MissedKills { get; init; }
+    public List<LootLine> Items { get; init; } = [];
+    public long UnidentifiedPickups { get; init; }
+    public long MesoPickups { get; init; }
 }
 
 /// <summary>

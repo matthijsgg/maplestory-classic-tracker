@@ -106,6 +106,9 @@ public sealed record KillStats(
     public IReadOnlyList<PartyEpisode>? Episodes { get; init; }
     public PartyStatus? Party { get; init; }
 
+    /// <summary>The kills per map and monster (the <see cref="Lines"/> are over all maps).</summary>
+    public IReadOnlyList<MapMobKills> MobsByMap { get; init; } = [];
+
     /// <summary>
     /// Maps whose mobs (by the game data) give none of the solo kills' EXP there: most likely misread. Their kills
     /// aren't named.
@@ -173,6 +176,17 @@ public sealed record KillStats(
         return shown;
     }
 }
+
+/// <summary>
+/// One map's kills by monster, for drop rates. <see cref="Unnamed"/>: kills read whose monster isn't known;
+/// <see cref="Missed"/>: kills worked out from the status bar, of no known monster.
+/// </summary>
+public sealed record MapMobKills(string Map, IReadOnlyList<MobKills> Mobs, long Unnamed, long Missed);
+
+/// <summary>A monster's kills on one map.</summary>
+/// <param name="Party">Of <paramref name="Kills"/>: shared with the party, whose members may have picked up the drops.</param>
+/// <param name="Probable">Of <paramref name="Kills"/>: named from a party share, not from an exact amount.</param>
+public sealed record MobKills(string Mob, long Kills, long Party, long Probable);
 
 /// <summary>
 /// One line of <see cref="KillStats.ByMonster"/>: a monster by name, or by the EXP it gives when the game data doesn't
@@ -451,11 +465,13 @@ public sealed class KillTracker(TimeProvider? time = null)
         long missed = 0, missedExp = 0;
         var episodes = new List<PartyEpisode>();
         var misfits = new List<string>();
+        var mobsByMap = new List<MapMobKills>();
         foreach (var m in _maps.Values)
         {
             Classify(m);
             var mobs = MobsFor(m, m.Name == UnknownMap ? null : mobsForMap?.Invoke(m.Name), out var misfit);
             if (misfit) misfits.Add(m.Name);
+            var firstLine = lines.Count;
             if (mobs is not null)
             {
                 anyData = true;
@@ -472,6 +488,13 @@ public sealed class KillTracker(TimeProvider? time = null)
             {
                 lines.AddRange(m.Kills.Select(kill => LineFor(kill, null, false)));
             }
+            // Each line is one kill until they are merged below. "X or Y" isn't a monster.
+            var here = lines.Skip(firstLine).ToList();
+            var named = here.Where(l => l.Mob is { } mob && mobs!.Any(x => x.Name == mob)).ToList();
+            mobsByMap.Add(new MapMobKills(m.Name,
+                named.GroupBy(l => l.Mob!).Select(g => new MobKills(g.Key, g.Count(), g.Count(l => l.Regime == KillRegime.Shared),
+                    g.Count(l => l.Probable))).OrderByDescending(k => k.Kills).ToList(),
+                here.Count - named.Count, m.Missed));
             missed += m.Missed;
             missedExp += m.MissedExp;
             episodes.AddRange(Episodes(m));
@@ -497,6 +520,7 @@ public sealed class KillTracker(TimeProvider? time = null)
             SoloAmountsByMap = AmountsWhere(KillRegime.Solo),
             PartyAmountsByMap = AmountsWhere(KillRegime.Shared),
             Episodes = episodes,
+            MobsByMap = mobsByMap,
             Party = new PartyStatus(latest, fresh ? _panel?.Members : null, fresh ? _panel?.LitOthers : null),
             BonusUnread = _bonusUnreadExp,
             BonusUnreadCount = BonusUnreadCount,

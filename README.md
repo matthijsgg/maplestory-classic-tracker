@@ -157,6 +157,8 @@ version, the small download for installed copies. Tags must be plain versions (`
   `sessions.jsonl` keeps the EXP per kill for each map (solo and party kills apart, with each stretch of party
   play), the party bonus and your party's kills, so earlier sessions can be named later too. The bonus line's
   wording is a setting (`PickupPatterns.BonusExp`); when a bonus line isn't read, the bar's extra EXP is used.
+  It also keeps, per map, the kills of each monster next to the pickups of each item (`lootByMap`): what drop rates per
+  monster can be worked out from. Like the rest, it stays on this PC.
 - **Ctrl+Shift+F10** (or *Arrange panels* on the Overview or in *Settings* → *Display*) toggles arrange mode. In arrange mode, drag the
   panels; they then stay put relative to the game window. They snap to the edges of nearby panels and of the
   game window, otherwise to a grid (hold Alt to place freely). A panel dropped just under another one hangs
