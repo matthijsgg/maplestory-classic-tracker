@@ -50,7 +50,15 @@ public sealed record DropStretch
     /// </summary>
     public string Party { get; init; } = Unknown;
 
-    /// <summary>Kills read from the pickup log, by monster.</summary>
+    /// <summary>
+    /// The player said to be picking up everything (<see cref="TrackerSession.FullLoot"/>): only then is a drop rate the
+    /// true one. False: not said, so drops may have been left lying.
+    /// </summary>
+    public bool FullLoot { get; init; }
+
+    /// <summary>
+    /// Kills read from the pickup log, by monster. "X or Y": the two give the same EXP, so it was one of them.
+    /// </summary>
     public Dictionary<string, long> Kills { get; init; } = new();
 
     /// <summary>Kills read whose monster can't be told.</summary>
@@ -85,7 +93,7 @@ public sealed record DropCount(string Item, long Times, long Quantity);
 /// <summary>A map's kills as named now, for <see cref="DropLog"/>.</summary>
 internal sealed record MapKillLog(string Map, double Multiplier, IReadOnlyList<NamedKill> Kills, IReadOnlyList<(DateTimeOffset At, long Count)> Missed);
 
-/// <param name="Mob">Null when it can't be told, also when it is one of two.</param>
+/// <param name="Mob">Null when it can't be told. "X or Y" when both give exactly this EXP.</param>
 /// <param name="BarExact">The status bar showed the exact EXP then, so missed kills around it are known.</param>
 internal sealed record NamedKill(DateTimeOffset At, string? Mob, KillRegime Regime, bool BarExact = true);
 
@@ -110,6 +118,7 @@ internal sealed class DropLog(DateTimeOffset startedAt)
     private readonly string _id = Guid.NewGuid().ToString("N");
     private readonly List<Pickup> _pickups = [];
     private readonly List<(DateTimeOffset At, int? Level)> _levels = [];
+    private readonly List<(DateTimeOffset At, bool On)> _fullLoot = [];
 
     /// <param name="Item">Null for mesos.</param>
     private sealed record Pickup(DateTimeOffset At, string Map, string? Item, bool Known, long Amount);
@@ -128,6 +137,17 @@ internal sealed class DropLog(DateTimeOffset startedAt)
     {
         if (_levels.Count == 0 || _levels[^1].Level != level) _levels.Add((at, level));
     }
+
+    /// <summary>
+    /// Whether everything is picked up from now on. A drop goes by the kill before it, so what a kill made while it was on
+    /// drops still counts as such when picked up after.
+    /// </summary>
+    public void FullLoot(DateTimeOffset at, bool on)
+    {
+        if ((_fullLoot.Count > 0 && _fullLoot[^1].On) != on) _fullLoot.Add((at, on));
+    }
+
+    private bool FullLootAt(DateTimeOffset at) => _fullLoot.LastOrDefault(x => x.At < at).On;
 
     /// <summary>Readings that got their real name later (<see cref="DropTracker.Resolve"/>).</summary>
     public void Renamed(IReadOnlyDictionary<string, string> names)
@@ -150,17 +170,17 @@ internal sealed class DropLog(DateTimeOffset startedAt)
                 .Select(p => (Pickup: p, Kill: KillBefore(times, p.At)))
                 .Where(x => x.Kill is not null)
                 // With the last kill before it, so a drop picked up just after a stretch ends stays with its kills.
-                .ToLookup(x => Window(x.Kill!.Value), x => x.Pickup);
-            var missed = m.Missed.ToLookup(x => Window(x.At), x => x.Count);
+                .ToLookup(x => Part(x.Kill!.Value), x => x.Pickup);
+            var missed = m.Missed.ToLookup(x => Part(x.At), x => x.Count);
 
-            foreach (var g in m.Kills.GroupBy(k => Window(k.At)))
+            foreach (var g in m.Kills.GroupBy(k => Part(k.At)))
             {
                 var kills = g.Where(k => k.Mob is not null).GroupBy(k => k.Mob!).ToDictionary(x => x.Key, x => (long)x.Count());
                 if (kills.Count == 0) continue;
                 var items = pickups[g.Key].Where(p => p.Item is not null).ToList();
                 var mesos = pickups[g.Key].Where(p => p.Item is null).ToList();
                 var first = g.Min(k => k.At);
-                result.Add((g.Key, new DropStretch
+                result.Add((g.Key.Window, new DropStretch
                 {
                     Day = first.UtcDateTime.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture),
                     Tracker = AppInfo.Version,
@@ -168,6 +188,7 @@ internal sealed class DropLog(DateTimeOffset startedAt)
                     Map = m.Map,
                     Level = _levels.LastOrDefault(l => l.At <= first).Level,
                     ExpMultiplier = m.Multiplier,
+                    FullLoot = g.Key.FullLoot,
                     Party = g.Any(k => k.Regime == KillRegime.Shared) ? DropStretch.InParty
                         : g.Count(k => k.Regime == KillRegime.Solo) * 2 >= g.Count() ? DropStretch.Solo
                         : DropStretch.Unknown,
@@ -187,6 +208,9 @@ internal sealed class DropLog(DateTimeOffset startedAt)
         return result.GroupBy(r => r.Window).OrderBy(g => g.Key)
             .SelectMany(g => g.Select((r, i) => r.Stretch with { Id = $"{_id}-{r.Window}-{i}" })).ToList();
     }
+
+    /// <summary>The stretch a kill goes to: its time slot, split where <see cref="FullLoot"/> was switched.</summary>
+    private (int Window, bool FullLoot) Part(DateTimeOffset at) => (Window(at), FullLootAt(at));
 
     private int Window(DateTimeOffset at) => Math.Max(0, (int)((at - startedAt) / StretchLength));
 

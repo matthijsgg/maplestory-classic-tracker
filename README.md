@@ -284,7 +284,10 @@ version, the small download for installed copies. Tags must be plain versions (`
   divided by how the mix of kills differed from one ten minutes to the next, and marked "≈". If the mix hardly
   differs, the range stays wide. The drop table comes from an older version of the game, so a monster it misses an item
   for can have its drops credited to another. Rates count what you *pick up* (what you leave lying lowers them), and kills
-  made in a party are left out.
+  made in a party are left out. For true rates, tick **I'm picking up everything** (also in the tray menu) while you loot
+  every drop, and choose to count only that play. It is off again in every new session. Two monsters that give the same
+  EXP on one map (Lupin and Fire Boar on Warrior's Rocky Mountain) can't be told apart: they are listed as one, "Fire
+  Boar or Lupin".
   How it is stored: each `sessions.jsonl` line has a `dropData` list, one record per map per ten minutes with the raw
   counts, never rates. Each record stands on its own, has a random id so none is counted twice, and says nothing about
   who you are (only the day, map and level), so that players' records could be put together later. Nothing is sent now.

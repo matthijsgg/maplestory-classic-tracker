@@ -18,11 +18,17 @@ internal sealed partial class SettingsWindow
     private TimeSpan _dropRatesEvery = TimeSpan.FromSeconds(30);
 
     private readonly ComboBox _dropMonster = new() { Width = 280, HorizontalAlignment = HorizontalAlignment.Left };
+    private readonly CheckBox _fullLoot = new()
+    {
+        Content = "I'm picking up everything", Margin = new Thickness(0, 0, 0, 10),
+        ToolTip = "Tick it while you loot every drop, and untick it when you stop. Off again in a new session. Also in the tray menu.",
+    };
+    private readonly Segmented<bool> _dropFullLootOnly = new((false, "All play"), (true, "Only while picking up everything"));
     private readonly Grid _dropTable = new();
     private readonly TextBlock _dropNotes = new() { Foreground = Palette.TextMuted, TextWrapping = TextWrapping.Wrap, LineHeight = 19, Margin = new Thickness(0, 8, 0, 0) };
     private DropRateResult? _dropRates;
     private DateTime _dropRatesAt = DateTime.MinValue;
-    private bool _dropRatesBusy, _dropMonstersFilling;
+    private bool _dropRatesBusy, _dropRatesAgain, _dropMonstersFilling;
 
     private UIElement DropRatesCard()
     {
@@ -33,16 +39,35 @@ internal sealed partial class SettingsWindow
         {
             if (!_dropMonstersFilling) ShowDropRates();
         };
+        _fullLoot.Checked += (_, _) => { if (!_fullLootSyncing) _host.Actions.SetFullLoot(true); };
+        _fullLoot.Unchecked += (_, _) => { if (!_fullLootSyncing) _host.Actions.SetFullLoot(false); };
+        _dropFullLootOnly.Changed += _ => RefreshDropRates(force: true);
         return Card("Drop rates",
-            "How often you picked up each item per kill. What you leave lying counts as not dropped, so loot everything for a " +
-            "true rate. Only kills outside a party count.",
-            Row("Monster", _dropMonster), _dropTable, _dropNotes);
+            "How often you picked up each item per kill. What you leave lying counts as not dropped, so true rates come only from " +
+            "play marked as picking up everything. Only kills outside a party count.",
+            _fullLoot, Row("Count", _dropFullLootOnly), Row("Monster", _dropMonster), _dropTable, _dropNotes);
+    }
+
+    private bool _fullLootSyncing;
+
+    /// <summary>The tray menu and a new session change it too.</summary>
+    private void SyncFullLoot()
+    {
+        _fullLootSyncing = true;
+        _fullLoot.IsChecked = _host.Actions.FullLoot();
+        _fullLootSyncing = false;
     }
 
     /// <summary>Works the rates out again, off the window's thread: a long history takes a moment.</summary>
     private async void RefreshDropRates(bool force)
     {
-        if (_dropRatesBusy || (!force && DateTime.UtcNow - _dropRatesAt < _dropRatesEvery)) return;
+        if (_dropRatesBusy)
+        {
+            _dropRatesAgain |= force;
+            return;
+        }
+        if (!force && DateTime.UtcNow - _dropRatesAt < _dropRatesEvery) return;
+        _dropRatesAgain = false;
         _dropRatesBusy = true;
         _dropRatesAt = DateTime.UtcNow;
         try
@@ -50,9 +75,11 @@ internal sealed partial class SettingsWindow
             var sessions = _host.History().Sessions;
             var current = _host.Session();
             var vocabulary = _host.GameData()?.Vocabulary;
+            var fullLootOnly = _dropFullLootOnly.Value;
             var clock = System.Diagnostics.Stopwatch.StartNew();
             _dropRates = await Task.Run(() => DropRates.Build(
-                sessions.SelectMany(s => s.DropData ?? []).Concat(current.DropStretches()), vocabulary));
+                sessions.SelectMany(s => s.DropData ?? []).Concat(current.DropStretches())
+                    .Where(s => s.FullLoot || !fullLootOnly), vocabulary));
             // Less often when it takes long, so it never costs the game more than about 2% of one core.
             _dropRatesEvery = TimeSpan.FromSeconds(Math.Max(30, clock.Elapsed.TotalSeconds * 50));
             FillDropMonsters(_dropRates);
@@ -62,6 +89,7 @@ internal sealed partial class SettingsWindow
         {
             _dropRatesBusy = false;
         }
+        if (_dropRatesAgain) RefreshDropRates(force: true); // the choice changed meanwhile
     }
 
     /// <summary>The monsters killed, most first; the one chosen stays chosen.</summary>
@@ -89,7 +117,9 @@ internal sealed partial class SettingsWindow
         var notes = new List<string>();
         if (monster is null)
         {
-            notes.Add("Nothing yet. Rates start with the first kills made from this version on, once the game data names the monsters.");
+            notes.Add(_dropFullLootOnly.Value
+                ? "Nothing yet. Tick \"I'm picking up everything\" while you loot every drop."
+                : "Nothing yet. Rates start with the first kills made from this version on, once the game data names the monsters.");
         }
         else if (monster.Drops.Count == 0)
         {
