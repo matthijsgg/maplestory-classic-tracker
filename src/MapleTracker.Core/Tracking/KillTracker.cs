@@ -506,9 +506,10 @@ public sealed class KillTracker(TimeProvider? time = null)
             var mobs = MobsFor(m, m.Name == UnknownMap ? null : mobsForMap?.Invoke(m.Name), out _);
             if (mobs is null) continue; // nothing to name its kills by
             var (names, multiplier) = PartyNaming.Identify(m.Kills, mobs);
-            var one = mobs.Select(x => x.Name).ToHashSet(); // "X or Y" is no one monster
+            // A guess between two ("X or Y", probable) names no monster. Two that give the same EXP do count, under both names.
+            var one = mobs.Select(x => x.Name).ToHashSet();
             maps.Add(new MapKillLog(m.Name, multiplier,
-                m.Kills.Select((k, i) => new NamedKill(k.At, names[i].Mob is { } mob && one.Contains(mob) ? mob : null, k.Regime, k.BarExact)).ToList(),
+                m.Kills.Select((k, i) => new NamedKill(k.At, names[i].Mob is { } mob && (!names[i].Probable || one.Contains(mob)) ? mob : null, k.Regime, k.BarExact)).ToList(),
                 m.Misses.ToList()));
         }
         return maps;

@@ -29,6 +29,8 @@ internal sealed record AppActions(
     Action OpenDataFolder,
     Func<bool> AutoPause,
     Action<bool> SetAutoPause,
+    Func<bool> FullLoot,
+    Action<bool> SetFullLoot,
     Func<bool> Hud,
     Action<bool> SetHud,
     Func<bool> Compact,
@@ -108,6 +110,13 @@ internal sealed class TrayIcon : IDisposable
         };
         autoPause.Click += (_, _) => a.SetAutoPause(autoPause.Checked);
         menu.Items.Add(autoPause);
+        var fullLoot = new ToolStripMenuItem("I'm picking up everything")
+        {
+            CheckOnClick = true,
+            ToolTipText = "Marks this play as giving true drop rates (MapleTracker → Maps → Drop rates). Off again in a new session.",
+        };
+        fullLoot.Click += (_, _) => a.SetFullLoot(fullLoot.Checked);
+        menu.Items.Add(fullLoot);
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add(new ToolStripMenuItem("Open data folder", null, (_, _) => a.OpenDataFolder()));
         var diag = new ToolStripMenuItem("Diagnostics: save log and screenshots")
@@ -147,6 +156,7 @@ internal sealed class TrayIcon : IDisposable
             foreach (var (id, item) in sectionItems) item.Checked = a.IsVisible(id);
             FillTimers(timers, a);
             autoPause.Checked = a.AutoPause();
+            fullLoot.Checked = a.FullLoot();
             diag.Checked = a.Diagnostics();
             record.Checked = a.Recording();
         };

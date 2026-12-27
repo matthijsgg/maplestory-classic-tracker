@@ -622,6 +622,28 @@ public sealed class TrackerSession
     }
 
     /// <summary>
+    /// The player picks up everything that drops, so this play gives true drop rates. Off in every new session: left on by
+    /// mistake, it would make rates look surer than they are.
+    /// </summary>
+    public bool FullLoot
+    {
+        get
+        {
+            lock (_lock) return _fullLoot;
+        }
+        set
+        {
+            lock (_lock)
+            {
+                _fullLoot = value;
+                _dropLog.FullLoot(_time.GetUtcNow(), value);
+            }
+        }
+    }
+
+    private bool _fullLoot;
+
+    /// <summary>
     /// What was killed and picked up, stretch by stretch, for drop rates (<see cref="DropRates"/>). Worked out from the
     /// whole session, so for saving and showing, not for every second.
     /// </summary>

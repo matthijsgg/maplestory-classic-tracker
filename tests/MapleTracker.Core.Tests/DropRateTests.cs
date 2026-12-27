@@ -228,6 +228,51 @@ public sealed class DropRateTests : IDisposable
     }
 
     [Fact]
+    public void Picking_up_everything_marks_only_the_kills_made_while_it_was_on()
+    {
+        var s = Session();
+        Assert.False(s.FullLoot);
+        Say(s, BoarKill);
+        s.FullLoot = true;
+        Say(s, StumpKill);
+        s.FullLoot = false;
+        Say(s, Item("Firewood")); // picked up after, but of the kill before
+        Say(s, BoarKill);
+
+        var all = s.DropStretches(); // one time slot, in two parts
+        Assert.Equal(2, all.Count);
+        Assert.Equal(2, all.Select(x => x.Id).Distinct().Count());
+        var full = all.Single(x => x.FullLoot);
+        Assert.Equal("Axe Stump", Assert.Single(full.Kills).Key);
+        Assert.Equal("Firewood", Assert.Single(full.Drops).Item);
+        var rest = all.Single(x => !x.FullLoot);
+        Assert.Equal(2, rest.Kills["Wild Boar"]);
+        Assert.Empty(rest.Drops);
+    }
+
+    [Fact]
+    public void Monsters_with_the_same_exp_are_counted_as_one_of_the_two()
+    {
+        MobInfo lupin = new("Lupin", 56), fireBoar = new("Fire Boar", 56);
+        var s = new TrackerSession(new PriceBook(), time: _time) { MobsForMap = _ => [lupin, fireBoar] };
+        s.FeedMapName("Perion: Warrior's Rocky Mountain");
+        for (var i = 0; i < 7; i++) Say(s, "You received EXP (+56)"); // enough to call the map misread if none fitted
+        Say(s, Item("Leather"));
+
+        var stretch = Assert.Single(s.DropStretches());
+        Assert.Equal(("Fire Boar or Lupin", 7L), (Assert.Single(stretch.Kills).Key, stretch.Kills.Values.Single()));
+        Assert.Equal(0, stretch.UnnamedKills);
+        var line = Assert.Single(s.Snapshot().Kills!.Lines, l => l.Mob is not null);
+        Assert.Equal("Fire Boar or Lupin", line.Mob);
+
+        // The drop table's items of either are theirs, not another monster's killed there.
+        var table = new DropTable(new Dictionary<string, IReadOnlyList<string>> { ["Lupin"] = ["Leather"] });
+        var r = DropRates.Build([stretch with { Kills = new() { ["Fire Boar or Lupin"] = 7, ["Stump"] = 7 } }], null, table);
+        Assert.Equal(1 / 7.0, Rate(r, "Fire Boar or Lupin", "Leather")!.Rate, 6);
+        Assert.Null(Rate(r, "Stump", "Leather"));
+    }
+
+    [Fact]
     public void Kills_shared_with_a_party_mark_the_stretch()
     {
         var s = Session();
@@ -266,7 +311,7 @@ public sealed class DropRateTests : IDisposable
     {
         using var json = JsonDocument.Parse(JsonSerializer.Serialize(Stretch(1, 1, ("Leather", 1)), SessionLog.Json));
         Assert.Equal(
-            ["day", "drops", "expMultiplier", "gameData", "id", "kills", "level", "map", "mesoDrops", "mesos", "missedKills",
+            ["day", "drops", "expMultiplier", "fullLoot", "gameData", "id", "kills", "level", "map", "mesoDrops", "mesos", "missedKills",
              "party", "tracker", "unidentifiedDrops", "unnamedKills", "version"],
             json.RootElement.EnumerateObject().Select(p => p.Name).Order(StringComparer.Ordinal));
     }

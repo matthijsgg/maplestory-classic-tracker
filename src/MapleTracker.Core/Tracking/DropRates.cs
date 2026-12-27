@@ -33,7 +33,10 @@ public sealed record DropRateResult(IReadOnlyList<MonsterDropRates> Monsters, lo
 /// nothing can tell the monsters apart, and the range (<see cref="DropRate.Low"/>–<see cref="DropRate.High"/>) is wide.</item>
 /// </list>
 /// </para>
-/// These are rates of what was <em>picked up</em>: what is left lying counts as not dropped. Party stretches are left
+/// Monsters that give the same EXP can't be told apart: where they live together, their kills count as one monster,
+/// "X or Y", with the rate of the two together.
+/// These are rates of what was <em>picked up</em>: what is left lying counts as not dropped, so only
+/// <see cref="DropStretch.FullLoot"/> stretches give the true rates. Party stretches are left
 /// out, because others pick drops up too.
 /// </summary>
 public static class DropRates
@@ -156,9 +159,9 @@ public static class DropRates
         var dropped = stretches.Where(s => s.Drops.ContainsKey(item)).ToList();
         if (item != Mesos)
         {
-            if (vocabulary?.NamedAfter(item) is { } owner && killed.Where(m => DropVocabulary.Key(m) == owner).ToList() is { Count: > 0 } own)
+            if (vocabulary?.NamedAfter(item) is { } owner && killed.Where(m => PartyNaming.MobsIn(m).Any(x => DropVocabulary.Key(x) == owner)).ToList() is { Count: > 0 } own)
                 return own;
-            var known = killed.Where(m => table.DropsOf(m)?.Contains(item) == true).ToHashSet();
+            var known = killed.Where(m => PartyNaming.MobsIn(m).Any(x => table.DropsOf(x)?.Contains(item) == true)).ToHashSet();
             if (known.Count > 0) known.UnionWith(dropped.Where(s => s.Kills.Count == 1).GroupBy(s => s.Kills.Keys.Single())
                 .Where(g => g.Sum(s => s.Drops[item]) >= SeenAloneToKnow).Select(g => g.Key));
             // Dropped where none of those was killed: the table misses something, so any monster there may drop it.
