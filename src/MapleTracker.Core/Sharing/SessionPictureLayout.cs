@@ -37,6 +37,9 @@ public sealed record PictureText(PictureRect Bounds, string Text, double Size, b
 /// <summary>An item's icon, scaled by a whole number so its pixels stay sharp.</summary>
 public sealed record PictureIcon(PictureRect Bounds, string Item) : PictureElement(Bounds);
 
+/// <summary>The character's picture (characters.json's id), scaled by a whole number so its pixels stay sharp.</summary>
+public sealed record PictureCharacterImage(PictureRect Bounds, string Id) : PictureElement(Bounds);
+
 /// <summary>The picture: elements at fixed places, drawn in this order.</summary>
 /// <param name="WithoutIcon">Shown items whose icon isn't there (yet).</param>
 public sealed record SessionPicture(int Width, int Height, IReadOnlyList<PictureElement> Elements, IReadOnlyList<string> WithoutIcon);
@@ -100,7 +103,12 @@ public static class SessionPictureLayout
             c.Drops?.Items.Where(d => d.Icon is null).Select(d => d.Item).ToList() ?? []);
     }
 
-    /// <summary>The map, what it was and how long, and the mark in the corner. Returns where it ends.</summary>
+    /// <summary>The character is at most this high (and wide), at a whole number of times its size.</summary>
+    private const double CharacterHeight = 150, CharacterWidth = 200;
+
+    private const int MaxCharacterScale = 3;
+
+    /// <summary>The map, what it was and how long, the mark in the corner and the character under it. Returns where it ends.</summary>
     private static double Header(Page p, SessionPictureContent c)
     {
         const double disc = 40, markSize = 27;
@@ -110,7 +118,20 @@ public static class SessionPictureLayout
         p.Centred("M", markLeft + disc / 2, Margin + 28, 22, PictureColor.OnAccent);
         p.Text(name, markLeft + disc + 12, Margin + 29, markSize, true, PictureColor.TextDim, Inner);
 
-        var room = markLeft - 30 - Margin;
+        // The character stands under the mark, on the right; the text keeps clear of it.
+        var right = Inner;
+        var below = 0.0;
+        // A cut-out is never bigger than this (CharacterCutout.Width × Height); one that is, isn't one.
+        if (c.Character is { Picture: { Width: > 0 and <= (int)CharacterWidth, Height: > 0 and <= (int)CharacterHeight } size } character)
+        {
+            var scale = Math.Clamp((int)Math.Min(CharacterHeight / size.Height, CharacterWidth / size.Width), 1, MaxCharacterScale);
+            double w = size.Width * scale, h = size.Height * scale, top = Margin + disc + 16;
+            p.Character(character.Id, Width - Margin - w, top, w, h);
+            right = Width - Margin - w - 30 - Margin;
+            below = top + h;
+        }
+
+        var room = Math.Min(markLeft - 30 - Margin, right);
         var facts = c.Facts;
         double y;
         // Without a map, the facts are the title.
@@ -118,14 +139,14 @@ public static class SessionPictureLayout
         {
             y = Margin + 42;
             p.Text(facts.Count > 0 ? string.Join("  ·  ", facts) : "Session", Margin, y, 50, true, PictureColor.Text, room, 34);
-            return y + 12;
+            return Math.Max(y + 12, below);
         }
         y = Margin + (c.Region is null ? 44 : 28);
         if (c.Region is { } region)
         {
             p.Text(region, Margin, y, 28, false, PictureColor.TextDim, room);
             y += 60;
-            room = Inner;
+            room = right;
         }
         const double titleSize = 56, minTitle = 44, moreSize = 32;
         var more = c.MoreMaps is { } m ? p.Measure(m, moreSize, false) + 22 : 0;
@@ -140,9 +161,9 @@ public static class SessionPictureLayout
         if (facts.Count > 0)
         {
             y += 54;
-            p.Text(string.Join("  ·  ", facts), Margin, y, 34, true, PictureColor.TextDim, Inner);
+            p.Text(string.Join("  ·  ", facts), Margin, y, 34, true, PictureColor.TextDim, right);
         }
-        return y + 10;
+        return Math.Max(y + 10, below);
     }
 
     // ── Figures ────────────────────────────────────────────────────────────────────────────────────────────
@@ -299,6 +320,9 @@ public static class SessionPictureLayout
             Elements.Add(new PictureBox(new(x, y, width, height), radius, fill, outlined));
 
         public void Icon(string item, double x, double y, double width, double height) => Elements.Add(new PictureIcon(new(x, y, width, height), item));
+
+        public void Character(string id, double x, double y, double width, double height) =>
+            Elements.Add(new PictureCharacterImage(new(Math.Floor(x), Math.Floor(y), width, height), id));
 
         /// <summary>Text from x on, made to fit; returns its width.</summary>
         /// <param name="min">The smallest size before it is cut off; 0: about four fifths of <paramref name="size"/>.</param>

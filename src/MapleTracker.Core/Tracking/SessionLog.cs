@@ -70,13 +70,21 @@ public sealed record SessionRecord
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public SessionParty? Party { get; init; }
 
+    /// <summary>
+    /// Which of the player's characters played it (<see cref="Characters.CharacterRecord.Id"/>, in characters.json): an opaque id, never
+    /// the name. Null in lines from older versions, and when it wasn't one character all through.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Character { get; init; }
+
     /// <summary>Saved by the autosave and added after a crash or shutdown, so it may miss up to 5 minutes.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool Recovered { get; init; }
 
     public static SessionRecord From(DateTimeOffset startedAt, SessionSnapshot s, bool recovered = false,
-        IReadOnlyList<DropStretch>? dropData = null, PartySummary? party = null) => new()
+        IReadOnlyList<DropStretch>? dropData = null, PartySummary? party = null, string? character = null) => new()
     {
+        Character = character,
         Party = SessionParty.From(party),
         DropData = dropData is { Count: > 0 } ? dropData.ToList() : null,
         Started = startedAt,
@@ -303,19 +311,22 @@ public sealed class SessionLog(string path)
     public string CurrentPath => Path.Combine(Path.GetDirectoryName(Path.GetFullPath(path))!, "current-session.json");
 
     /// <summary>The session ended (reset or exit): adds its line and drops the autosave, which it replaces.</summary>
-    public void Append(DateTimeOffset startedAt, SessionSnapshot s, IReadOnlyList<DropStretch>? dropData = null, PartySummary? party = null)
+    /// <param name="character">Which character played it (<see cref="SessionRecord.Character"/>).</param>
+    public void Append(DateTimeOffset startedAt, SessionSnapshot s, IReadOnlyList<DropStretch>? dropData = null, PartySummary? party = null,
+        string? character = null)
     {
-        if (s.PlayTime >= MinPlayTime) AppendRecord(SessionRecord.From(startedAt, s, dropData: dropData, party: party));
+        if (s.PlayTime >= MinPlayTime) AppendRecord(SessionRecord.From(startedAt, s, dropData: dropData, party: party, character: character));
         DeleteCurrent();
     }
 
     /// <summary>Saves the running session, replacing the last autosave.</summary>
-    public void SaveCurrent(DateTimeOffset startedAt, SessionSnapshot s, IReadOnlyList<DropStretch>? dropData = null, PartySummary? party = null)
+    public void SaveCurrent(DateTimeOffset startedAt, SessionSnapshot s, IReadOnlyList<DropStretch>? dropData = null, PartySummary? party = null,
+        string? character = null)
     {
         if (s.PlayTime < MinPlayTime) return;
         Directory.CreateDirectory(Path.GetDirectoryName(CurrentPath)!);
         var temp = CurrentPath + ".tmp";
-        File.WriteAllText(temp, JsonSerializer.Serialize(SessionRecord.From(startedAt, s, recovered: true, dropData, party), Json));
+        File.WriteAllText(temp, JsonSerializer.Serialize(SessionRecord.From(startedAt, s, recovered: true, dropData, party, character), Json));
         File.Move(temp, CurrentPath, overwrite: true);
     }
 

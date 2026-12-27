@@ -56,7 +56,8 @@ public sealed record EngineDiagnostics(
     string? RawLevel = null,
     string? PartyPanel = null, // "2 rows, 1 lit", "none", or null when not read
     IReadOnlyList<string>? QuickSlotItems = null, // "r0c3 Meat", or "r1c3 ? (closest Lemon 31.2)"
-    IReadOnlyList<string>? PickupNameFits = null); // per item line: the drawn names that fit best, and which was taken
+    IReadOnlyList<string>? PickupNameFits = null, // per item line: the drawn names that fit best, and which was taken
+    string? Character = null); // what the character's picture is waiting for ("collecting, 12 copies"); never the name
 
 /// <summary>
 /// The read loop: locate the game window → find UI elements (every few seconds, or when readings fail) →
@@ -151,6 +152,9 @@ public sealed class TrackerEngine
     private DateTimeOffset _lastPartyRead = DateTimeOffset.MinValue;
     private string? _partyRead;
     private readonly PartyNameReader _partyNames = new();
+
+    /// <summary>Who is playing, and their picture (docs/tasks/08-character-picture.md).</summary>
+    public CharacterWatch Characters { get; }
     private DateTimeOffset _lastLevelCheck = DateTimeOffset.MinValue;
 
     public TrackerEngine(AppSettings settings, Func<TrackerSession> session, TimeProvider? time = null)
@@ -162,6 +166,7 @@ public sealed class TrackerEngine
         _pickups = new PickupLogReader(_ocr, new PickupLogParser(settings.PickupPatterns));
         _minimap = new MinimapReader(_ocr);
         _inventory = new InventoryMesoReader(_ocr);
+        Characters = new CharacterWatch(_ocr);
 
         _checkEvery = TimeSpan.FromMilliseconds(Math.Clamp(settings.ChangeCheckIntervalMs, 100, 1000));
         var readAtLeast = TimeSpan.FromMilliseconds(Math.Clamp(settings.ReadIntervalMs, 500, 5000));
@@ -298,7 +303,8 @@ public sealed class TrackerEngine
         // Status bar.
         StatusBarReading? reading = null;
         var statusArea = _layout.Bounds;
-        if (Copy(view, full, statusArea) is { } statusCopy && _statusGate.ShouldRead(statusCopy, now))
+        var statusCopy = Copy(view, full, statusArea);
+        if (statusCopy is not null && _statusGate.ShouldRead(statusCopy, now))
         {
             var sw = Stopwatch.StartNew();
             reading = _status.Read(statusCopy, _layout.RelativeTo(statusArea));
@@ -308,6 +314,10 @@ public sealed class TrackerEngine
             session.FeedStatus(reading.Exp, reading.ExpPercent, reading.Hp, reading.HpMax, reading.Mp, reading.MpMax);
             if (reading.Level is { Level: { } level }) session.FeedLevel(level);
         }
+
+        // The character: who it is, and its picture while one is wanted. Not on a loading screen (the status bar doesn't read).
+        if (statusCopy is not null && _lastReading?.HasExp == true)
+            await Characters.LookAsync(statusCopy, _layout.RelativeTo(statusArea), view, statusArea.Y, area => Copy(view, full, area), now);
 
         // Pickup log.
         IReadOnlyList<string> pickupSeen = [];
@@ -564,6 +574,7 @@ public sealed class TrackerEngine
                 Display: _chooser.Decided ? _chooser.Display.ToString() : "Deciding",
                 RawLevel: r?.Level?.Raw ?? _diag?.RawLevel,
                 PartyPanel: _partyRead,
+                Character: Characters.State,
                 QuickSlotItems: _slotNames.OrderBy(n => n.Key).Select(n => n.Value.Match is { Item: { } item }
                     ? $"{n.Key} {item}"
                     : $"{n.Key} ? (closest {n.Value.Match.Closest} {n.Value.Match.Score:0.#})").ToList());

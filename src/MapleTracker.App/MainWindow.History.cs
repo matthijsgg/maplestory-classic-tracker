@@ -75,7 +75,7 @@ internal sealed partial class SettingsWindow
         if (!force && DateTime.UtcNow - _historyShownAt < TimeSpan.FromSeconds(5)) return;
         _historyShownAt = DateTime.UtcNow;
         var h = _settings.History;
-        var current = v.Snapshot.PlayTime > TimeSpan.Zero ? SessionRecord.From(v.SessionStarted, v.Snapshot, party: v.Party) : null;
+        var current = v.Snapshot.PlayTime > TimeSpan.Zero ? SessionRecord.From(v.SessionStarted, v.Snapshot, party: v.Party, character: v.Character) : null;
         _histBars = HistoryChart.Build(_host.History().Sessions, current, h.BySession, h.Metric, h.Days, v.Snapshot.At, TimeZoneInfo.Local);
         var all = _histBars.SelectMany(b => b.Sessions).Distinct().ToList();
         var total = HistoryChart.Value(all, h.Metric);
@@ -260,7 +260,8 @@ internal sealed partial class SettingsWindow
     private void SharePicture(PictureSession session)
     {
         _pictureWindow?.Close();
-        _pictureWindow = new SessionPictureWindow(session, _host.Prices, _settings.Profit, _host.Icons, _settings.SessionPicture, _host.Save) { Owner = this };
+        _pictureWindow = new SessionPictureWindow(session, _host.Prices, _settings.Profit, _host.Icons, _settings.SessionPicture, _host.Save,
+            _host.DescribeCharacter, _host.CharacterImage) { Owner = this };
         _pictureWindow.Closed += (sender, _) =>
         {
             if (_pictureWindow == sender) _pictureWindow = null;

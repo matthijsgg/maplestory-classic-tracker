@@ -45,6 +45,13 @@ using MapleTracker.Vision.Readers;
 //       The party panel's rows: where each name was looked for, its colour and fingerprint, and which fingerprints are the same.
 //       Screenshots are of the game window, uncropped. --zoom saves the rows enlarged, --art draws the letters as text.
 //       THE OUTPUT SHOWS PLAYERS' NAMES: keep it on this PC. See PartyNames.cs.
+//   character <frame.png ...> [--out <folder>] [--sheet <out.png>]
+//       Finds the character's name in the status bar and its name tag in each frame, and cuts the character out of all of them
+//       together (see CharacterCutout). --out saves the cut-out, --sheet the copies it was made from.
+//       THE OUTPUT SHOWS THE CHARACTER AND ITS NAME: keep it on this PC. See Characters.cs.
+//   character-synth <folder> [--places n] [--stretched] [--seed n] [--out <folder>]
+//       Pastes character sprites from <folder> (name-stand1N.png, feet in the middle: maplestory.io's renderMode=FeetCenter) on its map
+//       pictures (map*.png) at random places with a made-up name tag, and cuts them out (see CharacterSynth.cs). Keep the pictures local.
 //   build <manifest.json> <out.json>
 //       Builds digit templates from screenshots whose status-bar text is known.
 //       Manifest: [{ "image": "path", "hp": "[332/562]", "mp": "[540/838]", "exp": "23,785[69.30%]" }]
@@ -73,10 +80,13 @@ if (args[0] == "words-show") return await Words.ShowAsync(args);
 if (args[0] == "items-fetch") return await ItemNames.FetchAsync();
 if (args[0] == "fade") return await Fade.RunAsync(args);
 if (args[0] == "party-names") return await PartyNames.RunAsync(args);
+if (args[0] == "character-synth") return await CharacterSynth.RunAsync(args);
 
 // --lang nl-NL: use that installed OCR language instead of the one the app would pick.
 var finder = new TextFinder(args.SkipWhile(a => a != "--lang").Skip(1).FirstOrDefault());
 Console.WriteLine($"OCR language: {finder.Language}");
+
+if (args[0] == "character") return await Characters.RunAsync(args, finder);
 
 switch (args[0])
 {

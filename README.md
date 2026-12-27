@@ -231,11 +231,17 @@ version, the small download for installed copies. Tags must be plain versions (`
 - **History**: EXP, EXP/h, mesos, mesos/h, profit, play time or levels per day or per session, over 7/30/90 days or
   all. The running session is the last, lighter bar. Click a session's bar for its maps, party figures, drops and deaths.
 - **Share picture** (a session's details in *History*, or the Overview for the running one) makes one image to paste in Discord or
-  Reddit: the map, level, time played, EXP/h, profit, mesos, kills, the best drops with their icons and, after a party, its
-  size and what it gave. You see it first and choose what is on it; then *Copy* or *Save as PNG*. MapleTracker draws it from its own
-  numbers, so it is no screenshot: no character or party names or levels of others, no chat, no clock time, and nothing
-  hidden in the file. The date is only on it if you tick it. What isn't known is left out, and "≈" stays. For a saved session,
+  Reddit: the map, level, time played, EXP/h, profit, mesos, kills, the best drops with their icons, your character and, after a
+  party, its size and what it gave. You see it first and choose what is on it; then *Copy* or *Save as PNG*. MapleTracker draws it
+  from its own numbers, so it is no screenshot: no party names or levels of others, no chat, no clock time, and nothing hidden in
+  the file. Your character's name is only on it if you tick *Name*. The date is only on it if you tick it. What isn't known is left out, and "≈" stays. For a saved session,
   what the drops are worth is at today's prices; profit is as counted when it was saved. A small line credits maplestory.io and Cozy Markets when their data is on it. Nothing is uploaded.
+- **Your character's picture**: MapleTracker reads your character's name in the status bar, finds the name tag under your
+  character, and cuts the character out of the map behind it. **Stand still for a moment in a few different places (five or
+  more) with your name tag in view**; walking, fighting and ropes don't count, and a pet standing on you only takes longer. The
+  picture is kept per character (Settings → Display → *Your characters*, with *Take again*, the name and *Forget*), in
+  `characters.json` and the `characters` folder on this PC, and can be put on a shared session picture. Sessions keep only
+  which character played them, as an id.
 - **Goals** (kept in `goals.json`): gain *X* EXP, finish this level, reach *X*% of it, reach level *N*, or a meso
   "worth" (mesos + items looted at NPC, FM or the better price − potions; items can be left out). They add up over
   sessions and restarts unless *Count only this session*, show progress and an ETA (paused while idle) on the
@@ -286,7 +292,7 @@ version, the small download for installed copies. Tags must be plain versions (`
   from the monsters that spawn on the map you're on. (The old monster CSV is gone; an old `monsters.json` is left
   alone and no longer read.)
 - Main window → *Settings* → *Game data*: whether it's on, which Classic World build is used and since when, and the cache.
-- Your data (settings, prices, goals, `party-members.json`, `sessions.jsonl` with one line per session, `current-session.json` for the autosave) lives in
+- Your data (settings, prices, goals, `party-members.json`, `characters.json` and the `characters` folder, `sessions.jsonl` with one line per session, `current-session.json` for the autosave) lives in
   `%APPDATA%\maplestory-classic-tracker`.
 
 ## Status

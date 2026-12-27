@@ -16,16 +16,24 @@ namespace MapleTracker.Core.Sharing;
 public sealed record PictureSession(SessionRecord Record, bool Running = false, bool ExpUnknown = false, int? UnpricedPotions = null)
 {
     /// <summary>The running session as it is now. Party figures only while the app shows them (<see cref="PartySummary.ShowsFigures"/>).</summary>
-    public static PictureSession Now(DateTimeOffset startedAt, SessionSnapshot s, PartySummary? party) =>
-        new(SessionRecord.From(startedAt, s, party: party is { ShowsFigures: true } ? party : null), Running: true,
+    /// <param name="character">The character playing it (<see cref="SessionRecord.Character"/>).</param>
+    public static PictureSession Now(DateTimeOffset startedAt, SessionSnapshot s, PartySummary? party, string? character = null) =>
+        new(SessionRecord.From(startedAt, s, party: party is { ShowsFigures: true } ? party : null, character: character), Running: true,
             ExpUnknown: s.Exp.NeedsLevel, UnpricedPotions: s.Profit.UnpricedPotions);
 }
+
+/// <summary>The character a session was played with, as far as the picture needs it.</summary>
+/// <param name="Id">Its id (characters.json): what the painter finds the picture by.</param>
+/// <param name="Picture">The picture's size; null without one.</param>
+/// <param name="Name">The name; null while unknown.</param>
+public sealed record PictureCharacter(string Id, IconSize? Picture, string? Name);
 
 /// <summary>An icon's own size in pixels.</summary>
 public readonly record struct IconSize(int Width, int Height);
 
 /// <summary>What the picture needs to know about an item, from the price list, the game data and the icons.</summary>
-public sealed record PictureItems(PriceBook Prices, ProfitSettings Profit, Func<string, IconSize?> Icon);
+/// <param name="Character">The character with this id (<see cref="SessionRecord.Character"/>), when known.</param>
+public sealed record PictureItems(PriceBook Prices, ProfitSettings Profit, Func<string, IconSize?> Icon, Func<string, PictureCharacter?>? Character = null);
 
 public sealed record PictureFigure(string Id, string Label, string Value, IReadOnlyList<string> Notes);
 
@@ -37,9 +45,10 @@ public sealed record PictureDrop(string Item, string Detail, IconSize? Icon);
 public sealed record PictureDrops(string Title, string? Note, IReadOnlyList<PictureDrop> Items, string? More);
 
 /// <summary>
-/// What a session picture says, as text: worked out from a <see cref="SessionRecord"/> alone, which holds no character name, no
-/// party member and nothing typed by the player. What isn't known is left out, never shown as 0; the words and the "≈" are
-/// those of the History page, the Kills panel and <see cref="PartyText"/>. <see cref="SessionPictureLayout"/> places it.
+/// What a session picture says, as text: worked out from a <see cref="SessionRecord"/>, which holds no name, no party member and nothing
+/// typed by the player. Only the character it was played with (an id) brings its picture, and its name when the player ticks that.
+/// What isn't known is left out, never shown as 0; the words and the "≈" are those of the History page, the Kills panel and
+/// <see cref="PartyText"/>. <see cref="SessionPictureLayout"/> places it.
 /// </summary>
 public sealed record SessionPictureContent
 {
@@ -71,10 +80,14 @@ public sealed record SessionPictureContent
     /// <summary>Whose data is on it: "Game data: maplestory.io · Prices from Cozy Markets"; null when neither is.</summary>
     public string? Credit { get; init; }
 
+    /// <summary>The character's picture (by its id), top right; null without one or when left out.</summary>
+    public PictureCharacter? Character { get; init; }
+
     /// <param name="zone">For the date.</param>
     public static SessionPictureContent From(PictureSession session, PictureItems items, SessionPictureSettings show, TimeZoneInfo zone)
     {
         var r = session.Record;
+        var character = r.Character is { } id ? items.Character?.Invoke(id) : null;
         var (map, lastMapOnly, more) = MainMap(r);
         var split = map is null ? default : DisplayText.SplitMap(map);
         var region = string.Join(" · ", new[] { lastMapOnly ? "Last map" : null, split.Region }.OfType<string>());
@@ -85,7 +98,8 @@ public sealed record SessionPictureContent
             Map = show.Map ? split.Name : null,
             Region = show.Map && map is not null && region.Length > 0 ? region : null,
             MoreMaps = show.Map && more > 0 ? $"+ {more} more map{(more == 1 ? "" : "s")}" : null,
-            Facts = FactsOf(r, show, zone),
+            Facts = (show.CharacterName && character?.Name is { } name ? [name] : Array.Empty<string>()).Concat(FactsOf(r, show, zone)).ToList(),
+            Character = show.Character && character is { Picture: not null } ? character : null,
             Figures = figures,
             Drops = drops,
             Credit = CreditFor(r, items, figures.Any(f => f.Id == "profit"), drops),
@@ -113,10 +127,12 @@ public sealed record SessionPictureContent
     {
         var all = From(session, items, new SessionPictureSettings(), TimeZoneInfo.Utc);
         bool Has(string id) => all.Figures.Any(f => f.Id == id);
+        var character = session.Record.Character is { } id ? items.Character?.Invoke(id) : null;
         return new SessionPictureSettings
         {
             Map = all.Map is not null, Mesos = Has("mesos"), Profit = Has("profit"), Drops = all.Drops is not null,
             Party = all.Party is not null || Has("party"), Date = true,
+            Character = character?.Picture is not null, CharacterName = character?.Name is not null,
         };
     }
 

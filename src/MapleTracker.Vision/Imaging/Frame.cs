@@ -63,12 +63,15 @@ public sealed class Frame(int width, int height, byte[] bgra)
         return new Frame(converted.PixelWidth, converted.PixelHeight, data);
     }
 
-    /// <summary>Saves the frame as a PNG on this PC (diagnostics). Screen captures carry no usable alpha, so it is ignored.</summary>
-    public async Task SavePngAsync(string path)
+    /// <summary>
+    /// Saves the frame as a PNG on this PC. Screen captures carry no usable alpha, so it is ignored unless <paramref name="keepAlpha"/>
+    /// (a cut-out, whose alpha is straight).
+    /// </summary>
+    public async Task SavePngAsync(string path, bool keepAlpha = false)
     {
         using var memory = new InMemoryRandomAccessStream();
         var encoder = await BitmapEncoder.CreateAsync(BitmapEncoder.PngEncoderId, memory);
-        encoder.SetPixelData(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Ignore, (uint)Width, (uint)Height, 96, 96, Bgra);
+        encoder.SetPixelData(BitmapPixelFormat.Bgra8, keepAlpha ? BitmapAlphaMode.Straight : BitmapAlphaMode.Ignore, (uint)Width, (uint)Height, 96, 96, Bgra);
         await encoder.FlushAsync();
         memory.Seek(0);
         var temp = path + ".tmp";
