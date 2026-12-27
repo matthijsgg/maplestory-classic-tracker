@@ -22,7 +22,8 @@ internal static class SessionPicturePainter
     public static double Measure(string text, double size, bool bold) => Line(text, size, bold, Brushes.White).WidthIncludingTrailingWhitespace;
 
     /// <summary>One picture pixel per layout unit, whatever the scaling of the screen.</summary>
-    public static BitmapSource Paint(SessionPicture picture, Func<string, ImageSource?> icons)
+    /// <param name="characters">A character's picture by its id (<see cref="PictureCharacterImage"/>), drawn at whole pixels.</param>
+    public static BitmapSource Paint(SessionPicture picture, Func<string, ImageSource?> icons, Func<string, ImageSource?>? characters = null)
     {
         var visual = new DrawingVisual();
         RenderOptions.SetBitmapScalingMode(visual, BitmapScalingMode.NearestNeighbor);
@@ -44,6 +45,9 @@ internal static class SessionPicturePainter
                         dc.DrawText(letters, new Point(bounds.X, text.Baseline - letters.Baseline));
                         break;
                     case PictureIcon icon when icons(icon.Item) is { } image:
+                        dc.DrawImage(image, bounds);
+                        break;
+                    case PictureCharacterImage character when characters?.Invoke(character.Id) is { } image:
                         dc.DrawImage(image, bounds);
                         break;
                 }

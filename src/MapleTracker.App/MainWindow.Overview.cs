@@ -108,7 +108,7 @@ internal sealed partial class SettingsWindow
 
         _ovShare.Click += (_, _) =>
         {
-            if (_live is { } live) SharePicture(PictureSession.Now(live.SessionStarted, live.Snapshot, live.Party));
+            if (_live is { } live) SharePicture(PictureSession.Now(live.SessionStarted, live.Snapshot, live.Party, live.Character));
         };
 
         var bar = new WrapPanel();

@@ -24,8 +24,15 @@ public class SessionPictureTests
         return book;
     }
 
-    private static PictureItems Items(PriceBook? prices = null, ProfitSettings? profit = null, Func<string, IconSize?>? icon = null) =>
-        new(prices ?? Prices(), profit ?? new ProfitSettings(), icon ?? (_ => new IconSize(32, 30)));
+    private static PictureItems Items(PriceBook? prices = null, ProfitSettings? profit = null, Func<string, IconSize?>? icon = null,
+        Func<string, PictureCharacter?>? character = null) =>
+        new(prices ?? Prices(), profit ?? new ProfitSettings(), icon ?? (_ => new IconSize(32, 30)), character);
+
+    private const string CharacterId = "0f3c9a2e5b7d4e1f8a6b2c4d9e0f1a2b";
+
+    /// <summary>The session's character, with a picture of this size (null: none yet) and a made-up name.</summary>
+    private static Func<string, PictureCharacter?> Character(IconSize? picture, string? name = "Testname") =>
+        id => id == CharacterId ? new PictureCharacter(id, picture, name) : null;
 
     private static SessionMapRecord Map(string name, int? level, double minutes) => new() { Map = name, Level = level, PlayMinutes = minutes };
 
@@ -227,6 +234,57 @@ public class SessionPictureTests
     }
 
     [Fact]
+    public void The_character_shows_its_picture_and_its_name_only_when_ticked()
+    {
+        var r = Session() with { Character = CharacterId };
+        var items = Items(character: Character(new IconSize(31, 45)));
+        var usual = Content(r, items: items);
+        Assert.Equal(CharacterId, usual.Character?.Id);
+        Assert.DoesNotContain("Testname", AllText(usual)); // the name is off at first
+
+        var named = Content(r, new SessionPictureSettings { CharacterName = true }, items);
+        Assert.Equal(["Testname", "Level 31 → 32", "1h 24m played"], named.Facts);
+
+        var without = Content(r, new SessionPictureSettings { Character = false, CharacterName = true }, items);
+        Assert.Null(without.Character);
+        Assert.Equal("Testname", without.Facts[0]); // the name doesn't need the picture
+    }
+
+    [Fact]
+    public void Without_a_picture_or_a_known_character_there_is_no_character()
+    {
+        var r = Session() with { Character = CharacterId };
+        Assert.Null(Content(r, items: Items(character: Character(null))).Character);
+        Assert.Null(Content(Session() with { Character = "someone forgotten" }, items: Items(character: Character(new IconSize(31, 45)))).Character);
+        Assert.Null(Content(r, items: Items()).Character); // the History page of an app that has no characters
+
+        var has = SessionPictureContent.Available(new PictureSession(r), Items(character: Character(null, name: null)));
+        Assert.Equal((false, false), (has.Character, has.CharacterName));
+        has = SessionPictureContent.Available(new PictureSession(r), Items(character: Character(new IconSize(31, 45))));
+        Assert.Equal((true, true), (has.Character, has.CharacterName));
+        has = SessionPictureContent.Available(new PictureSession(Session()), Items(character: Character(new IconSize(31, 45))));
+        Assert.Equal((false, false), (has.Character, has.CharacterName));
+    }
+
+    [Fact]
+    public void The_character_stands_under_the_mark_at_whole_pixels()
+    {
+        foreach (var (size, scale) in new[] { (new IconSize(31, 45), 3), (new IconSize(60, 70), 2), (new IconSize(128, 104), 1) })
+        {
+            var p = SessionPictureLayout.Build(Content(Session() with { Character = CharacterId }, items: Items(character: Character(size))), Narrow);
+            var c = p.Elements.OfType<PictureCharacterImage>().Single();
+            Assert.Equal((size.Width * scale, size.Height * scale), (c.Bounds.Width, c.Bounds.Height));
+            Assert.Equal((Math.Floor(c.Bounds.X), Math.Floor(c.Bounds.Y)), (c.Bounds.X, c.Bounds.Y));
+            var mark = p.Elements.OfType<PictureText>().Single(t => t.Text == "MapleTracker").Bounds;
+            Assert.True(c.Bounds.Y >= mark.Bottom, "under the mark");
+            Assert.True(c.Bounds.Right <= 1200 - 43 + 0.01, "inside the margin");
+        }
+        // Too big to be a cut-out: left out rather than drawn over the figures.
+        var huge = SessionPictureLayout.Build(Content(Session() with { Character = CharacterId }, items: Items(character: Character(new IconSize(300, 400)))), Narrow);
+        Assert.Empty(huge.Elements.OfType<PictureCharacterImage>());
+    }
+
+    [Fact]
     public void The_check_boxes_are_kept_and_the_date_is_off_at_first()
     {
         var file = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName(), "settings.json");
@@ -282,6 +340,7 @@ public class SessionPictureTests
             "SessionRecord.Map", "SessionRecord.Drops", "SessionRecord.Unidentified", "SessionRecord.PotionsUsed", "SessionMapRecord.Map",
             "SessionKills.ExpAmountsByMap", "SessionKills.SoloAmountsByMap", "SessionKills.PartyAmountsByMap",
             "SessionPartyEpisode.Map", "SessionKillLine.Mob", "SessionKillLine.Map",
+            "SessionRecord.Character", // an id (characters.json); the name only shows when the player ticks it
         };
         // The stretches for drop rates aren't used (SessionPictureContent never reads DropData).
         var found = Texts(typeof(SessionRecord), [typeof(DropStretch)]).ToList();
@@ -366,14 +425,18 @@ public class SessionPictureTests
     {
         foreach (var perLetter in new[] { 0.35, 0.55, 0.62, 0.8 })
             foreach (var icons in new Func<string, IconSize?>[] { _ => new IconSize(32, 32), _ => null, i => i.Length % 2 == 0 ? new IconSize(41, 20) : null })
+            foreach (var character in new IconSize?[] { null, new(31, 45), new(128, 104), new(8, 6) })
             {
                 double Measure(string t, double size, bool bold) => t.Length * size * (bold ? perLetter * 1.05 : perLetter);
-                var p = SessionPictureLayout.Build(Content(LayoutCases[name], new SessionPictureSettings { Date = true }, Items(icon: icons)), Measure);
+                var show = new SessionPictureSettings { Date = true, CharacterName = true };
+                var record = LayoutCases[name] with { Character = CharacterId };
+                var p = SessionPictureLayout.Build(Content(record, show, Items(icon: icons, character: Character(character, "Longestname13"))), Measure);
                 Assert.Equal(1200, p.Width);
                 Assert.InRange(p.Height, 100, 1200);
+                Assert.Equal(character is null ? 0 : 1, p.Elements.OfType<PictureCharacterImage>().Count());
 
                 var boxes = p.Elements.OfType<PictureBox>().Where(b => b.Outlined).Select(b => b.Bounds).ToList();
-                var marks = p.Elements.Where(e => e is PictureText or PictureIcon).ToList();
+                var marks = p.Elements.Where(e => e is PictureText or PictureIcon or PictureCharacterImage).ToList();
                 foreach (var m in marks)
                 {
                     Assert.True(Inside(m.Bounds, new PictureRect(43, 43, 1114, p.Height - 86)), $"{m} is off the picture");
@@ -390,6 +453,7 @@ public class SessionPictureTests
                 for (var i = 0; i < boxes.Count; i++)
                     for (var j = i + 1; j < boxes.Count; j++)
                         Assert.False(Overlap(boxes[i], boxes[j]));
+                Assert.All(p.Elements.OfType<PictureCharacterImage>(), c => Assert.False(boxes.Any(b => Overlap(c.Bounds, b)), $"{c} is over a box"));
             }
 
         static bool Overlap(PictureRect a, PictureRect b) => a.X < b.Right - 0.01 && b.X < a.Right - 0.01 && a.Y < b.Bottom - 0.01 && b.Y < a.Bottom - 0.01;

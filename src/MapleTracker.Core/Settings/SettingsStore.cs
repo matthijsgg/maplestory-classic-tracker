@@ -290,6 +290,12 @@ public sealed class SessionPictureSettings
 
     /// <summary>The day it was played, never the time. Off by default.</summary>
     public bool Date { get; set; }
+
+    /// <summary>The character's picture, when there is one.</summary>
+    public bool Character { get; set; } = true;
+
+    /// <summary>The character's name. Off by default: a name is the one thing on it that says who you are.</summary>
+    public bool CharacterName { get; set; }
 }
 
 public enum StatsDisplay

@@ -14,6 +14,7 @@ using MapleTracker.Core.Diagnostics;
 using MapleTracker.Core.Hotkeys;
 using MapleTracker.Core.GameData;
 using MapleTracker.Core.Network;
+using MapleTracker.Core.Characters;
 using MapleTracker.Core.Party;
 using MapleTracker.Core.Pricing;
 using MapleTracker.Core.Settings;
@@ -61,6 +62,10 @@ internal sealed class TrackerApp : Application
     private GoalBook _goals = null!;
     private LearnedDrops _learned = null!;
     private PartyRoster _party = null!;
+    private CharacterBook _characters = null!;
+    private CharacterImages _characterImages = null!;
+    private string? _sessionCharacter; // the character playing this session (its id); null until seen
+    private bool _sessionCharacters; // more than one played it: the session has none
     private IReadOnlyList<GoalProgress> _goalProgress = [];
     private SessionHistory.Result? _history;
     private DispatcherTimer? _refresh;
@@ -130,6 +135,9 @@ internal sealed class TrackerApp : Application
         _learned = LearnedDrops.Load(LearnedDrops.DefaultPath);
         _party = PartyRoster.Load(PartyRoster.DefaultPath, PartyNameReader.Match);
         _party.Changed += () => Dispatcher.BeginInvoke(SaveParty); // from the engine's thread
+        _characters = CharacterBook.Load(CharacterBook.DefaultFolder, StatusName.Same);
+        _characters.Changed += () => Dispatcher.BeginInvoke(SaveCharacters); // from the engine's thread
+        _characterImages = new CharacterImages(_characters);
         RecoverSession();
         _session = NewSession();
         _timers = new StatTimers(_settings.Overlay.TimerNames);
@@ -224,7 +232,12 @@ internal sealed class TrackerApp : Application
             OfferUpdate: () =>
             {
                 if (_updates.Latest is { } latest) OfferUpdate(latest, activate: true);
-            }));
+            },
+            Characters: _characters,
+            CharacterImage: _characterImages.For,
+            DescribeCharacter: _characterImages.Describe,
+            RetakeCharacter: id => _ = RetakeCharacterAsync(id),
+            ForgetCharacter: ForgetCharacter));
         _mainWindow.Closed += (_, _) =>
         {
             _mainWindowClosed = true;
@@ -326,6 +339,7 @@ internal sealed class TrackerApp : Application
         }
         _engine = engine;
         engine.Suspended = _overlay.EditMode;
+        WatchCharacters(engine.Characters);
         engine.SlotIcons = new Vision.Readers.SlotIconSource(() => _gameData);
         // Every name is drawn and compared, so the pixels say which is closest; one not expected where the character is
         // (DropVocabulary) is taken only when it fits for sure.
@@ -487,6 +501,7 @@ internal sealed class TrackerApp : Application
         if (_goals is not null) SaveGoals();
         if (_learned is not null) SaveLearned();
         if (_party is not null) SaveParty();
+        if (_characters is not null) SaveCharacters();
         _statsWindow?.CloseForGood(); // remembers its position before settings are saved
         if (_settings is not null) Save();
         _hotkeys?.Dispose();
@@ -711,8 +726,8 @@ internal sealed class TrackerApp : Application
         try
         {
             var log = SessionLog.Default();
-            if (end) log.Append(_session.StartedAt, _session.Snapshot(), _session.DropStretches(), _session.PartySummary(_party, fresh: true));
-            else log.SaveCurrent(_session.StartedAt, _session.Snapshot(), _session.DropStretches(), _session.PartySummary(_party, fresh: true));
+            if (end) log.Append(_session.StartedAt, _session.Snapshot(), _session.DropStretches(), _session.PartySummary(_party, fresh: true), SessionCharacter);
+            else log.SaveCurrent(_session.StartedAt, _session.Snapshot(), _session.DropStretches(), _session.PartySummary(_party, fresh: true), SessionCharacter);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -725,6 +740,7 @@ internal sealed class TrackerApp : Application
         SaveSession(end: true);
         _history = null; // read again, with this session in it
         _session = NewSession();
+        (_sessionCharacter, _sessionCharacters) = (_characters.Current?.Id, false); // the one playing now, until another is seen
         _timers.SessionReset();
         _trends.Clear();
         _accuracy.Reset();
@@ -740,6 +756,79 @@ internal sealed class TrackerApp : Application
         try
         {
             _learned.Save(LearnedDrops.DefaultPath);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+        }
+    }
+
+    /// <summary>The character playing the running session; null before one is seen, or when more than one played it.</summary>
+    private string? SessionCharacter => _sessionCharacters ? null : _sessionCharacter;
+
+    /// <summary>
+    /// The engine says which character is playing (from the status bar) and hands over its picture once taken. Both come from the engine's
+    /// thread; the book is safe from any thread.
+    /// </summary>
+    private void WatchCharacters(CharacterWatch watch)
+    {
+        watch.WantsPicture = _characters.WantsPicture;
+        watch.Seen += sighting =>
+        {
+            var c = _characters.Seen(sighting.Fingerprint, sighting.Name, DateTimeOffset.Now);
+            Dispatcher.BeginInvoke(() =>
+            {
+                if (_sessionCharacter is null) _sessionCharacter = c.Id;
+                else if (_sessionCharacter != c.Id) _sessionCharacters = true;
+            });
+        };
+        watch.PictureTaken += async (fingerprint, picture) =>
+        {
+            if (_characters.ByFingerprint(fingerprint) is not { } c) return;
+            var path = _characters.PicturePath(c.Id);
+            try
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+                await picture.Picture.SavePngAsync(path, keepAlpha: true);
+                _characters.PictureSaved(c.Id, DateTimeOffset.Now);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Runtime.InteropServices.COMException)
+            {
+                // Not saved: the picture is taken again the next time the character stands still.
+            }
+        };
+    }
+
+    /// <summary>"Take again": a new picture of this character, in another pose than the one it has.</summary>
+    private async Task RetakeCharacterAsync(string id)
+    {
+        if (_characters.Get(id) is not { } c) return;
+        Vision.Imaging.Frame? old = null;
+        try
+        {
+            if (c.PictureTaken is not null && File.Exists(_characters.PicturePath(id))) old = await Vision.Imaging.Frame.LoadAsync(_characters.PicturePath(id));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Runtime.InteropServices.COMException)
+        {
+        }
+        _characters.TakeAgain(id);
+        _engine?.Characters.Retake(c.Fingerprint, old);
+        _mainWindow.RefreshCharacters();
+    }
+
+    /// <summary>Forgets a character and its picture. If it is the one playing, it is seen again as somebody new.</summary>
+    private void ForgetCharacter(string id)
+    {
+        _characters.Forget(id);
+        if (_sessionCharacter == id) _sessionCharacter = null;
+        _engine?.Characters.SeeAgain();
+    }
+
+    private void SaveCharacters()
+    {
+        if (!_characters.Dirty) return;
+        try
+        {
+            _characters.Save();
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -818,7 +907,7 @@ internal sealed class TrackerApp : Application
         if (_statsWindow is { IsVisible: true } w)
             w.Refresh(StatsContent.Build(snapshot, mapMobs, _lastStatus, timers, maxLines: 30, extras, trends, window: true), timers, _overlay.IsVisible, _lastStatus);
         _mainWindow.ShowLive(new LiveView(snapshot, _session.StartedAt, timers, _lastStatus, eta, _trends, _goalProgress,
-            StatsContent.AccuracyText(accuracy, accuracy is null ? null : RecordHint()), party));
+            StatsContent.AccuracyText(accuracy, accuracy is null ? null : RecordHint()), party, SessionCharacter));
         WriteDiagnostics(snapshot);
     }
 

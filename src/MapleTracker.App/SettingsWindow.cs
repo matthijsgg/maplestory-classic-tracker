@@ -15,7 +15,9 @@ using MapleTracker.Core;
 using MapleTracker.Core.CozyMarkets;
 using MapleTracker.Core.Hotkeys;
 using MapleTracker.Core.GameData;
+using MapleTracker.Core.Characters;
 using MapleTracker.Core.Party;
+using MapleTracker.Core.Sharing;
 using MapleTracker.Core.Pricing;
 using MapleTracker.Core.Settings;
 using MapleTracker.Core.Tracking;
@@ -50,6 +52,11 @@ public sealed class PriceRow
 /// <param name="CozyMarkets">Free Market prices from Cozy Markets: its world, switch and status.</param>
 /// <param name="SetCozyKey">Store a new Cozy Markets key (encrypted) and try it; null removes it.</param>
 /// <param name="RefreshFreeMarket">Download Cozy Markets' prices if due (true: now).</param>
+/// <param name="Characters">The player's characters and their pictures. They save themselves after a change.</param>
+/// <param name="CharacterImage">A character's picture, by id; null without one.</param>
+/// <param name="DescribeCharacter">What a session picture needs of the character with this id.</param>
+/// <param name="RetakeCharacter">Take the picture of the character with this id again.</param>
+/// <param name="ForgetCharacter">Forget the character with this id, and its picture.</param>
 internal sealed record SettingsHost(
     AppActions Actions,
     PriceBook Prices,
@@ -75,7 +82,12 @@ internal sealed record SettingsHost(
     Func<SessionHistory.Result> History,
     UpdateClient Updates,
     Action CheckForUpdates,
-    Action OfferUpdate);
+    Action OfferUpdate,
+    CharacterBook Characters,
+    Func<string, ImageSource?> CharacterImage,
+    Func<string, PictureCharacter?> DescribeCharacter,
+    Action<string> RetakeCharacter,
+    Action<string> ForgetCharacter);
 
 /// <summary>What changes every second: shown live on the Overview, Maps, History, Goals and Party tabs.</summary>
 internal sealed record LiveView(
@@ -87,7 +99,8 @@ internal sealed record LiveView(
     RateHistory Trends,
     IReadOnlyList<GoalProgress> Goals,
     string? Accuracy = null,
-    PartySummary? Party = null);
+    PartySummary? Party = null,
+    string? Character = null);
 
 /// <summary>
 /// The main window: opens when MapleTracker starts and shows whether the game is being read. Overview, Maps,
@@ -368,6 +381,9 @@ internal sealed partial class SettingsWindow : Window
             case PartyTab:
                 RefreshParty();
                 break;
+            case "Settings":
+                RefreshCharacters();
+                break;
             case "Timers":
                 RefreshTimerCards(live.Timers, _timerCards, _timerCardList);
                 _timerLive.Visibility = live.Timers.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
@@ -615,7 +631,7 @@ internal sealed partial class SettingsWindow : Window
         _splitByLevel.ToolTip = Tip("On: a level-up starts a new line for the map you're on. Off: one line per map per session, " +
                                     "at the level you had when you got there.");
 
-        return [where, shown, look, stream, autoPause, character];
+        return [where, shown, look, stream, autoPause, character, CharactersCard()];
     }
 
     /// <summary>The Timers tab: the timers with their buttons (live), and the list to add, rename and remove them (on Save).</summary>
@@ -1125,8 +1141,9 @@ internal sealed partial class SettingsWindow : Window
             "reads text from them with Windows' built-in OCR, on this PC."));
         var open = new Button { Content = "Open data folder", HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 6, 0, 0) };
         open.Click += (_, _) => _host.Actions.OpenDataFolder();
-        var data = Card("Your data", "Settings, prices, goals, party members and the session log (with the kills and drops for drop rates) stay on this PC. A picture you make with " +
-            "Share picture has no names, chat or clock time in it, and goes only to the clipboard or the file you choose. Your data is in:",
+        var data = Card("Your data", "Settings, prices, goals, party members, your characters with their pictures, and the session log (with the kills and drops for " +
+            "drop rates) stay on this PC. A picture you make with Share picture has no chat or clock time in it and no names unless you tick " +
+            "your character's, and goes only to the clipboard or the file you choose. Your data is in:",
             new TextBox { Text = AppInfo.SettingsDirectory, IsReadOnly = true }, open);
         var back = new Button { Content = "Diagnostics are in Settings → Troubleshooting", Style = Theme.Style("QuietButton"), HorizontalAlignment = HorizontalAlignment.Left };
         back.Click += (_, _) => SelectTab("Troubleshooting");

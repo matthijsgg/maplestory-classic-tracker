@@ -25,6 +25,7 @@ internal sealed class SessionPictureWindow : Window
     private readonly PictureSession _session;
     private readonly PictureItems _items;
     private readonly Func<string, ImageSource?> _icons;
+    private readonly Func<string, ImageSource?> _characters;
     private readonly SessionPictureSettings _show;
     private readonly Image _image = new() { Stretch = Stretch.Uniform };
     private readonly TextBlock _status = new() { TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6, 0, 0, 0) };
@@ -35,13 +36,16 @@ internal sealed class SessionPictureWindow : Window
     private BitmapSource? _bitmap;
 
     /// <param name="show">The check boxes, from the settings; changed here and kept with <paramref name="keep"/>.</param>
+    /// <param name="character">The character with this id (the session's <see cref="Core.Tracking.SessionRecord.Character"/>).</param>
+    /// <param name="characterImage">Its picture.</param>
     public SessionPictureWindow(PictureSession session, PriceBook prices, ProfitSettings profit, Func<string, ImageSource?> icons,
-        SessionPictureSettings show, Action keep)
+        SessionPictureSettings show, Action keep, Func<string, PictureCharacter?> character, Func<string, ImageSource?> characterImage)
     {
         _session = session;
         _icons = icons;
+        _characters = characterImage;
         _show = show;
-        _items = new PictureItems(prices, profit, item => icons(item) is BitmapSource b ? new IconSize(b.PixelWidth, b.PixelHeight) : null);
+        _items = new PictureItems(prices, profit, item => icons(item) is BitmapSource b ? new IconSize(b.PixelWidth, b.PixelHeight) : null, character);
 
         Title = "Share picture";
         Icon = Theme.AppIcon;
@@ -78,6 +82,8 @@ internal sealed class SessionPictureWindow : Window
             boxes.Children.Add(box);
         }
         var has = SessionPictureContent.Available(session, _items);
+        Choice("Character", has.Character, show.Character, v => show.Character = v);
+        Choice("Name", has.CharacterName, show.CharacterName, v => show.CharacterName = v);
         Choice("Map", has.Map, show.Map, v => show.Map = v);
         Choice("Profit", has.Profit, show.Profit, v => show.Profit = v);
         Choice("Mesos", has.Mesos, show.Mesos, v => show.Mesos = v);
@@ -100,7 +106,8 @@ internal sealed class SessionPictureWindow : Window
         stack.Children.Add(buttons);
         stack.Children.Add(new TextBlock
         {
-            Text = "Drawn from MapleTracker's own numbers: no character or party names, no chat. Nothing is uploaded.",
+            Text = "Drawn from MapleTracker's own numbers and your character's picture: no names unless you tick Name, no party names, no chat. " +
+                   "Nothing is uploaded.",
             Foreground = Palette.TextMuted, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 14, 0, 0),
         });
         Content = stack;
@@ -121,7 +128,7 @@ internal sealed class SessionPictureWindow : Window
         var picture = SessionPictureLayout.Build(SessionPictureContent.From(_session, _items, _show, TimeZoneInfo.Local), SessionPicturePainter.Measure);
         if (_shown is { } shown && shown.Height == picture.Height && shown.Elements.SequenceEqual(picture.Elements)) return;
         _shown = picture;
-        _image.Source = _bitmap = SessionPicturePainter.Paint(picture, _icons);
+        _image.Source = _bitmap = SessionPicturePainter.Paint(picture, _icons, _characters);
     }
 
     /// <summary>
