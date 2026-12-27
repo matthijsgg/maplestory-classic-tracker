@@ -236,6 +236,50 @@ public sealed class GameDataStore
         return [];
     }
 
+    // ── Scenery ────────────────────────────────────────────────────────────────────────────────────────────
+
+    private readonly ConcurrentDictionary<int, MapScene> _scenes = new();
+    private readonly ConcurrentDictionary<int, DateTimeOffset> _sceneFailedAt = new();
+    private readonly ConcurrentDictionary<int, byte> _sceneLoading = new();
+
+    /// <summary>
+    /// The scenery behind the map a reading is of (<see cref="MapSceneLoader"/>); when it fits several maps of one name, the first's.
+    /// Null for a map not in the data, and until it has loaded (asked for now: a minute or two the first time, as the requests are
+    /// paced; from the cache after that). Only asked for when a session picture shows the map.
+    /// </summary>
+    public MapScene? SceneFor(string reading)
+    {
+        if (CandidateMaps(reading) is not [var map, ..]) return null;
+        if (_scenes.TryGetValue(map.Id, out var scene)) return scene;
+        if (_sceneFailedAt.TryGetValue(map.Id, out var failed) && _time.GetUtcNow() - failed < RetryAfter) return null;
+        if (!_sceneLoading.TryAdd(map.Id, 0)) return null;
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                if (await MapSceneLoader.LoadAsync(_client, Version, map.Id).ConfigureAwait(false) is { } loaded)
+                {
+                    _scenes[map.Id] = loaded;
+                    _sceneFailedAt.TryRemove(map.Id, out _);
+                    Updated?.Invoke();
+                }
+                else _sceneFailedAt[map.Id] = _time.GetUtcNow();
+            }
+            catch (Exception)
+            {
+                _sceneFailedAt[map.Id] = _time.GetUtcNow();
+            }
+            finally
+            {
+                _sceneLoading.TryRemove(map.Id, out _);
+            }
+        });
+        return null;
+    }
+
+    /// <summary>The scenery of the map a reading is of is being downloaded now.</summary>
+    public bool SceneLoading(string reading) => CandidateMaps(reading) is [var map, ..] && _sceneLoading.ContainsKey(map.Id);
+
     // ── Details ────────────────────────────────────────────────────────────────────────────────────────────
 
     /// <summary>A detail from memory, else from the cache on disk, else null while it is fetched in the background.</summary>
@@ -288,6 +332,6 @@ public sealed class GameDataStore
     /// <summary>Waits until no detail is being fetched (tests).</summary>
     internal async Task IdleAsync()
     {
-        while (!_fetching.IsEmpty) await Task.Delay(5).ConfigureAwait(false);
+        while (!_fetching.IsEmpty || !_sceneLoading.IsEmpty) await Task.Delay(5).ConfigureAwait(false);
     }
 }

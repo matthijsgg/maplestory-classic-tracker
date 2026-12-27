@@ -57,6 +57,8 @@ public sealed class PriceRow
 /// <param name="DescribeCharacter">What a session picture needs of the character with this id.</param>
 /// <param name="RetakeCharacter">Take the picture of the character with this id again.</param>
 /// <param name="ForgetCharacter">Forget the character with this id, and its picture.</param>
+/// <param name="MapScene">The scenery of the map with this name, for a session picture; null until it is here (asked for then).</param>
+/// <param name="MapSceneLoading">That scenery is being downloaded.</param>
 internal sealed record SettingsHost(
     AppActions Actions,
     PriceBook Prices,
@@ -87,7 +89,9 @@ internal sealed record SettingsHost(
     Func<string, ImageSource?> CharacterImage,
     Func<string, PictureCharacter?> DescribeCharacter,
     Action<string> RetakeCharacter,
-    Action<string> ForgetCharacter);
+    Action<string> ForgetCharacter,
+    Func<string, MapScene?> MapScene,
+    Func<string, bool> MapSceneLoading);
 
 /// <summary>What changes every second: shown live on the Overview, Maps, History, Goals and Party tabs.</summary>
 internal sealed record LiveView(

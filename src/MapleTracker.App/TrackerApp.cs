@@ -239,7 +239,9 @@ internal sealed class TrackerApp : Application
             CharacterImage: _characterImages.For,
             DescribeCharacter: _characterImages.Describe,
             RetakeCharacter: id => _ = RetakeCharacterAsync(id),
-            ForgetCharacter: ForgetCharacter));
+            ForgetCharacter: ForgetCharacter,
+            MapScene: map => _gameData?.SceneFor(map),
+            MapSceneLoading: map => _gameData?.SceneLoading(map) == true));
         _mainWindow.Closed += (_, _) =>
         {
             _mainWindowClosed = true;

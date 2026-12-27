@@ -25,7 +25,8 @@ internal sealed class ItemIcons(Func<GameDataStore?> data)
         return _byId[known.Id] = Decode(detail.Icon);
     }
 
-    private static ImageSource? Decode(byte[]? png)
+    /// <summary>A PNG at its pixel size, whatever DPI it claims; null when it can't be read.</summary>
+    internal static BitmapSource? Decode(byte[]? png)
     {
         if (png is not { Length: > 0 }) return null;
         try
