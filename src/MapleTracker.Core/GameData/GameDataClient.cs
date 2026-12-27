@@ -87,7 +87,7 @@ public sealed class GameDataClient
     public async Task<(string? Version, bool Changed)> PickVersionAsync(CancellationToken ct = default)
     {
         var saved = GameDataVersion.IsRelease(_settings.Version) ? _settings.Version : null;
-        var body = await FetchAsync("wz", ct).ConfigureAwait(false);
+        var (body, _) = await FetchAsync("wz", ct).ConfigureAwait(false);
         if (body is null) return (saved, false);
         List<WzVersion>? list;
         try
@@ -119,9 +119,48 @@ public sealed class GameDataClient
         if (!GameDataVersion.IsRelease(version)) throw new ArgumentException($"Not a release build: '{version}'", nameof(version));
         var file = CacheFile(version, path);
         if (Read(file) is { } cached) return cached;
-        var body = await FetchAsync($"{GameDataVersion.Region}/{version}/{path}", ct).ConfigureAwait(false);
+        var (body, _) = await FetchAsync($"{GameDataVersion.Region}/{version}/{path}", ct).ConfigureAwait(false);
         if (body is not null) Write(file, body);
         return body;
+    }
+
+    /// <summary>
+    /// A node of the build's raw data: <c>/api/wz/MCW/{version}/{path}</c>, e.g. "Map/Back/back_grassySoil.img/back/2". maplestory.io
+    /// answers one node at a time: its children's names, its type and its value (a number, a word, a point or a picture as base64).
+    /// From the cache, else fetched (when allowed) and cached; a node that isn't there is remembered as such on disk too, since a
+    /// build never changes.
+    /// </summary>
+    /// <param name="path">Names of letters, digits and "_", the last part of a file ending in ".img"; at most <see cref="MaxWzDepth"/>.</param>
+    /// <returns>The answer; or <c>Missing</c> when the build has no such node; or neither when it can't be had now (off, blocked, offline).</returns>
+    public async Task<(string? Body, bool Missing)> GetWzAsync(string version, string path, CancellationToken ct = default)
+    {
+        if (!GameDataVersion.IsRelease(version)) throw new ArgumentException($"Not a release build: '{version}'", nameof(version));
+        var file = WzCacheFile(version, path);
+        if (Read(file) is { } cached) return (cached, false);
+        if (File.Exists(file + MissingSuffix)) return (null, true);
+        var (body, missing) = await FetchAsync($"wz/{GameDataVersion.Region}/{version}/{path}", ct).ConfigureAwait(false);
+        if (body is not null) Write(file, body);
+        else if (missing) Write(file + MissingSuffix, "");
+        return (body, missing);
+    }
+
+    public const int MaxWzDepth = 10;
+
+    private const string MissingSuffix = ".missing";
+
+    /// <summary>A raw data path is checked part by part before it goes into a file name or an address: nothing but these.</summary>
+    private static readonly System.Text.RegularExpressions.Regex WzPart = new(@"^[A-Za-z0-9_]{1,64}(\.img)?$",
+        System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+
+    public static bool IsWzPath(string path) => path.Split('/') is { Length: > 0 and <= MaxWzDepth } parts && parts.All(WzPart.IsMatch);
+
+    /// <summary>"Map/Back/x.img/back/2" → wz\Map\Back\x.img\back\2.json.</summary>
+    private string WzCacheFile(string version, string path)
+    {
+        if (!IsWzPath(path)) throw new ArgumentException($"Unexpected raw data path '{path}'", nameof(path));
+        var parts = path.Split('/');
+        var dir = Path.Combine([_cacheRoot, GameDataVersion.Region, version, "wz", .. parts[..^1]]);
+        return Path.Combine(dir, parts[^1] + ".json");
     }
 
     /// <summary>The cached answer for this path, without asking the network; null when it isn't cached.</summary>
@@ -183,14 +222,18 @@ public sealed class GameDataClient
         }
     }
 
-    /// <summary>One paced GET of <c>https://maplestory.io/api/{path}</c>; null when not allowed, blocked, missing or failed.</summary>
-    private async Task<string?> FetchAsync(string path, CancellationToken ct)
+    /// <summary>
+    /// One paced GET of <c>https://maplestory.io/api/{path}</c>; no body when not allowed, blocked, missing or failed, and
+    /// <c>Missing</c> when the answer was 404.
+    /// </summary>
+    private async Task<(string? Body, bool Missing)> FetchAsync(string path, CancellationToken ct)
     {
-        if (Status != GameDataStatus.On || _missing.ContainsKey(path)) return null;
-        return await _pacer.RunAsync(async () =>
+        if (Status != GameDataStatus.On) return (null, false);
+        if (_missing.ContainsKey(path)) return (null, true);
+        return await _pacer.RunAsync<(string?, bool)>(async () =>
         {
             // Checked again after waiting for our turn: switched off, or blocked by an earlier answer.
-            if (Status != GameDataStatus.On) return null;
+            if (Status != GameDataStatus.On) return (null, false);
             GatedResponse response;
             try
             {
@@ -199,26 +242,26 @@ public sealed class GameDataClient
             }
             catch (HttpRequestException)
             {
-                return null;
+                return (null, false);
             }
             catch (TaskCanceledException) when (!ct.IsCancellationRequested)
             {
-                return null; // timeout
+                return (null, false); // timeout
             }
             switch (response.StatusCode)
             {
                 case HttpStatusCode.OK:
-                    return response.Body;
+                    return (response.Body, false);
                 case HttpStatusCode.TooManyRequests:
                 case HttpStatusCode.Forbidden:
                     _blockedStatus = (int)response.StatusCode;
                     StatusChanged?.Invoke();
-                    return null;
+                    return (null, false);
                 case HttpStatusCode.NotFound:
                     _missing[path] = true;
-                    return null;
+                    return (null, true);
                 default:
-                    return null;
+                    return (null, false);
             }
         }, ct).ConfigureAwait(false);
     }

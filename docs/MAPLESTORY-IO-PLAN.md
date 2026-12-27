@@ -47,6 +47,7 @@ plan replaces both.
 | `item` | every item: id, name, `typeInfo` (category, subcategory) | 7,581 in `1.2`, a few MB |
 | `item/{id}` | `metaInfo.price` (the in-game "Sells to NPCs for"), `consumeSpec` (hp, mp, …) | Red Potion: 5 mesos, hp 100 |
 | `item/{id}/icon` | the item's PNG, as the inventory and quick slots show it | |
+| `/api/wz/MCW/{version}/{path}` | raw game files, one node per request (children, type, value): a map's background layers (`Map/Map/Map0/{id:D9}.img/back/{n}/bS`, `no`, `type`, `x`, `y`, …) and their pictures (`Map/Back/{bS}.img/back/{no}`: the PNG as base64, plus `/origin`), for the share picture's scenery | Henesys Hunting Ground II: 5 layers, ~45 requests |
 
 **Not there:** drops, NPC shop buy prices, Free Market prices. Drops aren't needed: the pickup log says what was
 looted, and each pickup is valued at its NPC sell price. Shops: only which maps have a grocer (`map/{id}.npcs`,
@@ -136,7 +137,8 @@ New `GameDataClient` (`MapleTracker.Core/GameData`), on the same pattern as
 - **Loaded when needed, then cached:** `map/{id}` when the player enters a map; `mob/{id}` for each monster on
   it; `item/{id}` the first time an item is picked up or priced; icons as step 6 needs them.
 - **Request budget:** startup 1 (`/api/wz`); a new build 2 (lists); a map the first time 1 + its monsters (3 to 7).
-  A normal session sends a handful of requests, never a burst.
+  A normal session sends a handful of requests, never a burst. A map's scenery, only when a share picture shows the map: about 7 per
+  layer, at most 12 layers, once per map and build (`MapSceneLoader`); not-there answers are cached too.
 - Credit wherever this data appears (Settings, the monster and price lists): "Game data: maplestory.io".
 
 **Tests:** with a fake handler: lists load once, details are cached on disk and not asked for again, a new

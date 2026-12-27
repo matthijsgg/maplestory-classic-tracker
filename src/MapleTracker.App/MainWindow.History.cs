@@ -261,7 +261,7 @@ internal sealed partial class SettingsWindow
     {
         _pictureWindow?.Close();
         _pictureWindow = new SessionPictureWindow(session, _host.Prices, _settings.Profit, _host.Icons, _settings.SessionPicture, _host.Save,
-            _host.DescribeCharacter, _host.CharacterImage) { Owner = this };
+            _host.DescribeCharacter, _host.CharacterImage, _host.MapScene, _host.MapSceneLoading) { Owner = this };
         _pictureWindow.Closed += (sender, _) =>
         {
             if (_pictureWindow == sender) _pictureWindow = null;

@@ -36,6 +36,9 @@ so it fits in the real font; the test lays out every case with narrow to very wi
 - **Credit:** one small line at the bottom, only for the sources used: "Game data: maplestory.io" (icons, NPC prices) and "Prices from Cozy Markets"
   (their terms ask for it).
 - **Clipboard:** a bitmap and a "PNG" stream, as programs differ in what they take.
+- **Scenery** (added 2026-12-27): with *Map*, the main map's background layers from maplestory.io (`MapSceneLoader`), placed as the game does
+  with the camera on the map's origin and a 768-pixel-tall view (`MapSceneLayout`), scaled to the picture, darkened (more on the left,
+  behind the text), with the boxes slightly see-through. It adds maplestory.io to the credit.
 
 ## To check on Windows
 

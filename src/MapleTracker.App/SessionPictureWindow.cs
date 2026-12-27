@@ -8,6 +8,7 @@ using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
+using MapleTracker.Core.GameData;
 using MapleTracker.Core.Pricing;
 using MapleTracker.Core.Settings;
 using MapleTracker.Core.Sharing;
@@ -28,6 +29,13 @@ internal sealed class SessionPictureWindow : Window
     private readonly Func<string, ImageSource?> _characters;
     private readonly SessionPictureSettings _show;
     private readonly Image _image = new() { Stretch = Stretch.Uniform };
+    private readonly Func<string, bool> _sceneLoading;
+    private string? _sceneAsked;
+    private readonly TextBlock _sceneNote = new()
+    {
+        Text = "Getting the map's scenery from maplestory.io: the first time for a map takes a minute or two.",
+        Foreground = Palette.TextMuted, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 8, 0, 0), Visibility = Visibility.Collapsed,
+    };
     private readonly TextBlock _status = new() { TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6, 0, 0, 0) };
     private readonly Button _copy = new() { Content = "Copy", Style = Theme.Style("AccentButton"), MinWidth = 110, Margin = new Thickness(0, 0, 8, 0), IsDefault = true };
     private readonly Button _save = new() { Content = "Save as PNG…", MinWidth = 120, Margin = new Thickness(0, 0, 8, 0) };
@@ -38,14 +46,23 @@ internal sealed class SessionPictureWindow : Window
     /// <param name="show">The check boxes, from the settings; changed here and kept with <paramref name="keep"/>.</param>
     /// <param name="character">The character with this id (the session's <see cref="Core.Tracking.SessionRecord.Character"/>).</param>
     /// <param name="characterImage">Its picture.</param>
+    /// <param name="scene">The scenery of the map with this name, once it is here (asked for now otherwise).</param>
+    /// <param name="sceneLoading">That scenery is being downloaded.</param>
     public SessionPictureWindow(PictureSession session, PriceBook prices, ProfitSettings profit, Func<string, ImageSource?> icons,
-        SessionPictureSettings show, Action keep, Func<string, PictureCharacter?> character, Func<string, ImageSource?> characterImage)
+        SessionPictureSettings show, Action keep, Func<string, PictureCharacter?> character, Func<string, ImageSource?> characterImage,
+        Func<string, MapScene?> scene, Func<string, bool> sceneLoading)
     {
         _session = session;
         _icons = icons;
         _characters = characterImage;
         _show = show;
-        _items = new PictureItems(prices, profit, item => icons(item) is BitmapSource b ? new IconSize(b.PixelWidth, b.PixelHeight) : null, character);
+        _sceneLoading = sceneLoading;
+        _items = new PictureItems(prices, profit, item => icons(item) is BitmapSource b ? new IconSize(b.PixelWidth, b.PixelHeight) : null, character,
+            map =>
+            {
+                _sceneAsked = map;
+                return scene(map);
+            });
 
         Title = "Share picture";
         Icon = Theme.AppIcon;
@@ -64,6 +81,7 @@ internal sealed class SessionPictureWindow : Window
         RenderOptions.SetBitmapScalingMode(_image, BitmapScalingMode.HighQuality);
         _image.MaxHeight = Math.Clamp(SystemParameters.WorkArea.Height - 260, 200, 640);
         stack.Children.Add(new Border { BorderBrush = Palette.LineStrong, BorderThickness = new Thickness(1), HorizontalAlignment = HorizontalAlignment.Center, Child = _image });
+        stack.Children.Add(_sceneNote);
 
         var boxes = new WrapPanel { Margin = new Thickness(0, 16, 0, 8) };
         void Choice(string label, bool available, bool on, Action<bool> set)
@@ -106,8 +124,8 @@ internal sealed class SessionPictureWindow : Window
         stack.Children.Add(buttons);
         stack.Children.Add(new TextBlock
         {
-            Text = "Drawn from MapleTracker's own numbers and your character's picture: no names unless you tick Name, no party names, no chat. " +
-                   "Nothing is uploaded.",
+            Text = "Drawn from MapleTracker's own numbers, your character's picture and the map's scenery (with Map): no names unless you tick " +
+                   "Name, no party names, no chat. Nothing is uploaded.",
             Foreground = Palette.TextMuted, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 14, 0, 0),
         });
         Content = stack;
@@ -116,7 +134,7 @@ internal sealed class SessionPictureWindow : Window
         _save.Click += (_, _) => Save();
         Render();
 
-        // Icons and prices that are still being downloaded show up when they arrive.
+        // Icons, prices and the scenery that are still being downloaded show up when they arrive.
         _refresh = new DispatcherTimer(TimeSpan.FromSeconds(1), DispatcherPriority.Background, (_, _) => Render(), Dispatcher);
         _refresh.Start();
         Closed += (_, _) => _refresh.Stop();
@@ -125,8 +143,12 @@ internal sealed class SessionPictureWindow : Window
     /// <summary>Draws the picture, if it isn't the one shown already.</summary>
     private void Render()
     {
-        var picture = SessionPictureLayout.Build(SessionPictureContent.From(_session, _items, _show, TimeZoneInfo.Local), SessionPicturePainter.Measure);
-        if (_shown is { } shown && shown.Height == picture.Height && shown.Elements.SequenceEqual(picture.Elements)) return;
+        _sceneAsked = null;
+        var content = SessionPictureContent.From(_session, _items, _show, TimeZoneInfo.Local);
+        _sceneNote.Visibility = content.Scene is null && _sceneAsked is { } map && _sceneLoading(map) ? Visibility.Visible : Visibility.Collapsed;
+        var picture = SessionPictureLayout.Build(content, SessionPicturePainter.Measure);
+        if (_shown is { } shown && shown.Height == picture.Height && ReferenceEquals(shown.Scene, picture.Scene) &&
+            shown.Elements.SequenceEqual(picture.Elements)) return;
         _shown = picture;
         _image.Source = _bitmap = SessionPicturePainter.Paint(picture, _icons, _characters);
     }

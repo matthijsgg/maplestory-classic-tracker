@@ -1,3 +1,5 @@
+using MapleTracker.Core.GameData;
+
 namespace MapleTracker.Core.Sharing;
 
 /// <summary>The picture's colours, by what they are for; the app paints them from its own Palette.</summary>
@@ -42,7 +44,9 @@ public sealed record PictureCharacterImage(PictureRect Bounds, string Id) : Pict
 
 /// <summary>The picture: elements at fixed places, drawn in this order.</summary>
 /// <param name="WithoutIcon">Shown items whose icon isn't there (yet).</param>
-public sealed record SessionPicture(int Width, int Height, IReadOnlyList<PictureElement> Elements, IReadOnlyList<string> WithoutIcon);
+/// <param name="Scene">The map's scenery, behind everything (<see cref="MapSceneLayout"/>); null: a plain background.</param>
+public sealed record SessionPicture(int Width, int Height, IReadOnlyList<PictureElement> Elements, IReadOnlyList<string> WithoutIcon,
+    MapScene? Scene = null);
 
 /// <summary>The width of a line of text in the font it is painted with.</summary>
 public delegate double TextMeasure(string text, double size, bool bold);
@@ -100,7 +104,7 @@ public static class SessionPictureLayout
             end += 6;
         }
         return new SessionPicture(Width, (int)Math.Ceiling(end + Margin), p.Elements,
-            c.Drops?.Items.Where(d => d.Icon is null).Select(d => d.Item).ToList() ?? []);
+            c.Drops?.Items.Where(d => d.Icon is null).Select(d => d.Item).ToList() ?? [], c.Scene);
     }
 
     /// <summary>The character is at most this high (and wide), at a whole number of times its size.</summary>

@@ -1,6 +1,7 @@
 using System.Globalization;
 using MapleTracker.Core.CozyMarkets;
 using MapleTracker.Core.Display;
+using MapleTracker.Core.GameData;
 using MapleTracker.Core.Parsing;
 using MapleTracker.Core.Party;
 using MapleTracker.Core.Pricing;
@@ -33,7 +34,9 @@ public readonly record struct IconSize(int Width, int Height);
 
 /// <summary>What the picture needs to know about an item, from the price list, the game data and the icons.</summary>
 /// <param name="Character">The character with this id (<see cref="SessionRecord.Character"/>), when known.</param>
-public sealed record PictureItems(PriceBook Prices, ProfitSettings Profit, Func<string, IconSize?> Icon, Func<string, PictureCharacter?>? Character = null);
+/// <param name="Scene">The scenery of the map with this name (as the session kept it), once it is on this PC.</param>
+public sealed record PictureItems(PriceBook Prices, ProfitSettings Profit, Func<string, IconSize?> Icon, Func<string, PictureCharacter?>? Character = null,
+    Func<string, MapScene?>? Scene = null);
 
 public sealed record PictureFigure(string Id, string Label, string Value, IReadOnlyList<string> Notes);
 
@@ -83,6 +86,9 @@ public sealed record SessionPictureContent
     /// <summary>The character's picture (by its id), top right; null without one or when left out.</summary>
     public PictureCharacter? Character { get; init; }
 
+    /// <summary>The main map's scenery behind everything, with the map (<see cref="SessionPictureSettings.Map"/>); null without it.</summary>
+    public MapScene? Scene { get; init; }
+
     /// <param name="zone">For the date.</param>
     public static SessionPictureContent From(PictureSession session, PictureItems items, SessionPictureSettings show, TimeZoneInfo zone)
     {
@@ -93,6 +99,8 @@ public sealed record SessionPictureContent
         var region = string.Join(" · ", new[] { lastMapOnly ? "Last map" : null, split.Region }.OfType<string>());
         var figures = FiguresOf(session, items, show);
         var drops = show.Drops ? DropsOf(session, items) : null;
+        var scene = show.Map && map is not null ? items.Scene?.Invoke(map) : null;
+        if (scene is { Layers.Count: 0 }) scene = null;
         return new SessionPictureContent
         {
             Map = show.Map ? split.Name : null,
@@ -102,7 +110,8 @@ public sealed record SessionPictureContent
             Character = show.Character && character is { Picture: not null } ? character : null,
             Figures = figures,
             Drops = drops,
-            Credit = CreditFor(r, items, figures.Any(f => f.Id == "profit"), drops),
+            Scene = scene,
+            Credit = CreditFor(r, items, figures.Any(f => f.Id == "profit"), drops, scene is not null),
             Party = show.Party && r.Party is { } party ? PartyText.Picture(party) : null,
         };
     }
@@ -111,10 +120,12 @@ public sealed record SessionPictureContent
     /// Both sources are credited wherever their data shows, and a picture leaves the app. Prices count when they are in the profit or in a
     /// drop's value; for a saved session that is by today's prices, since it doesn't keep where they came from.
     /// </summary>
-    private static string? CreditFor(SessionRecord r, PictureItems items, bool profit, PictureDrops? drops)
+    /// <param name="scenery">The map's scenery is on it: maplestory.io's too.</param>
+    private static string? CreditFor(SessionRecord r, PictureItems items, bool profit, PictureDrops? drops, bool scenery)
     {
         var valued = Named(r).Where(d => profit || drops?.Items.Any(i => i.Item == d.Key) == true).ToList();
-        var gameData = drops?.Items.Any(d => d.Icon is not null) == true || valued.Any(d => items.Prices.Get(d.Key)?.Source == PriceSource.GameData);
+        var gameData = scenery || drops?.Items.Any(d => d.Icon is not null) == true ||
+                       valued.Any(d => items.Prices.Get(d.Key)?.Source == PriceSource.GameData);
         var market = valued.Any(d => items.Prices.OnlineFmSource(d.Key)?.StartsWith("Cozy Markets", StringComparison.Ordinal) == true &&
             Worth(d.Key, d.Value, items) is { Counted: true, Value: { AtNpcForLackOfFm: false, Amount: { } amount } } &&
             amount == items.Prices.Get(d.Key)!.FreeMarketPrice * d.Value);
@@ -125,7 +136,7 @@ public sealed record SessionPictureContent
     /// <summary>Which of the check boxes change anything for this session. The date always does.</summary>
     public static SessionPictureSettings Available(PictureSession session, PictureItems items)
     {
-        var all = From(session, items, new SessionPictureSettings(), TimeZoneInfo.Utc);
+        var all = From(session, items with { Scene = null }, new SessionPictureSettings(), TimeZoneInfo.Utc); // the scenery is asked for when shown
         bool Has(string id) => all.Figures.Any(f => f.Id == id);
         var character = session.Record.Character is { } id ? items.Character?.Invoke(id) : null;
         return new SessionPictureSettings
