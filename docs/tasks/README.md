@@ -11,6 +11,7 @@ One brief per agent. Each can be handed over on its own: "do docs/tasks/01-perce
 | 05 | Drop rates, collected locally: **done** in pull request #39 (`DropLog`, `DropRates`) | | |
 | [06](06-drop-sharing.md) | Drop rates: sharing among players | after the owner's decisions | none |
 | [07](07-session-picture.md) | Share a session as a picture | **done**; to be tried on Windows | |
+| [08](08-character-picture.md) | Recognise the player's character and save its picture | planned; start with real screenshots | |
 
 The party stats have their own plan, with tasks P1–P5: [PARTY-STATS-PLAN.md](../PARTY-STATS-PLAN.md).
 
