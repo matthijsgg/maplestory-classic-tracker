@@ -246,6 +246,75 @@ public sealed class MapSceneTests : IDisposable
     }
 
     [Fact]
+    public void Only_scenery_across_the_whole_width_decides_how_far_it_moves_down()
+    {
+        // West Domain of Perion: cloud bands end high, one narrow rock reaches almost to the bottom.
+        var band = Picture(900, 100);
+        var rock = Picture(268, 494, 134, 247);
+
+        var view = MapSceneLayout.Place(Scene(new SceneLayer(band, 4, 0, 0, 0, 0), new SceneLayer(rock, 0, 0, 114, 0, 0)), 1200, 768);
+
+        Assert.All(view.Pieces.Where(p => p.Image == band), p => Assert.Equal(768 - 100, p.Y));
+
+        // Repeats with room between them don't cover the width either.
+        var spaced = MapSceneLayout.Place(Scene(new SceneLayer(band, 1, 0, 0, 0, 0), new SceneLayer(Picture(50, 600), 1, 0, 0, 400, 0)), 1200, 768);
+        Assert.All(spaced.Pieces.Where(p => p.Image == band), p => Assert.Equal(768 - 100, p.Y));
+    }
+
+    /// <summary>A view of <paramref name="rows"/> rows, 40 wide: row r has blue r and is opaque below <paramref name="solid"/>, open after.</summary>
+    private static byte[] View(int rows, int solid)
+    {
+        var pixels = new byte[40 * 4 * rows];
+        for (var r = 0; r < rows; r++)
+        for (var x = 0; x < 40; x++)
+        {
+            pixels[(r * 40 + x) * 4] = (byte)r;
+            pixels[(r * 40 + x) * 4 + 3] = r < solid ? (byte)255 : (byte)0;
+        }
+        return pixels;
+    }
+
+    private static byte Blue(byte[] pixels, int row) => pixels[row * 40 * 4];
+
+    [Fact]
+    public void Open_rows_at_the_bottom_are_filled_with_the_scenery_above_them_mirrored()
+    {
+        var pixels = View(10, solid: 7);
+        pixels[(3 * 40 + 5) * 4 + 3] = 0; // one see-through pixel doesn't open a row
+
+        Assert.Equal(3, MapSceneLayout.FillBottom(pixels, 40, 10));
+
+        Assert.Equal([6, 5, 4], new[] { Blue(pixels, 7), Blue(pixels, 8), Blue(pixels, 9) });
+        Assert.Equal(255, pixels[(9 * 40 + 39) * 4 + 3]);
+    }
+
+    [Fact]
+    public void A_sky_behind_scenery_that_fades_out_doesnt_count_as_scenery()
+    {
+        var pixels = View(10, solid: 10); // the sky makes every row opaque
+        var cover = View(10, solid: 8);   // without it, the last two rows are open
+
+        Assert.Equal(2, MapSceneLayout.FillBottom(pixels, 40, 10, cover));
+        Assert.Equal([7, 6], new[] { Blue(pixels, 8), Blue(pixels, 9) });
+
+        var sky = new SceneLayer(Picture(256, 256), 3, 0, 0, 0, 0);
+        var view = MapSceneLayout.Place(Scene(sky, Ground), 1200, 768);
+        Assert.All(view.Pieces, p => Assert.Equal(p.Image == sky.Image, p.Backdrop));
+    }
+
+    [Fact]
+    public void A_full_view_or_one_mostly_open_is_left_as_it_is()
+    {
+        var full = View(10, solid: 10);
+        Assert.Equal(0, MapSceneLayout.FillBottom(full, 40, 10));
+        Assert.Equal(View(10, solid: 10), full);
+
+        var mostlyOpen = View(10, solid: 4);
+        Assert.Equal(0, MapSceneLayout.FillBottom(mostlyOpen, 40, 10));
+        Assert.Equal(View(10, solid: 4), mostlyOpen);
+    }
+
+    [Fact]
     public void Pictures_outside_the_view_are_left_out_and_a_tiny_repeat_is_capped()
     {
         var far = MapSceneLayout.Place(Scene(new SceneLayer(Picture(100, 100), 0, 5000, 0, 0, 0)), 1200, 768);

@@ -1,6 +1,7 @@
 using System;
 using System.Globalization;
 using System.IO;
+using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Windows;
 using System.Windows.Media;
@@ -106,15 +107,25 @@ internal static class SessionPicturePainter
     {
         var view = MapSceneLayout.Place(scene, width, height);
         if (view.Pieces.Count == 0) return null;
-        var visual = new DrawingVisual();
-        using (var dc = visual.RenderOpen())
+        byte[] Draw(bool backdrop)
         {
-            foreach (var piece in view.Pieces)
-                if (SceneImages.GetValue(piece.Image, i => ItemIcons.Decode(i.Png)) is { } image)
-                    dc.DrawImage(image, new Rect(piece.X, piece.Y, piece.Image.Width, piece.Image.Height));
+            var visual = new DrawingVisual();
+            using (var dc = visual.RenderOpen())
+            {
+                foreach (var piece in view.Pieces)
+                    if ((backdrop || !piece.Backdrop) && SceneImages.GetValue(piece.Image, i => ItemIcons.Decode(i.Png)) is { } image)
+                        dc.DrawImage(image, new Rect(piece.X, piece.Y, piece.Image.Width, piece.Image.Height));
+            }
+            var rendered = new RenderTargetBitmap(view.Width, view.Height, 96, 96, PixelFormats.Pbgra32);
+            rendered.Render(visual);
+            var drawn = new byte[view.Width * 4 * view.Height];
+            rendered.CopyPixels(drawn, view.Width * 4, 0);
+            return drawn;
         }
-        var bitmap = new RenderTargetBitmap(view.Width, view.Height, 96, 96, PixelFormats.Pbgra32);
-        bitmap.Render(visual);
+        var stride = view.Width * 4;
+        var pixels = Draw(backdrop: true);
+        MapSceneLayout.FillBottom(pixels, view.Width, view.Height, view.Pieces.Any(p => p.Backdrop) ? Draw(backdrop: false) : null);
+        var bitmap = BitmapSource.Create(view.Width, view.Height, 96, 96, PixelFormats.Pbgra32, null, pixels, stride);
         bitmap.Freeze();
         return bitmap;
     }

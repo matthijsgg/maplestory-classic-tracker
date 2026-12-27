@@ -3,7 +3,8 @@ using MapleTracker.Core.GameData;
 namespace MapleTracker.Core.Sharing;
 
 /// <summary>A picture of a <see cref="MapScene"/>, at its own size, in the view's whole pixels.</summary>
-public readonly record struct ScenePiece(SceneImage Image, int X, int Y);
+/// <param name="Backdrop">Of a layer that repeats down (a sky): it fills the view whatever, so it says nothing about where the scenery ends.</param>
+public readonly record struct ScenePiece(SceneImage Image, int X, int Y, bool Backdrop = false);
 
 /// <summary>The scenery as the game would show it: <see cref="Width"/> × <see cref="Height"/> pixels, the pieces in drawing order.</summary>
 public sealed record SceneView(int Width, int Height, IReadOnlyList<ScenePiece> Pieces);
@@ -40,7 +41,7 @@ public static class MapSceneLayout
             {
                 if (pieces.Count >= MaxPieces) return new SceneView(viewWidth, ViewHeight, pieces);
                 // A repeat placed further apart than the picture is wide leaves a gap; one closer overlaps: as in the game.
-                if (x + image.Width > 0 && y + image.Height > 0) pieces.Add(new ScenePiece(image, x, y));
+                if (x + image.Width > 0 && y + image.Height > 0) pieces.Add(new ScenePiece(image, x, y, layer.RepeatsDown));
             }
         }
         return new SceneView(viewWidth, ViewHeight, pieces);
@@ -48,7 +49,8 @@ public static class MapSceneLayout
 
     /// <summary>
     /// How far the scenery must move down for its lowest edge to reach the bottom of the view: 0 when it does already, or when only
-    /// layers that repeat down (a sky) are there. Only what is in view across counts.
+    /// layers that repeat down (a sky) are there. Only layers that cover the whole width count: one rock reaching lower leaves the rest
+    /// of the bottom open.
     /// </summary>
     private static int Gap(MapScene scene, int viewWidth)
     {
@@ -56,7 +58,8 @@ public static class MapSceneLayout
         foreach (var layer in scene.Layers.Where(l => !l.RepeatsDown))
         {
             var left = layer.X + viewWidth / 2 - layer.Image.OriginX;
-            if (!layer.RepeatsAcross && (left >= viewWidth || left + layer.Image.Width <= 0)) continue;
+            var gapless = layer.RepeatX <= layer.Image.Width; // repeats that leave no room between them
+            if (layer.RepeatsAcross ? !gapless : left > 0 || left + layer.Image.Width < viewWidth) continue;
             var bottom = layer.Y + ViewHeight / 2 - layer.Image.OriginY + layer.Image.Height;
             lowest = Math.Max(lowest ?? bottom, bottom);
         }
@@ -75,4 +78,41 @@ public static class MapSceneLayout
     }
 
     private static IEnumerable<int> Once(int at, int size, int length) => at < length && at + size > 0 ? [at] : [];
+
+    /// <summary>A row is scenery when nearly all of it is: a few see-through pixels (a gap between trees) don't make it open.</summary>
+    private const double SolidRow = 0.95;
+
+    /// <summary>
+    /// Fills the rows at the bottom of a drawn view that the scenery doesn't reach (a picture that fades out at its lower edge, or
+    /// ends a little early) with the rows above them, mirrored, so no empty band shows under it. Only when the open part is less than
+    /// half the view: more than that is no scenery that just falls short.
+    /// </summary>
+    /// <param name="pixels">The view, 4 bytes a pixel with alpha last (BGRA), row after row.</param>
+    /// <param name="cover">The same drawn without the <see cref="ScenePiece.Backdrop"/> pieces, which says where the scenery ends: a
+    /// sky behind a picture that fades out would otherwise make those rows look full. Null: <paramref name="pixels"/> itself.</param>
+    /// <returns>How many rows were filled.</returns>
+    public static int FillBottom(byte[] pixels, int width, int height, byte[]? cover = null)
+    {
+        var bytes = width * height * 4;
+        if (width <= 0 || height <= 0 || pixels.Length < bytes || cover is not null && cover.Length < bytes) return 0;
+        var stride = width * 4;
+        var alpha = cover ?? pixels;
+        bool Solid(int row)
+        {
+            var solid = 0;
+            for (var i = row * stride + 3; i < (row + 1) * stride; i += 4)
+                if (alpha[i] >= 240) solid++;
+            return solid >= width * SolidRow;
+        }
+        var last = height - 1;
+        while (last >= 0 && !Solid(last)) last--;
+        var open = height - 1 - last;
+        if (open == 0 || last < 0 || open > height / 2) return 0;
+        for (var row = last + 1; row < height; row++)
+        {
+            var from = Math.Max(0, 2 * last - row + 1); // the row as far above the edge as this one is below it
+            Array.Copy(pixels, from * stride, pixels, row * stride, stride);
+        }
+        return open;
+    }
 }
