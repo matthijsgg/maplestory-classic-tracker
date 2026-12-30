@@ -12,6 +12,9 @@ public sealed class AppSettings
     /// <summary>Free Market prices from Cozy Markets: the player's API key (encrypted), the world, on or off.</summary>
     public CozyMarkets.CozyMarketsSettings CozyMarkets { get; set; } = new();
 
+    /// <summary>Sharing counts with other players: off until switched on (docs/shared-data/APP-CLIENT.md).</summary>
+    public Sharing.Pool.PoolSettings Pool { get; set; } = new();
+
     /// <summary>Looking for new versions on GitHub, and a version the player chose to skip.</summary>
     public Updates.UpdateSettings Updates { get; set; } = new();
     public GameWindowSettings GameWindow { get; set; } = new();

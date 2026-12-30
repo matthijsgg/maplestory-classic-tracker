@@ -35,6 +35,37 @@ public class NetworkIsolationTests
         Assert.True(offenders.Count == 0, "Networking API used outside Network/:\n" + string.Join("\n", offenders));
     }
 
+    /// <summary>Anything that sends rather than asks: only shared counts may, and only from PoolClient.cs.</summary>
+    private static readonly Regex Sending = new(
+        @"HttpMethod\.(Post|Put|Patch|Delete)\b|new\s+HttpMethod\s*\(|\b(PostAsync|PutAsync|PatchAsync|DeleteAsync|PostAsJsonAsync|PutAsJsonAsync|PatchAsJsonAsync)\b|" +
+        @"\bUploadData|\bUploadFile|\bUploadString|\bUploadValues",
+        RegexOptions.Compiled);
+
+    [Fact]
+    public void Only_the_pool_client_can_send_anything()
+    {
+        var root = FindRepoRoot();
+        var src = Path.Combine(root, "src");
+        var poolClient = Path.Combine(src, "MapleTracker.Core", "Network", "PoolClient.cs");
+
+        var senders = Directory.EnumerateFiles(src, "*.cs", SearchOption.AllDirectories)
+            .Where(f => !f.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}")
+                        && !f.Contains($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}"))
+            .SelectMany(f => File.ReadLines(f)
+                .Select((line, i) => (f, line, i))
+                .Where(x => !x.line.TrimStart().StartsWith("//") && Sending.IsMatch(x.line))
+                .Select(x => (File: x.f, Where: $"{Path.GetRelativePath(root, x.f)}:{x.i + 1}: {x.line.Trim()}", Method: Sending.Match(x.line).Value)))
+            .ToList();
+
+        var elsewhere = senders.Where(s => !string.Equals(s.File, poolClient, StringComparison.OrdinalIgnoreCase)).Select(s => s.Where).ToList();
+        Assert.True(elsewhere.Count == 0, "Only PoolClient.cs may send anything:\n" + string.Join("\n", elsewhere));
+        // Exactly its two requests: the upload and "Delete what I shared".
+        Assert.Equal(["HttpMethod.Delete", "HttpMethod.Post"], senders.Select(s => s.Method).Order());
+        // GatedHttpClient stays GET-only.
+        var gated = File.ReadAllText(Path.Combine(src, "MapleTracker.Core", "Network", "GatedHttpClient.cs"));
+        Assert.DoesNotMatch(@"HttpMethod\.(?!Get\b)\w+", gated);
+    }
+
     private static string FindRepoRoot()
     {
         var dir = new DirectoryInfo(AppContext.BaseDirectory);
