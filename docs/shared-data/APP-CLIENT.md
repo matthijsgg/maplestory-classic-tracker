@@ -37,6 +37,14 @@ holds. In Debug builds `MAPLETRACKER_POOL_DEV` points both at a local Worker.
   `<session>-<index>`, the contract's form, not `DropStretch.Id`'s), and `ByMap` lines as mapStats (`<session>-m<index>`).
   Map lines go with `SessionRecord.GameData` (the build the session was saved with); lines from older versions have none,
   and then the stretches' build is used, and without either they aren't sent.
+- **Map names**: saved as the minimap read them ("Dunoeon: Ant Tunnel I", "Victoria Road: The Rain-Forest East of He"); sent
+  as the build's bare name (CONTRACT §0) by `GameMapNames.Canonical` (`GameDataStore.MapNameIndex`): the street split off
+  (a misread one, or a missing colon, tolerated), a name equal by `MapNames.Key`, else the closest within one letter in six
+  unless another is only one letter further and the closest needed a letter added or lost ("Ant Tunnel": I or II), the street telling equally close names apart, else for 8+ letters the one name
+  a cut-off reading starts. Anything else, "Unknown map", and records of a build other than the loaded one are left out and
+  counted: the preview says "2 stretches left out: map not recognised", the queue's log the same for later sessions. Until
+  the game data has loaded nothing is built (sessions wait; the preview says it is loading); once it loads, sharing runs
+  again. A map line's `party` and `expMultiplier` take the session's records whose reading names the same map.
 - **Job**: the envelope's `job` is the job of the character the session belongs to: `book.Get(session.Character)?.Job`,
   looked up when the body is built (so a job confirmed after the session, by two agreeing reads, is used if the body isn't
   built yet; a built body is never rebuilt). Null when the session has no one character or the job isn't read. A session
@@ -89,7 +97,7 @@ Sharing tab says that switching sharing off stops uploads only.
   (`CharacterBook.CurrentJob`); without a row for it, its group ("as Warriors"), else "(all classes)". Solo rows only. Yours
   is the Maps list's own EXP/h on that map in the same level band (10 minutes or more). Nothing when there is no row.
 - **Map names**: the minimap gives "Region: Map"; the totals name maps without the region, so `Compare` also tries the name
-  after it. (The aggregator checks upload map names against bare names: see "Known gaps".)
+  after it.
 
 ## Trying it against the local Worker (Debug builds only)
 
@@ -118,9 +126,8 @@ console built Release sent nothing and read no cache. The app's windows were not
 
 ## Known gaps
 
-- The minimap's map names carry their region ("Swamp: Dangerous Croko I") and the app uploads them so, while the aggregator
-  only knows bare names (`GameIndex.IsMap`), so a real upload's maps would be counted as unknown. One of the two must strip
-  the region (the app's lookup already accepts both).
+- Records of a game data build other than the loaded one (a session from before a build change) are left out, as their
+  maps can't be named: the older build's lists are removed from the cache when a new one loads.
 
 ## At deploy (phase 2)
 

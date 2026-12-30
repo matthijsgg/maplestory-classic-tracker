@@ -4,6 +4,7 @@ using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using MapleTracker.Core.GameData;
 using MapleTracker.Core.Parsing;
 using MapleTracker.Core.Tracking;
 
@@ -12,6 +13,11 @@ namespace MapleTracker.Core.Sharing.Pool;
 /// <param name="InstallId">32 hex, random (<see cref="PoolSettings.InstallId"/>).</param>
 /// <param name="SessionKey">64 hex (<see cref="PoolSettings.SessionKey"/>): never sent.</param>
 public sealed record PoolIdentity(string InstallId, string SessionKey);
+
+/// <summary>A session's upload bodies, and how many of its records weren't sent because their map couldn't be named for sure.</summary>
+/// <param name="StretchesLeftOut">Stretches that would have gone but for their map.</param>
+/// <param name="MapsLeftOut">Map lines that would have gone but for their map ("Unknown map" included).</param>
+public sealed record PoolContribution(IReadOnlyList<PoolUpload> Uploads, int StretchesLeftOut, int MapsLeftOut);
 
 /// <summary>
 /// Turns a saved session (<see cref="SessionRecord"/>, as <see cref="SessionHistory"/> reads it) into upload bodies
@@ -22,6 +28,11 @@ public sealed record PoolIdentity(string InstallId, string SessionKey);
 /// A record the server would refuse (a check of section 1 that can be made here) is left out rather than changed. So are
 /// records without a known game data build, and lines from older versions worked out from the last map
 /// (<see cref="SessionMapRecord.Approximate"/>).
+/// </para>
+/// <para>
+/// Maps are sent by the build's own name, without the street (CONTRACT section 0): the saved minimap reading is turned into it
+/// by <see cref="GameMapNames.Canonical"/> of the record's build. A record whose map can't be named for sure is left out,
+/// never guessed, and counted (<see cref="PoolContribution"/>).
 /// </para>
 /// </summary>
 public static partial class ContributionBuilder
@@ -92,8 +103,29 @@ public static partial class ContributionBuilder
     /// The job of the character who played it (a <see cref="Characters.JobNames"/> key, CONTRACT section 7); null when not known.
     /// Every body of the session carries it: a session is one character's, so sessions of other characters are other bodies.
     /// </param>
-    public static IReadOnlyList<PoolUpload> Build(SessionRecord session, PoolIdentity identity, DateTimeOffset now, string? job = null)
+    /// <param name="mapNames">
+    /// A game data build → its map names, or null when they aren't at hand (then that build's records are left out). Null for
+    /// the whole: names are sent as saved, which only tests whose names are the build's already may do.
+    /// </param>
+    public static IReadOnlyList<PoolUpload> Build(SessionRecord session, PoolIdentity identity, DateTimeOffset now, string? job = null,
+        Func<string, GameMapNames?>? mapNames = null) =>
+        Contribute(session, identity, now, job, mapNames).Uploads;
+
+    /// <summary><see cref="Build"/>, with what was left out because of its map.</summary>
+    public static PoolContribution Contribute(SessionRecord session, PoolIdentity identity, DateTimeOffset now, string? job = null,
+        Func<string, GameMapNames?>? mapNames = null)
     {
+        // The build's name for a saved map name; as saved when no names are given (tests).
+        var canonical = new Dictionary<(string Build, string Map), string?>();
+        string? Canonical(string build, string map)
+        {
+            if (mapNames is null) return map;
+            if (!canonical.TryGetValue((build, map), out var name))
+                canonical[(build, map)] = name = mapNames(build) is { } names && names.Build == build ? names.Canonical(map) : null;
+            return name;
+        }
+        int stretchesLeftOut = 0, mapsLeftOut = 0;
+
         job = Characters.JobNames.Get(job)?.Key; // a key this version doesn't know goes as null, never as a guess
         if (!Hex32().IsMatch(identity.InstallId) || !Hex64().IsMatch(identity.SessionKey))
             throw new ArgumentException("Not a pool identity.", nameof(identity));
@@ -121,7 +153,13 @@ public static partial class ContributionBuilder
             var s = dropData[i];
             if (s.GameData is not { } gameData || !GameDataPattern().IsMatch(gameData) || !TrackerOk(s.Tracker)) continue;
             sessionBuild = (s.Tracker, gameData);
-            if (Stretch(s, StretchId(s, sessionId, i), today) is { } fragment) GroupOf(s.Tracker, gameData, maps: false)!.Add(fragment);
+            if (!StretchOk(s, today)) continue;
+            if (Canonical(gameData, s.Map) is not { } map || !MapOk(map))
+            {
+                stretchesLeftOut++;
+                continue;
+            }
+            GroupOf(s.Tracker, gameData, maps: false)!.Add(Stretch(s, StretchId(s, sessionId, i), map));
         }
 
         // A mapStat names a map as the game data does: it goes with the build the session was saved with (lines from older
@@ -135,14 +173,23 @@ public static partial class ContributionBuilder
         {
             var day = DayOf(session.Started);
             for (var i = 0; i < byMap.Count; i++)
-                if (MapStat(session, byMap[i], $"{sessionId}-m{i}", day, today) is { } fragment)
-                    GroupOf(build.Tracker, build.GameData, maps: true)!.Add(fragment);
+            {
+                if (!MapStatOk(byMap[i], day, today)) continue;
+                if (byMap[i].Map == KillTracker.UnknownMap || Canonical(build.GameData, byMap[i].Map) is not { } map || !MapOk(map))
+                {
+                    mapsLeftOut++;
+                    continue;
+                }
+                // Solo or party and the EXP event, from the session's records on the same map, however each was read.
+                bool Here(string other) => MapNames.Same(other, byMap[i].Map) || Canonical(build.GameData, other) == map;
+                GroupOf(build.Tracker, build.GameData, maps: true)!.Add(MapStat(session, byMap[i], $"{sessionId}-m{i}", day, map, Here));
+            }
         }
 
         var uploads = new List<PoolUpload>();
         foreach (var g in groups)
             uploads.AddRange(Bodies(identity.InstallId, g.Tracker, g.GameData, job, session.Started, g.Stretches, g.Maps));
-        return uploads;
+        return new PoolContribution(uploads, stretchesLeftOut, mapsLeftOut);
     }
 
     /// <summary>
@@ -169,44 +216,53 @@ public static partial class ContributionBuilder
     /// Solo or party on a map, from the session's kills there, by the rule <see cref="DropStretch.Party"/> uses: any kill
     /// shared makes it a party; solo when at least half were known to be solo; otherwise unknown.
     /// </summary>
-    public static string PartyOn(SessionKills? kills, string map)
+    public static string PartyOn(SessionKills? kills, string map) => PartyOn(kills, other => MapNames.Same(other, map));
+
+    /// <param name="here">Whether a saved map name is of the map.</param>
+    internal static string PartyOn(SessionKills? kills, Func<string, bool> here)
     {
-        static long Count(Dictionary<string, Dictionary<string, long>>? amounts, string map) =>
-            amounts?.Where(m => MapNames.Same(m.Key, map)).Sum(m => m.Value.Values.Sum()) ?? 0;
-        var total = Count(kills?.ExpAmountsByMap, map);
-        if (Count(kills?.PartyAmountsByMap, map) > 0) return DropStretch.InParty;
-        return total > 0 && Count(kills?.SoloAmountsByMap, map) * 2 >= total ? DropStretch.Solo : DropStretch.Unknown;
+        long Count(Dictionary<string, Dictionary<string, long>>? amounts) =>
+            amounts?.Where(m => here(m.Key)).Sum(m => m.Value.Values.Sum()) ?? 0;
+        var total = Count(kills?.ExpAmountsByMap);
+        if (Count(kills?.PartyAmountsByMap) > 0) return DropStretch.InParty;
+        return total > 0 && Count(kills?.SoloAmountsByMap) * 2 >= total ? DropStretch.Solo : DropStretch.Unknown;
     }
 
     /// <summary>The EXP event's multiplier on a map: the one all the session's stretches there had; null when none or several.</summary>
-    public static double? ExpMultiplierOn(SessionRecord session, string map)
+    public static double? ExpMultiplierOn(SessionRecord session, string map) => ExpMultiplierOn(session, other => MapNames.Same(other, map));
+
+    internal static double? ExpMultiplierOn(SessionRecord session, Func<string, bool> here)
     {
-        var seen = (session.DropData ?? []).Where(s => MapNames.Same(s.Map, map)).Select(s => s.ExpMultiplier).Distinct().ToList();
+        var seen = (session.DropData ?? []).Where(s => here(s.Map)).Select(s => s.ExpMultiplier).Distinct().ToList();
         return seen.Count == 1 ? seen[0] : null;
     }
 
-    private static byte[]? Stretch(DropStretch s, string id, DateOnly today)
+    /// <summary>The server's checks of a stretch, but for its map (which is checked once named).</summary>
+    private static bool StretchOk(DropStretch s, DateOnly today)
     {
-        if (s.Version != DropStretch.CurrentVersion || !DayOk(s.Day, today) || !MapOk(s.Map) || !MultiplierOk(s.ExpMultiplier)) return null;
-        if (s.Party is not (DropStretch.Solo or DropStretch.InParty or DropStretch.Unknown)) return null;
-        if (s.Kills.Count is < 1 or > 40 || s.Kills.Any(k => !NameOk(k.Key, 80) || k.Value < 1)) return null;
+        if (s.Version != DropStretch.CurrentVersion || !DayOk(s.Day, today) || !MultiplierOk(s.ExpMultiplier)) return false;
+        if (s.Party is not (DropStretch.Solo or DropStretch.InParty or DropStretch.Unknown)) return false;
+        if (s.Kills.Count is < 1 or > 40 || s.Kills.Any(k => !NameOk(k.Key, 80) || k.Value < 1)) return false;
         var named = s.Kills.Values.Sum();
-        if (named > 1200 || s.UnnamedKills < 0 || s.UnnamedKills > named * 4) return null;
-        if (s.MissedKills is < 0 or > 1200) return null;
+        if (named > 1200 || s.UnnamedKills < 0 || s.UnnamedKills > named * 4) return false;
+        if (s.MissedKills is < 0 or > 1200) return false;
         var kills = named + s.UnnamedKills + (s.MissedKills ?? 0);
         var pickups = kills * 3 + 5;
-        if (s.Drops.Count > 80 || s.Drops.Select(d => d.Item).Distinct(StringComparer.Ordinal).Count() != s.Drops.Count) return null;
-        if (s.Drops.Any(d => !NameOk(d.Item, 80) || d.Times < 1 || d.Quantity < d.Times || d.Quantity > d.Times * 300)) return null;
-        if (s.Drops.Sum(d => d.Times) > pickups || s.UnidentifiedDrops < 0 || s.UnidentifiedDrops > pickups) return null;
-        if (s.MesoDrops < 0 || s.MesoDrops > kills + 5 || s.Mesos < 0 || s.Mesos > s.MesoDrops * 50_000) return null;
+        if (s.Drops.Count > 80 || s.Drops.Select(d => d.Item).Distinct(StringComparer.Ordinal).Count() != s.Drops.Count) return false;
+        if (s.Drops.Any(d => !NameOk(d.Item, 80) || d.Times < 1 || d.Quantity < d.Times || d.Quantity > d.Times * 300)) return false;
+        if (s.Drops.Sum(d => d.Times) > pickups || s.UnidentifiedDrops < 0 || s.UnidentifiedDrops > pickups) return false;
+        return s.MesoDrops >= 0 && s.MesoDrops <= kills + 5 && s.Mesos >= 0 && s.Mesos <= s.MesoDrops * 50_000;
+    }
 
-        return Fragment(w =>
+    /// <param name="map">The build's name for the stretch's map.</param>
+    private static byte[] Stretch(DropStretch s, string id, string map) =>
+        Fragment(w =>
         {
             w.WriteStartObject();
             w.WriteString("id", id);
             w.WriteNumber("version", s.Version);
             w.WriteString("day", s.Day);
-            w.WriteString("map", s.Map);
+            w.WriteString("map", map);
             WriteNullable(w, "levelBand", LevelBand(s.Level));
             w.WriteNumber("expMultiplier", s.ExpMultiplier);
             w.WriteString("party", s.Party);
@@ -231,16 +287,22 @@ public static partial class ContributionBuilder
             w.WriteNumber("mesos", s.Mesos);
             w.WriteEndObject();
         });
+
+    /// <summary>The server's checks of a map line, but for its map (which is checked once named).</summary>
+    private static bool MapStatOk(SessionMapRecord m, string day, DateOnly today)
+    {
+        if (m.Approximate || !DayOk(day, today)) return false;
+        if (m.PlayMinutes is not (> 0 and <= 1440) || double.IsNaN(m.PlayMinutes)) return false;
+        if (m.ExpGained < 0 || m.ExpGained / m.PlayMinutes > 200_000) return false;
+        if (m.Kills < 0 || m.Kills > m.PlayMinutes * 120 || m.MesosPickedUp < 0 || m.MesosPickedUp > m.PlayMinutes * 100_000) return false;
+        return m.ItemsNpcValue >= 0 && m.PotionCost >= 0;
     }
 
-    private static byte[]? MapStat(SessionRecord session, SessionMapRecord m, string id, string day, DateOnly today)
+    /// <param name="map">The build's name for the line's map.</param>
+    /// <param name="here">Whether a saved map name in the session is of the same map.</param>
+    private static byte[] MapStat(SessionRecord session, SessionMapRecord m, string id, string day, string map, Func<string, bool> here)
     {
-        if (m.Approximate || m.Map == KillTracker.UnknownMap || !MapOk(m.Map) || !DayOk(day, today)) return null;
-        if (m.PlayMinutes is not (> 0 and <= 1440) || double.IsNaN(m.PlayMinutes)) return null;
-        if (m.ExpGained < 0 || m.ExpGained / m.PlayMinutes > 200_000) return null;
-        if (m.Kills < 0 || m.Kills > m.PlayMinutes * 120 || m.MesosPickedUp < 0 || m.MesosPickedUp > m.PlayMinutes * 100_000) return null;
-        if (m.ItemsNpcValue < 0 || m.PotionCost < 0) return null;
-        var multiplier = ExpMultiplierOn(session, m.Map);
+        var multiplier = ExpMultiplierOn(session, here);
         if (multiplier is { } x && !MultiplierOk(x)) multiplier = null;
 
         return Fragment(w =>
@@ -248,11 +310,11 @@ public static partial class ContributionBuilder
             w.WriteStartObject();
             w.WriteString("id", id);
             w.WriteString("day", day);
-            w.WriteString("map", m.Map);
+            w.WriteString("map", map);
             WriteNullable(w, "levelBand", LevelBand(m.Level));
             if (multiplier is { } value) w.WriteNumber("expMultiplier", value);
             else w.WriteNull("expMultiplier");
-            w.WriteString("party", PartyOn(session.Kills, m.Map));
+            w.WriteString("party", PartyOn(session.Kills, here));
             w.WriteNumber("playMinutes", Math.Round(m.PlayMinutes, 2));
             w.WriteNumber("exp", m.ExpGained);
             w.WriteBoolean("expApproximate", m.ExpApproximate);

@@ -45,6 +45,7 @@ public sealed class GameDataStore
         _itemByName = items.GroupBy(i => i.Name, StringComparer.OrdinalIgnoreCase)
             .ToDictionary(g => g.Key, g => g.OrderByDescending(i => i.CanDrop).ThenBy(i => i.Id).First(), StringComparer.OrdinalIgnoreCase);
         _mapsByKey = maps.GroupBy(m => MapNames.Key(m.Name)).ToDictionary(g => g.Key, g => g.ToList());
+        MapNameIndex = new GameMapNames(version, maps);
         DropNames = items.Where(i => i.CanDrop).Select(i => i.Name).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         DropNamesByTab = DropNamesByTabOf(items);
         Vocabulary = new DropVocabulary(mobs.Select(m => m.Name), items, build: version);
@@ -84,6 +85,9 @@ public sealed class GameDataStore
     public IReadOnlyList<GameMobInfo> Mobs { get; }
     public IReadOnlyList<GameItem> Items { get; }
     public IReadOnlyList<GameMapInfo> Maps { get; }
+
+    /// <summary>The build's map names, to name a saved reading's map as shared totals do (<see cref="GameMapNames.Canonical"/>).</summary>
+    public GameMapNames MapNameIndex { get; }
 
     /// <summary>The names of items that can be looted (not Cash), to snap misread pickup names to.</summary>
     public IReadOnlyList<string> DropNames { get; }

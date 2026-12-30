@@ -133,6 +133,7 @@ internal sealed class TrackerApp : Application
         // Sharing counts: no client (so nothing can be sent) until the server is live (PoolEndpoint.Host).
         _pool = new PoolSharing(_settings.Pool, new ApiKeyProtection.PoolSecret(_settings),
             PoolClient.Create($"{AppInfo.Name}/{AppInfo.Version} (+{AppInfo.ProjectUrl})"), PoolSharing.DefaultQueueDirectory,
+            mapNames: () => _gameData?.MapNameIndex, // maps go by the game data's names: sessions wait until it is loaded
             saveSettings: () => Dispatcher.BeginInvoke(Save),
             jobOf: character => _characters?.Get(character)?.Job); // the book is safe from any thread; loaded just below
         _pool.Changed += () => Dispatcher.BeginInvoke(() => _mainWindow?.SharingChanged()); // sends finish on another thread
@@ -552,6 +553,7 @@ internal sealed class TrackerApp : Application
                 AppendDiag(new { at = DateTimeOffset.Now, gameData = version, mobs = store.Mobs.Count, items = store.Items.Count, maps = store.Maps.Count });
             _mainWindow.GameDataChanged();
             RefreshStats();
+            _ = ShareSessionsAsync(); // sessions waiting for the map names (sharing on), or the question
         }
         catch (OperationCanceledException)
         {

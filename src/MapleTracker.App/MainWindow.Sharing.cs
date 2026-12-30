@@ -36,6 +36,10 @@ internal static class SharingText
     public const string Use =
         "Everyone's counts are added up into drop rates per monster and the best maps to train at by level, for everyone to see.";
 
+    /// <summary>" 2 stretches left out: map not recognised." (with a leading space), or empty.</summary>
+    public static string LeftOut(PoolPreview preview) =>
+        PoolSharing.LeftOut(preview.StretchesLeftOut, preview.MapsLeftOut) is { Length: > 0 } text ? $" {text}." : "";
+
     /// <summary>The bodies, indented, one after the other: what the preview box shows.</summary>
     public static string Preview(IReadOnlyList<byte[]> bodies)
     {
@@ -223,9 +227,11 @@ internal sealed partial class SettingsWindow
         {
             _poolPreview = pool.Preview(_host.History().Sessions);
             bodies = _poolPreview.Uploads.Select(u => u.Body).ToList();
-            _poolPreviewNote.Text = bodies.Count == 0
+            _poolPreviewNote.Text = (_poolPreview.WaitingForGameData
+                ? "The game data is still loading; what your last session would send shows once it has. Switched on, it is sent then."
+                : bodies.Count == 0
                 ? "Your last session has nothing to send (or was already sent). Switched on, your next session is sent after it's saved."
-                : "Switching on sends your last session, as below. " + SharingText.Size(bodies);
+                : "Switching on sends your last session, as below. " + SharingText.Size(bodies)) + SharingText.LeftOut(_poolPreview);
         }
         var text = bodies.Count == 0 ? "" : SharingText.Preview(bodies);
         if (_poolPreviewBox.Text != text) _poolPreviewBox.Text = text;
