@@ -389,12 +389,18 @@ Compact, names as the tracker writes them, rates as fractions:
 {
   "generatedAt": "…", "gameData": "3.1",
   "monsters": {
-    "Curse Eye": { "kills": 41200, "drops": [ ["Curse Eye Tail", 0.278, 0.256, 0.294], ["Mesos", 0.62, 0.61, 0.63] ] }
+    "Curse Eye": { "kills": 41200, "players": 12, "fullLoot": true, "drops": [ ["Curse Eye Tail", 0.278, 0.256, 0.294], ["Mesos", 0.62, 0.61, 0.63] ] }
   }
 }
 ```
 
 Each drop: `[item, rate, low, high]`, rates per kill read.
+
+Added 2026-12-30 (the app shows them beside the player's own rates; readers must accept files without them):
+
+- `players`: how many players' kills the monster's rates rest on (as `players` in 4.5).
+- `fullLoot`: as in 4.5: `false` when there weren't enough full-loot stretches and all solo stretches were used, so the
+  rates are of what was picked up (the app writes "≈").
 
 ## 5. Dummy data
 

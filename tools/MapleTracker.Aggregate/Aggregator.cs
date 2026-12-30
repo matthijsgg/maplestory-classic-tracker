@@ -514,6 +514,8 @@ public sealed class Aggregator(GameIndex game, AggregateOptions? options = null)
             appRates[m.Name] = new
             {
                 kills = (long)Math.Round(m.Rates.Kills),
+                players = m.Players,
+                fullLoot = m.FullLoot,
                 drops = drops.Select(d => new object[] { d.Rate.Item, Stats.Sig(d.Rate.Rate, 3), Stats.Sig(d.Rate.Low, 3), Stats.Sig(d.Rate.High, 3) }).ToList(),
             };
             foreach (var d in itemDrops)
