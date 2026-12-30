@@ -201,9 +201,10 @@ public static class ShadowTextLines
     /// How strongly the line whose top is at <paramref name="top"/> stands out from its drop shadow: the median, over its
     /// ink, of a pixel's brightness minus that of its shadow (one pixel down and right). Text and shadow fade together,
     /// so this is the line's opacity times a constant whatever is behind it, while brightness alone isn't (white text
-    /// over white clouds stays bright as it fades). A new line starts at about 145 and loses about
-    /// <see cref="PickupLogTracker.FadePerSecond"/> a second until it is gone, some 5 seconds later (measured on two
-    /// recordings, 2026-12-23, over rock and over clouds alike). Null when the line has too little ink to tell.
+    /// over white clouds stays bright as it fades). At 1366×768 a new line starts at about 145 and loses about
+    /// <see cref="PickupLogTracker.DefaultFadePerSecond"/> a second until it is gone, some 5 seconds later (measured on two
+    /// recordings, 2026-12-23, over rock and over clouds alike); other screens start stronger and fade faster
+    /// (<see cref="LineFade"/>). Null when the line has too little ink to tell.
     /// </summary>
     public static int? Strength(Frame crop, int top, bool yellow)
     {

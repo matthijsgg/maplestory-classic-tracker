@@ -58,26 +58,31 @@ public sealed class PickupLogTracker(PickupLogParser parser, TimeProvider? time 
     /// <summary>How long a counted line that faded is remembered, in case it was only unread (<see cref="Feed"/>).</summary>
     private static readonly TimeSpan FadedMemory = TimeSpan.FromSeconds(8);
 
-    /// <summary>How much <see cref="PickupLogLine.Strength"/> a line loses a second as it fades (from about 145 when new).</summary>
-    public const int FadePerSecond = 19;
+    /// <summary>
+    /// How much <see cref="PickupLogLine.Strength"/> a line loses a second as it fades (from about 145 when new), until
+    /// <see cref="Fade"/> has measured it on this screen.
+    /// </summary>
+    public const int DefaultFadePerSecond = 19;
 
     /// <summary>
     /// A reading this much stronger than the line in its place is should be by now is a new message, however alike their
-    /// text: lines only fade. Readings of one line scatter by about 15 either way.
+    /// text: lines only fade. Readings of one line scatter by about 15 either way. At <see cref="DefaultFadePerSecond"/>;
+    /// it scales with the measured fade.
     /// </summary>
-    public const int NewerBy = 35;
+    public const int DefaultNewerBy = 35;
 
     /// <summary>
     /// A reading this much weaker than a line should be by now isn't that line: lines fade about 19 a second, and readings
-    /// of one line scatter by about 15 either way (more over busy scenery).
+    /// of one line scatter by about 15 either way (more over busy scenery). At <see cref="DefaultFadePerSecond"/>; it
+    /// scales with the measured fade.
     /// </summary>
-    public const int OlderBy = 45;
+    public const int DefaultOlderBy = 45;
 
     /// <summary>A new line fades in over its first frames: until then, its strength says little about its age.</summary>
     private static readonly TimeSpan FadeIn = TimeSpan.FromSeconds(0.3);
 
-    /// <summary>A reading at most this strong is a line at least about a second old: not a message that just came in.</summary>
-    public const int OldStrength = 125;
+    /// <summary>How this screen's lines fade, measured from the lines followed so far (kept over <see cref="Reset"/>).</summary>
+    public LineFade Fade { get; } = new();
 
     private readonly TimeProvider _time = time ?? TimeProvider.System;
     private Dictionary<int, Line> _lines = new();
@@ -101,6 +106,7 @@ public sealed class PickupLogTracker(PickupLogParser parser, TimeProvider? time 
             .Select(c => new Reading(c.Row, c.Text, Sure(parser.Parse(c.Text), c), c.Yellow, c.Unsure, c.Strength, now)).ToList();
 
         var shift = Shift(readings);
+        var bottom = readings.Count > 0 ? readings.Max(r => r.Row) : int.MinValue;
         // The whole log moved on at once (as many new messages as it shows, between two reads): nothing read now is
         // anywhere an earlier line could have moved to, and several lines read cleanly. Those clean lines are new messages,
         // not misreads of the lines in their places (a line read with unknown characters may still be an old one, moved
@@ -125,7 +131,7 @@ public sealed class PickupLogTracker(PickupLogParser parser, TimeProvider? time 
                     faded.Remove(back.Row);
                     continue;
                 }
-                lines[r.Row] = new Line(r, _read, now);
+                lines[r.Row] = new Line(r, _read, now, Fade) { CameIn = r.Row == bottom };
                 continue;
             }
             if (line.Matches(r))
@@ -151,7 +157,8 @@ public sealed class PickupLogTracker(PickupLogParser parser, TimeProvider? time 
             if (line.Previous is null && !line.Committed) Commit(r.Row, line, events); // seen briefly, not counted yet
             // Far stronger than the line there is by now: a new message, not a misread of that line (two alike in a row).
             var newer = line.Newer(r) && line.Previous?.Newer(r) != false;
-            lines[r.Row] = new Line(r, _read, now) { Previous = movedOn && r.Clean || newer ? null : line.Previous ?? line };
+            lines[r.Row] = new Line(r, _read, now, Fade)
+                { Previous = movedOn && r.Clean || newer ? null : line.Previous ?? line, CameIn = r.Row == bottom };
         }
 
         foreach (var (row, line) in lines.ToList())
@@ -194,10 +201,11 @@ public sealed class PickupLogTracker(PickupLogParser parser, TimeProvider? time 
     /// may have moved without the tracker seeing it). Unmeasured: only where the line is now, and only above a newer line
     /// read again in its place (new messages appear at the bottom, never above newer ones).
     /// </summary>
-    private static (int Row, (Line Line, DateTimeOffset Gone) Line)? Unread(Reading r, Dictionary<int, (Line Line, DateTimeOffset Gone)> faded,
+    private (int Row, (Line Line, DateTimeOffset Gone) Line)? Unread(Reading r, Dictionary<int, (Line Line, DateTimeOffset Gone)> faded,
         Dictionary<int, Line> lines, HashSet<int> readAgain)
     {
-        if (r.Strength is { } strength && strength <= OldStrength)
+        var fade = Fade;
+        if (r.Strength is { } strength && strength <= fade.OldStrength)
         {
             foreach (var row in Enumerable.Range(r.Row, MaxShift + 1))
                 if (faded.TryGetValue(row, out var gone) && gone.Line.Expected(r.At) is not null && gone.Line.Matches(r))
@@ -334,8 +342,11 @@ public sealed class PickupLogTracker(PickupLogParser parser, TimeProvider? time 
         private const int MaxReadings = 16;
         private readonly List<Reading> _readings = [];
 
-        public Line(Reading first, int read, DateTimeOffset now)
+        private readonly LineFade _fade;
+
+        public Line(Reading first, int read, DateTimeOffset now, LineFade fade)
         {
+            _fade = fade;
             FirstRead = read;
             FirstSeen = now;
             Add(first, read, now);
@@ -369,6 +380,25 @@ public sealed class PickupLogTracker(PickupLogParser parser, TimeProvider? time 
             {
                 _strengths.Add((now, s));
                 if (_strengths.Count > 3) _strengths.RemoveAt(0);
+                if (CameIn && !_earlyDone)
+                {
+                    if (now - FirstSeen <= LineFade.EarlyFor) _earlyStrongest = Math.Max(_earlyStrongest ?? 0, s);
+                    else
+                    {
+                        _earlyDone = true;
+                        if (_earlyStrongest is { } strongest) _fade.NewLine(strongest);
+                    }
+                }
+                // Past its fade-in, how fast this line fades tells how this screen's lines fade.
+                if (now - FirstSeen >= FadeIn)
+                {
+                    if (_fadeFrom is not { } from) _fadeFrom = (now, s);
+                    else if (now - from.At >= LineFade.MinSpan)
+                    {
+                        _fade.Measured(from.Strength, s, now - from.At);
+                        _fadeFrom = (now, s);
+                    }
+                }
             }
             LastRead = read;
             LastSeen = now;
@@ -376,34 +406,44 @@ public sealed class PickupLogTracker(PickupLogParser parser, TimeProvider? time 
 
         private readonly List<(DateTimeOffset At, int Strength)> _strengths = [];
 
+        /// <summary>The reading the line's fade is measured from next.</summary>
+        private (DateTimeOffset At, int Strength)? _fadeFrom;
+
+        /// <summary>First read at the bottom of the log, where new messages come in: its early readings tell how strong a new line is.</summary>
+        public bool CameIn { get; init; }
+
+        /// <summary>The strongest of its readings over its first <see cref="LineFade.EarlyFor"/>, until reported to the fade.</summary>
+        private int? _earlyStrongest;
+        private bool _earlyDone;
+
         /// <summary>
         /// How strong the line should be at <paramref name="at"/>: the strongest of its last few measured readings, faded
         /// since; null unmeasured. The strongest, as a line fades in over its first frames (107, then 143) and a reading
         /// over busy scenery can come out weak: the line is never weaker than it showed itself to be.
         /// </summary>
         public int? Expected(DateTimeOffset at) =>
-            _strengths.Count == 0 ? null : (int)_strengths.Max(x => x.Strength - FadePerSecond * (at - x.At).TotalSeconds);
+            _strengths.Count == 0 ? null : (int)_strengths.Max(x => x.Strength - _fade.PerSecond * (at - x.At).TotalSeconds);
 
         /// <summary>
         /// Measured, this line is no stronger than <paramref name="other"/> should be by now (give or take
-        /// <see cref="NewerBy"/>), and old itself (<see cref="OldStrength"/>): read where that line was, it is that line.
+        /// <see cref="LineFade.NewerBy"/>), and old itself (<see cref="LineFade.OldStrength"/>): read where that line was, it is that line.
         /// </summary>
         public bool AsFadedAs(Line other) =>
-            _strengths.Count > 0 && _strengths[^1] is var last && last.Strength <= OldStrength &&
-            other.Expected(last.At) is { } e && last.Strength < e + NewerBy;
+            _strengths.Count > 0 && _strengths[^1] is var last && last.Strength <= _fade.OldStrength &&
+            other.Expected(last.At) is { } e && last.Strength < e + _fade.NewerBy;
 
         /// <summary>
         /// <paramref name="r"/> is far stronger than this line is by now: a new message, whatever its text. Not for a line
         /// first seen a moment ago and measured once: it may have been fading in then (107, and 143 a frame later).
         /// </summary>
         public bool Newer(Reading r) =>
-            (_strengths.Count >= 2 || r.At - FirstSeen >= FadeIn) && r.Strength is { } s && Expected(r.At) is { } e && s >= e + NewerBy;
+            (_strengths.Count >= 2 || r.At - FirstSeen >= FadeIn) && r.Strength is { } s && Expected(r.At) is { } e && s >= e + _fade.NewerBy;
 
         /// <summary>When it was first seen.</summary>
         public DateTimeOffset FirstSeen { get; }
 
         /// <summary><paramref name="r"/> is far weaker than this line can be by now: another, older line.</summary>
-        public bool Older(Reading r) => r.Strength is { } s && Expected(r.At) is { } e && s <= e - OlderBy;
+        public bool Older(Reading r) => r.Strength is { } s && Expected(r.At) is { } e && s <= e - _fade.OlderBy;
 
         public bool Matches(Reading r) => !Newer(r) && !Older(r) && _readings.Any(x => x.SameLine(r));
 

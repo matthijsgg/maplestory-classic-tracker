@@ -57,7 +57,8 @@ public sealed record EngineDiagnostics(
     string? PartyPanel = null, // "2 rows, 1 lit", "none", or null when not read
     IReadOnlyList<string>? QuickSlotItems = null, // "r0c3 Meat", or "r1c3 ? (closest Lemon 31.2)"
     IReadOnlyList<string>? PickupNameFits = null, // per item line: the drawn names that fit best, and which was taken
-    string? Character = null); // what the character's picture is waiting for ("collecting, 12 copies"); never the name
+    string? Character = null, // what the character's picture is waiting for ("collecting, 12 copies"); never the name
+    string? PickupFade = null); // how the pickup log's lines fade, as measured (LineFade)
 
 /// <summary>
 /// The read loop: locate the game window → find UI elements (every few seconds, or when readings fail) →
@@ -219,7 +220,7 @@ public sealed class TrackerEngine
             var d = _diag with
             {
                 PickupText = _diagPickupText.ToArray(), PickupCounted = _diagPickupCounted.ToArray(), PickupNameFits = _diagNameFits.ToArray(),
-                FramesSaved = _diagFramesSaved.ToArray(), Regions = regions,
+                FramesSaved = _diagFramesSaved.ToArray(), Regions = regions, PickupFade = _session().PickupFade,
             };
             _diagPickupText.Clear();
             _diagPickupCounted.Clear();

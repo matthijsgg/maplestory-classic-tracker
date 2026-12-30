@@ -277,6 +277,43 @@ public class PickupLogTrackerTests
         for (var i = 0; i < 6; i++) ReadStrong();
         Assert.Equal(["Item 1 Opal Ore"], ReadStrong((10, Opal, 145)));
     }
+
+    /// <summary>One read <paramref name="seconds"/> after the previous one, each line with its strength.</summary>
+    private List<string> ReadAfter(double seconds, params (int Row, string Text, int? Strength)[] lines)
+    {
+        _time.Advance(TimeSpan.FromSeconds(seconds));
+        return _log.Feed(lines.Select(l => new PickupLogLine(l.Row, l.Text, Strength: l.Strength)).ToList())
+            .Select(e => $"{e.Kind} {e.Amount}{(e.ItemName is null ? "" : " " + e.ItemName)}").ToList();
+    }
+
+    /// <summary>
+    /// The stretched 1920×1080 screen of 2026-12-29: new lines at about 253, fading 43 a second (not 145 and 19). Judged by
+    /// the old rate, a stack of lines a second and a half old looked older than it could be: an older "mesos (+74)" two
+    /// rows up was taken for the newer one moved up, and the four lines under it counted again, twice.
+    /// </summary>
+    [Fact]
+    public void Lines_that_fade_fast_are_counted_once_once_the_fade_is_measured()
+    {
+        const string Tail = "Curse Eye Tail x1 earned. (Etc)", Topaz = "Topaz Ore x1 earned. (Etc)";
+        const string M74 = "You have gained mesos (+74)", M67 = "You have gained mesos (+67)", M64 = "You have gained mesos (+64)";
+        // Earlier kills, read about 10 times a second as the tracker does: they teach it how lines fade here.
+        for (var kill = 0; kill < 5; kill++)
+        {
+            Assert.Equal(["Exp 6"], ReadAfter(1, (10, Exp6, 253)));
+            for (var i = 1; i <= 40; i++) Assert.Empty(ReadAfter(0.1, (10, Exp6, 253 - 43 * i / 10)));
+        }
+        Assert.InRange(_log.Fade.PerSecond, 40, 46);
+        Assert.InRange(_log.Fade.NewStrength, 245, 255);
+
+        // The recording, read once a second (#00072-#00078).
+        Assert.Equal(["Item 1 Curse Eye Tail", "Mesos 74"], ReadAfter(2, (9, Tail, 254), (10, M74, 254)));
+        Assert.Equal(["Mesos 67", "Item 1 Topaz Ore", "Mesos 64"],
+            ReadAfter(0.3, (6, Tail, 242), (7, M74, 242), (8, M67, 254), (9, Topaz, 255), (10, M64, 255)));
+        Assert.Equal(["Mesos 74"], ReadAfter(0.2, (5, Tail, 233), (6, M74, 233), (7, M67, 237), (8, Topaz, 237), (9, M64, 237), (10, M74, 248)));
+        Assert.Empty(ReadAfter(1.1, (5, Tail, 187), (6, M74, 187), (7, M67, 145), (8, Topaz, 145), (9, M64, 145), (10, M74, 156)));
+        Assert.Empty(ReadAfter(1.0, (5, Tail, 144), (6, M74, 144), (7, M67, 58), (8, Topaz, 59), (9, M64, 59), (10, M74, 69)));
+        Assert.Empty(ReadAfter(1.1, (5, Tail, 98), (6, M74, 98)));
+    }
 }
 
 public class FuzzyTextTests
