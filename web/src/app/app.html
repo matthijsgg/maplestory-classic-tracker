@@ -1,0 +1,30 @@
+<a class="skip" href="#main">Skip to content</a>
+<header class="top">
+  <div class="inner">
+    <a class="brand" routerLink="/">MapleTracker <span>shared data</span></a>
+    <nav aria-label="Main">
+      <a routerLink="/" routerLinkActive="on" [routerLinkActiveOptions]="{ exact: true }" ariaCurrentWhenActive="page">Training</a>
+      <a routerLink="/monsters" routerLinkActive="on" ariaCurrentWhenActive="page">Monsters</a>
+      <a routerLink="/items" routerLinkActive="on" ariaCurrentWhenActive="page">Items</a>
+      <a routerLink="/about" routerLinkActive="on" ariaCurrentWhenActive="page">About</a>
+    </nav>
+    <app-search class="search" />
+  </div>
+</header>
+
+<main id="main" class="inner">
+  <router-outlet />
+</main>
+
+<footer class="inner">
+  @if (meta.value(); as m) {
+    <p>
+      Data from {{ stamp(m.generatedAt) }} · game data {{ m.gameData }} ·
+      shared by players under <a href="https://creativecommons.org/licenses/by/4.0/">{{ m.licence }}</a> ·
+      <a routerLink="/about">what is collected</a>
+    </p>
+  } @else if (meta.error()) {
+    <p>The data files could not be loaded. Try again later.</p>
+  }
+  <p>Not made or endorsed by Nexon. MapleStory is a trademark of Nexon.</p>
+</footer>

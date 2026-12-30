@@ -1,0 +1,146 @@
+<div class="page-head">
+  <h1>Where should I train?</h1>
+  @if (q(); as q) {
+    <p class="lede">
+      Maps ranked by the {{ q.rank === 'exp' ? 'EXP' : 'profit' }} an hour of a typical player at your level.
+      @if (q.rank === 'profit') {
+        Profit is mesos plus loot at NPC prices, minus potions.
+      }
+    </p>
+  }
+</div>
+
+@if (meta.error() || training.error()) {
+  <p class="note">The data files could not be loaded. Try again later.</p>
+} @else if (q(); as q) {
+  <form class="filters" (submit)="$event.preventDefault()" aria-label="Filters">
+    <label class="field">
+      Your level
+      <select [value]="q.level" (change)="setFrom($event, 'level')">
+        @for (b of meta.value()?.levelBands ?? []; track b) {
+          <option [value]="b" [selected]="b === q.level">Level {{ band(b) }}</option>
+        }
+      </select>
+    </label>
+    <label class="field">
+      Class
+      <select (change)="setFrom($event, 'job')">
+        <option value="all" [selected]="q.job === 'all'">All classes</option>
+        @for (j of classOptions().loose; track j.key) {
+          <option [value]="j.key" [selected]="q.job === j.key">{{ j.name }}</option>
+        }
+        @for (g of classOptions().groups; track g.key) {
+          <optgroup [label]="g.name">
+            <option [value]="g.key" [selected]="q.job === g.key">All {{ g.name.toLowerCase() }}</option>
+            @for (j of g.jobs; track j.key) {
+              <option [value]="j.key" [selected]="q.job === j.key">{{ j.name }}</option>
+            }
+          </optgroup>
+        }
+      </select>
+    </label>
+    <fieldset class="field plain">
+      <legend>Playing</legend>
+      <div class="segmented">
+        <label><input type="radio" name="party" value="solo" [checked]="q.party === 'solo'" (change)="set({ party: 'solo' })" />Solo</label>
+        <label><input type="radio" name="party" value="party" [checked]="q.party === 'party'" (change)="set({ party: 'party' })" />In a party</label>
+      </div>
+    </fieldset>
+  </form>
+
+  @if (training.value()) {
+    @if (rows().length) {
+      <div class="toolbar">
+        <p class="key small muted" aria-hidden="true">
+          <span class="swatch"><svg width="34" height="14"><rect x="0" y="0" width="34" height="14" rx="3" class="k-band" /><rect x="0" y="2" width="20" height="10" rx="4" class="k-bar" /></svg></span>
+          bar: typical player · light band: middle half of players · grey: fewer than {{ thinPlayers }} players
+        </p>
+        <fieldset class="plain rank">
+          <legend class="small muted">Rank by</legend>
+          <div class="segmented">
+            <label><input type="radio" name="rank" value="exp" [checked]="q.rank === 'exp'" (change)="set({ rank: 'exp' })" />EXP</label>
+            <label><input type="radio" name="rank" value="profit" [checked]="q.rank === 'profit'" (change)="set({ rank: 'profit' })" />Profit</label>
+          </div>
+        </fieldset>
+      </div>
+
+      <div class="table-wrap">
+        <table class="data training">
+          <caption class="visually-hidden">
+            Maps for level {{ band(q.level) }}, {{ jobName(q.job) }}, {{ q.party }}, ranked by
+            {{ q.rank === 'exp' ? 'EXP' : 'profit' }} an hour
+          </caption>
+          <thead>
+            <tr>
+              <th scope="col" class="num rankno">#</th>
+              <th scope="col">Map</th>
+              <th scope="col" class="barcol">{{ q.rank === 'exp' ? 'EXP' : 'Profit' }} an hour</th>
+              <th scope="col" class="num wide-only">{{ q.rank === 'exp' ? 'Profit' : 'EXP' }} an hour</th>
+              <th scope="col" class="num wide-only">Kills an hour</th>
+              <th scope="col" class="num">Players</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (r of rows(); track r.map; let i = $index) {
+              <tr [class.thin]="r.players < thinPlayers">
+                <td class="num rankno muted">{{ i + 1 }}</td>
+                <td class="name">
+                  <a [routerLink]="['/maps', r.map]">{{ mapName(r.map) }}</a>
+                  <span class="sub">{{ street(r.map) }}</span>
+                </td>
+                <td class="barcol">
+                  @if (ranked(r); as s) {
+                    <div class="barcell">
+                      <app-range-bar
+                        [value]="s.median"
+                        [low]="s.low"
+                        [high]="s.high"
+                        [max]="max()"
+                        [thin]="r.players < thinPlayers"
+                        [label]="compact(s.median) + ' an hour; middle half ' + spreadRange(s)"
+                      />
+                      <span class="val num">
+                        {{ compact(s.median) }}
+                        <span class="sub">{{ spreadRange(s) }}</span>
+                      </span>
+                    </div>
+                  } @else {
+                    <app-not-enough [inline]="true" />
+                  }
+                </td>
+                <td class="num wide-only">
+                  @if (other(r); as o) {
+                    {{ compact(o.median) }}
+                  } @else {
+                    <app-not-enough [inline]="true" />
+                  }
+                </td>
+                <td class="num wide-only">{{ compact(r.killsPerHour.median) }}</td>
+                <td class="num">
+                  {{ r.players }}
+                  <span class="sub">{{ hrs(r.hours) }}</span>
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+      <p class="small muted after">
+        Medians across players, events left out. Only maps with at least 3 players on 2 days show.
+      </p>
+    } @else {
+      <app-not-enough
+        [what]="'No map has enough players at level ' + band(q.level) + ' for ' + jobName(q.job) + ', ' + (q.party === 'solo' ? 'solo' : 'in a party') + '.'"
+      >
+        @if (suggestions().length) {
+          <p class="try">
+            Try
+            @for (s of suggestions(); track s.label; let last = $last) {
+              <button type="button" class="linkish" (click)="set(s.change)">{{ s.label }}</button>{{ last ? '.' : ' or ' }}
+            }
+          </p>
+        }
+      </app-not-enough>
+    }
+  }
+}
