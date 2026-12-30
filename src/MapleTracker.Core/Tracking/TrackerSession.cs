@@ -138,6 +138,12 @@ public sealed class TrackerSession
     /// </summary>
     public LearnedDrops? Learned { get; init; }
 
+    /// <summary>
+    /// Everyone's drop rates (<see cref="Sharing.Totals.SharedDropRates"/>), asked each time: they may arrive while playing. With
+    /// strong evidence they widen what uncertain readings may be read as, like <see cref="Learned"/>. Null: none.
+    /// </summary>
+    public Func<Sharing.Totals.SharedDropRates?>? SharedDrops { get; init; }
+
     /// <summary>For diagnostics: how each item pickup counted since the last call was named (<see cref="TakeItemNotes"/>).</summary>
     private readonly List<string> _itemNotes = new();
 
@@ -173,7 +179,8 @@ public sealed class TrackerSession
         var trimmed = reading.Trim();
         var vocabulary = _prices.GameData?.Vocabulary;
         var mobs = MapName is { } map ? MobsForMap?.Invoke(map) : null;
-        bool Expected(string name) => vocabulary?.Expected(name, MapName, mobs, Learned) ?? true;
+        var shared = SharedDrops?.Invoke();
+        bool Expected(string name) => vocabulary?.Expected(name, MapName, mobs, Learned, shared) ?? true;
 
         if (_prices.Names.FirstOrDefault(n => string.Equals(n.Trim(), trimmed, StringComparison.OrdinalIgnoreCase)) is { } exact)
         {
@@ -182,7 +189,7 @@ public sealed class TrackerSession
             if (sure) return (name, "sure, not expected here");
         }
 
-        var expected = vocabulary?.ExpectedNames(MapName, mobs, Learned) ?? [];
+        var expected = vocabulary?.ExpectedNames(MapName, mobs, Learned, shared) ?? [];
         // Items picked up this session were seen here, whatever the drop table says.
         var likely = expected.Concat(Drops.Entries.Where(e => e.Known).Select(e => e.Item));
         // Every item there is: the likely ones may break a tie, never overrule the letters.
@@ -201,7 +208,7 @@ public sealed class TrackerSession
     /// <summary>Gives drops still listed as read a real name when one fits now (best effort: unmatched drops aren't shown).</summary>
     private void RetryUnmatched()
     {
-        var state = $"{MapName}|{_prices.GameData is not null}|{(MapName is { } m ? MobsForMap?.Invoke(m)?.Count : null)}|{Learned?.KnownOn(MapName).Count}";
+        var state = $"{MapName}|{_prices.GameData is not null}|{(MapName is { } m ? MobsForMap?.Invoke(m)?.Count : null)}|{Learned?.KnownOn(MapName).Count}|{SharedDrops?.Invoke()?.GeneratedAt}";
         string? Retry(string reading) => _retried.Add(state + "|" + reading) ? ItemName(reading, sure: false)?.Name : null;
         var renamed = Drops.Resolve(Retry);
         if (renamed.Count > 0) CurrentMap.Drops.Resolve(renamed.GetValueOrDefault);

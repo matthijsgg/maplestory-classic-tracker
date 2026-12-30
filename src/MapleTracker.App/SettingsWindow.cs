@@ -61,6 +61,7 @@ public sealed class PriceRow
 /// <param name="MapSceneLoading">That scenery is being downloaded.</param>
 /// <param name="Pool">Sharing counts with other players: the switch, the queue, the preview.</param>
 /// <param name="ShareNow">Queue and send what is due, in the background (sharing was just switched on).</param>
+/// <param name="Shared">Everyone's totals, downloaded (no opt-in needed; nothing without a host).</param>
 internal sealed record SettingsHost(
     AppActions Actions,
     PriceBook Prices,
@@ -95,7 +96,8 @@ internal sealed record SettingsHost(
     Func<string, MapScene?> MapScene,
     Func<string, bool> MapSceneLoading,
     Core.Sharing.Pool.PoolSharing Pool,
-    Action ShareNow);
+    Action ShareNow,
+    Core.Sharing.Totals.SharedTotals Shared);
 
 /// <summary>What changes every second: shown live on the Overview, Maps, History, Goals and Party tabs.</summary>
 internal sealed record LiveView(

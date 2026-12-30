@@ -9,15 +9,22 @@ namespace MapleTracker.Core.Network;
 /// <param name="Body">The server's answer, at most <see cref="PoolClient.MaxAnswerBytes"/>.</param>
 public sealed record PoolAnswer(HttpStatusCode Status, string Body, TimeSpan? RetryAfter = null);
 
+/// <param name="ETag">The answer's ETag, to send back as <c>If-None-Match</c> next time.</param>
+/// <param name="Body">The file (200 only); empty otherwise.</param>
+public sealed record PoolFile(HttpStatusCode Status, string Body, string? ETag);
+
 /// <summary>
-/// Sends shared counts (docs/shared-data/CONTRACT.md, section 1), and nothing else. Apart from
+/// Sends shared counts (docs/shared-data/CONTRACT.md, section 1), and fetches everyone's totals back (section 4.2 and 4.8),
+/// and nothing else. Apart from
 /// <see cref="GatedHttpClient"/>, which stays GET-only, this is the only code that may send anything, and a test checks
 /// that no other file can POST or DELETE.
 /// <list type="bullet">
 /// <item>One host: <see cref="PoolEndpoint.Current"/>. While that is null (not live) <see cref="Create"/> gives no client,
 /// so nothing can be sent.</item>
-/// <item>Two fixed requests: <c>POST /api/v1/contributions</c> and <c>DELETE /api/v1/installs/{id}</c>. HTTPS only (a local
+/// <item>Two fixed requests that send: <c>POST /api/v1/contributions</c> and <c>DELETE /api/v1/installs/{id}</c>. HTTPS only (a local
 /// Worker in Debug builds), redirects never followed, no cookies.</item>
+/// <item>One that asks: <c>GET /data/v1/{file}</c> for the files in <see cref="DataFiles"/> only, with <c>If-None-Match</c>, no secret
+/// and no body (<see cref="GetDataAsync"/>).</item>
 /// <item>The body is gzipped and capped (<see cref="MaxBodyBytes"/>, <see cref="MaxGzipBytes"/>); the only header beyond the
 /// content's is the install's secret.</item>
 /// </list>
@@ -26,6 +33,13 @@ public sealed partial class PoolClient : IDisposable
 {
     public const string ContributionsPath = "api/v1/contributions";
     public const string InstallsPath = "api/v1/installs/";
+    public const string DataPath = "data/v1/";
+
+    /// <summary>The only files <see cref="GetDataAsync"/> may ask for: everyone's totals, for the app (CONTRACT §4.2, §4.8).</summary>
+    public static IReadOnlyList<string> DataFiles { get; } = ["drop-rates.json", "training.json"];
+
+    /// <summary>The largest totals file taken; anything larger is refused unread.</summary>
+    public const int MaxDataBytes = 8 * 1024 * 1024;
 
     /// <summary>The contract's caps: decompressed and compressed.</summary>
     public const int MaxBodyBytes = 256 * 1024, MaxGzipBytes = 64 * 1024;
@@ -44,7 +58,10 @@ public sealed partial class PoolClient : IDisposable
     /// <summary>A client for <see cref="PoolEndpoint.Current"/>, or null when sharing isn't live (nothing can be sent).</summary>
     public static PoolClient? Create(string userAgent) =>
         PoolEndpoint.Current is { } baseUri
-            ? new PoolClient(baseUri, new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false }, userAgent)
+            ? new PoolClient(baseUri, new SocketsHttpHandler
+            {
+                AllowAutoRedirect = false, UseCookies = false, AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Brotli,
+            }, userAgent)
             : null;
 
     internal PoolClient(Uri baseUri, HttpMessageHandler handler, string userAgent)
@@ -84,6 +101,43 @@ public sealed partial class PoolClient : IDisposable
         CheckSecret(secret);
         using var request = new HttpRequestMessage(HttpMethod.Delete, new Uri(_base, InstallsPath + installId));
         return await SendAsync(request, secret, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// <c>GET /data/v1/{file}</c>: one of everyone's totals (<see cref="DataFiles"/>), with the ETag of the copy already here so an
+    /// unchanged file costs a bodiless 304. Sends nothing but the User-Agent: no secret, no id. A redirect is not followed (it is
+    /// an answer like any other); a file over <see cref="MaxDataBytes"/> is refused. No connection or the timeout:
+    /// <see cref="NotReached"/>.
+    /// </summary>
+    public async Task<PoolFile> GetDataAsync(string file, string? ifNoneMatch, CancellationToken ct = default)
+    {
+        if (!DataFiles.Contains(file, StringComparer.Ordinal)) throw new NetworkPolicyException($"Not a totals file: {file}");
+        using var request = new HttpRequestMessage(HttpMethod.Get, new Uri(_base, DataPath + file));
+        request.Headers.TryAddWithoutValidation("User-Agent", _userAgent);
+        request.Headers.TryAddWithoutValidation("Accept", "application/json");
+        if (!string.IsNullOrEmpty(ifNoneMatch)) request.Headers.TryAddWithoutValidation("If-None-Match", ifNoneMatch);
+        try
+        {
+            using var response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
+            var etag = response.Headers.ETag?.ToString();
+            if (response.StatusCode != HttpStatusCode.OK) return new PoolFile(response.StatusCode, "", etag);
+            if (response.Content.Headers.ContentLength > MaxDataBytes)
+                throw new NetworkPolicyException($"{file} is larger than {MaxDataBytes} bytes.");
+            await using var stream = await response.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
+            using var copy = new MemoryStream();
+            var buffer = new byte[81920];
+            int read;
+            while ((read = await stream.ReadAsync(buffer, ct).ConfigureAwait(false)) > 0)
+            {
+                if (copy.Length + read > MaxDataBytes) throw new NetworkPolicyException($"{file} is larger than {MaxDataBytes} bytes.");
+                copy.Write(buffer, 0, read);
+            }
+            return new PoolFile(HttpStatusCode.OK, Encoding.UTF8.GetString(copy.GetBuffer(), 0, (int)copy.Length), etag);
+        }
+        catch (Exception e) when (e is HttpRequestException or IOException || (e is OperationCanceledException && !ct.IsCancellationRequested))
+        {
+            return new PoolFile(NotReached, "", null);
+        }
     }
 
     private async Task<PoolAnswer> SendAsync(HttpRequestMessage request, string secret, CancellationToken ct)

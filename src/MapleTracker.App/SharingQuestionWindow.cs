@@ -45,7 +45,7 @@ internal sealed class SharingQuestionWindow : Window
         var box = SharingText.PreviewBox(220);
         box.Text = SharingText.Preview(bodies);
         stack.Children.Add(box);
-        stack.Children.Add(Text(SharingText.Size(bodies), Palette.TextMuted, new Thickness(0, 4, 0, 10)));
+        stack.Children.Add(Text(SharingText.Size(bodies) + SharingText.LeftOut(preview), Palette.TextMuted, new Thickness(0, 4, 0, 10)));
 
         stack.Children.Add(Text("Sent", Palette.Text, new Thickness(0, 0, 0, 4), bold: true));
         foreach (var line in SharingText.Sent) stack.Children.Add(Bullet(line));

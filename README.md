@@ -17,8 +17,9 @@ Unofficial and not affiliated with Nexon. **Work in progress:** see [Status](#st
 
 Two tests enforce this on every build:
 - `NetworkIsolationTests` fails if any other file uses networking APIs, or if any file but `PoolClient.cs` can send
-  anything. `PoolClient.cs` is for opt-in sharing with other players, which isn't live: it has no server to send to,
-  so nothing can be sent ([docs/shared-data/APP-CLIENT.md](docs/shared-data/APP-CLIENT.md)).
+  anything. `PoolClient.cs` is for opt-in sharing with other players, and for downloading everyone's totals once a day
+  (a GET of two files, no opt-in needed). Neither is live: it has no server to talk to, so nothing can be sent or
+  fetched ([docs/shared-data/APP-CLIENT.md](docs/shared-data/APP-CLIENT.md)).
 - `NoGameInteractionTests` fails if any file uses input, process, memory, hook or window-message APIs
   (`SendInput`, `PostMessage`, `OpenProcess`, `ReadProcessMemory`, `SetWindowsHookEx`, …).
 

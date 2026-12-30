@@ -36,6 +36,10 @@ internal static class SharingText
     public const string Use =
         "Everyone's counts are added up into drop rates per monster and the best maps to train at by level, for everyone to see.";
 
+    /// <summary>" 2 stretches left out: map not recognised." (with a leading space), or empty.</summary>
+    public static string LeftOut(PoolPreview preview) =>
+        PoolSharing.LeftOut(preview.StretchesLeftOut, preview.MapsLeftOut) is { Length: > 0 } text ? $" {text}." : "";
+
     /// <summary>The bodies, indented, one after the other: what the preview box shows.</summary>
     public static string Preview(IReadOnlyList<byte[]> bodies)
     {
@@ -113,6 +117,8 @@ internal sealed partial class SettingsWindow
     private readonly Button _poolDelete = new() { Content = "Delete what I shared", HorizontalAlignment = HorizontalAlignment.Left };
     private readonly TextBlock _poolDeleteNote = new() { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 0), Visibility = Visibility.Collapsed };
     private Border _poolPreviewCard = null!, _poolDeleteCard = null!;
+    private readonly TextBlock _totalsStatus = new() { Foreground = Palette.TextDim, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 0) };
+    private Border _totalsCard = null!;
     private PoolPreview? _poolPreview; // what switching on queues: the preview shown
     private bool _poolDeleting;
 
@@ -141,10 +147,14 @@ internal sealed partial class SettingsWindow
         _poolDeleteCard = Card("Delete what I shared", null,
             Hint("Asks the server to delete everything this PC sent. Totals already published are made again without it the next day."),
             _poolDelete, _poolDeleteNote);
+        _totalsCard = Card("Everyone's totals", null,
+            Hint("Drop rates per monster and EXP/h per map from everyone who shares, shown beside yours on the Maps tab. Downloaded at most " +
+                 "once a day, whether you share or not: switching sharing off stops your uploads only. A download sends nothing about you."),
+            _totalsStatus);
         var sent = Card("What is sent", null, Bullets(SharingText.Sent));
         var notSent = Card("What is never sent", null, Bullets(SharingText.NotSent), SharingText.LicenceLine());
 
-        var page = Page("Sharing", SharingText.Use, top, _poolPreviewCard, Details("What is and isn't sent, and the licence", sent, notSent), _poolDeleteCard);
+        var page = Page("Sharing", SharingText.Use, top, _totalsCard, _poolPreviewCard, Details("What is and isn't sent, and the licence", sent, notSent), _poolDeleteCard);
         Scrolling.Nest(page, _poolPreviewBox);
         IsVisibleChanged += (_, _) =>
         {
@@ -163,6 +173,28 @@ internal sealed partial class SettingsWindow
     {
         if (SelectedTab == "Sharing") ShowSharingPreview();
         UpdateSharingControls();
+    }
+
+    /// <summary>Everyone's totals were downloaded or checked: show them on the Maps tab and say so here.</summary>
+    public void SharedTotalsChanged()
+    {
+        ShowTotalsStatus();
+        ShowDropRates();
+        if (_live is { } live && SelectedTab == "Maps") RefreshMaps(live, force: true);
+    }
+
+    private void ShowTotalsStatus()
+    {
+        var shared = _host.Shared;
+        _totalsCard.Visibility = shared.Available ? Visibility.Visible : Visibility.Collapsed;
+        if (!shared.Available) return;
+        var made = new[] { shared.DropRates?.GeneratedAt, shared.Training?.GeneratedAt }.OfType<DateTimeOffset>().ToList();
+        var status = made.Count == 0 ? "Not downloaded yet."
+            : $"Totals made {made.Min().ToLocalTime().ToString("d MMM", System.Globalization.CultureInfo.InvariantCulture)}" +
+              (shared.CheckedAt is { } at ? $", last checked {When(at)}." : ".");
+        if (shared.Problem is { } problem) status += " " + problem;
+        _totalsStatus.Text = status;
+        _totalsStatus.Foreground = shared.Problem is null ? Palette.TextDim : Palette.Warn;
     }
 
     private void SetSharing(bool on)
@@ -195,9 +227,11 @@ internal sealed partial class SettingsWindow
         {
             _poolPreview = pool.Preview(_host.History().Sessions);
             bodies = _poolPreview.Uploads.Select(u => u.Body).ToList();
-            _poolPreviewNote.Text = bodies.Count == 0
+            _poolPreviewNote.Text = (_poolPreview.WaitingForGameData
+                ? "The game data is still loading; what your last session would send shows once it has. Switched on, it is sent then."
+                : bodies.Count == 0
                 ? "Your last session has nothing to send (or was already sent). Switched on, your next session is sent after it's saved."
-                : "Switching on sends your last session, as below. " + SharingText.Size(bodies);
+                : "Switching on sends your last session, as below. " + SharingText.Size(bodies)) + SharingText.LeftOut(_poolPreview);
         }
         var text = bodies.Count == 0 ? "" : SharingText.Preview(bodies);
         if (_poolPreviewBox.Text != text) _poolPreviewBox.Text = text;
@@ -224,6 +258,7 @@ internal sealed partial class SettingsWindow
         _poolPreviewCard.Visibility = live ? Visibility.Visible : Visibility.Collapsed;
         _poolDeleteCard.Visibility = live ? Visibility.Visible : Visibility.Collapsed;
         _poolDelete.IsEnabled = live && !_poolDeleting;
+        ShowTotalsStatus();
 
         var was = _syncing;
         _syncing = true;

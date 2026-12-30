@@ -264,6 +264,9 @@ public sealed class AggregatorTests : IDisposable
         var rates = File(o, "drop-rates.json")["monsters"]!["Pig"]!;
         Assert.Equal(400, (long)rates["kills"]!);
         Assert.Equal(0.4, (double)rates["drops"]![0]![1]!);
+        // Added for the app: how many players, and whether only full-loot play was used (CONTRACT §4.8).
+        Assert.Equal((int)File(o, "monsters/pig.json")["players"]!, (int)rates["players"]!);
+        Assert.Equal((bool)File(o, "monsters/pig.json")["fullLoot"]!, (bool)rates["fullLoot"]!);
         Assert.False(o.Files.ContainsKey("monsters/pgi.json"));
     }
 

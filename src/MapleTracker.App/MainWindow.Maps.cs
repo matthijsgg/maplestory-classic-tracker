@@ -26,6 +26,11 @@ internal sealed partial class SettingsWindow
     private readonly Grid _mapTable = new();
     private readonly TextBlock _mapNotes = new() { Foreground = Palette.TextMuted, TextWrapping = TextWrapping.Wrap, LineHeight = 19 };
     private readonly TextBlock _mapFilterNote = new() { Foreground = Palette.TextMuted, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 0) };
+    // "You vs everyone" on the map you're on: one line, only when everyone's totals have a row for it.
+    private readonly TextBlock _mapVersus = new()
+    {
+        TextWrapping = TextWrapping.Wrap, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 0, 8), Visibility = Visibility.Collapsed,
+    };
     private DateTime _mapsShownAt = DateTime.MinValue;
     private bool _mapsLoading;
 
@@ -112,7 +117,7 @@ internal sealed partial class SettingsWindow
         _mapTable.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star), MinWidth = 140 });
         foreach (var w in new[] { 60, 90, 90, 70, 60 })
             _mapTable.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(w) });
-        var list = Card(null, null, _mapTable, new Border { Height = 8 }, _mapNotes);
+        var list = Card(null, null, _mapVersus, _mapTable, new Border { Height = 8 }, _mapNotes);
 
         var page = Page("Maps", 
             "Your maps, best first. Tiers are relative to your own best map: S at 90% of it or more, then A 70%, B 50%, C 30%, " +
@@ -203,6 +208,32 @@ internal sealed partial class SettingsWindow
         if (history.SkippedLines > 0) notes.Add($"{history.SkippedLines} line(s) of sessions.jsonl couldn't be read and are skipped.");
         _mapNotes.Text = string.Join("\n", notes);
         _mapNotes.Visibility = notes.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        ShowVersus(history, current, v.Snapshot.At, data);
+    }
+
+    /// <summary>
+    /// "Everyone at level 35–39 as Fighter: 152K EXP/h (typical), you: 140K" for the map you're on, at your level band, as the class of
+    /// the character in the status bar (else its branch, else all classes). Nothing when everyone's totals have no row for it.
+    /// </summary>
+    private void ShowVersus(SessionHistory.Result history, SessionRecord current, DateTimeOffset now, Core.GameData.GameDataStore? data)
+    {
+        var map = _host.Session().MapName;
+        var level = _host.Level.Level;
+        var compare = _host.Shared.Training?.Compare(map, level, _host.Characters.CurrentJob);
+        if (compare is null || map is null || level is null)
+        {
+            _mapVersus.Visibility = Visibility.Collapsed;
+            return;
+        }
+        // Your own EXP/h on this map in the same level band, as the list works it out.
+        var band = compare.LevelBand;
+        var mine = MapTierList.Build(history.Sessions, current, new MapTierQuery(LevelFrom: Math.Max(1, band), LevelTo: band + 4), now,
+                data is null ? null : data.CorrectMapName)
+            .Ranked.FirstOrDefault(r => Core.Parsing.MapNames.Same(r.Map, map));
+        _mapVersus.Text = compare.Line(mine?.ExpPerHour, mine?.ExpApproximate == true);
+        _mapVersus.ToolTip = compare.Details + (mine is null ? $" You need {MapTierList.MinPlayTime.TotalMinutes:0} minutes here at this level to compare." : "") +
+                             $" Everyone's totals of {_host.Shared.Training!.GeneratedAt.ToLocalTime().ToString("d MMM", CultureInfo.InvariantCulture)}.";
+        _mapVersus.Visibility = Visibility.Visible;
     }
 
     private static string Hours(TimeSpan t) => t.TotalHours.ToString(t.TotalHours < 10 ? "0.0" : "0", CultureInfo.InvariantCulture);

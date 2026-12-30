@@ -12,7 +12,8 @@ shape has to change; a field's meaning never changes within a version.
 - **Game data build**: maplestory.io's MCW version as the app's `GameDataStore` knows it, e.g. `"3.1"`. Totals are made per
   build and never mixed. Records without a known build are not sent.
 - **Names** are the English names in that build, as the tracker writes them (`DropStretch`). A kill can be `"X or Y"` when
-  both give exactly the same EXP.
+  both give exactly the same EXP. A **map** is the build's `name` alone, without its street (`streetName`): `"Ant Tunnel I"`,
+  never `"Dungeon: Ant Tunnel I"` (see `map` in section 1).
 - **Keys** (aggregates and URLs): the name lowercased, every run of characters other than `a–z0–9` turned into one `-`,
   trimmed of `-`. `"Forest Up North IX"` → `forest-up-north-ix`, `"Curse Eye or Cold Eye"` → `curse-eye-or-cold-eye`.
   When two names give the same key within one file, the later one gets `-2`, `-3`, … in name order.
@@ -107,7 +108,7 @@ Body (decompressed at most 256 KB, compressed at most 64 KB):
 | `id` | string | `^[0-9a-f]{32}-\d{1,4}$`: `<session>-<index in the session's stretches>`. The app's own `DropStretch.Id` is `<session>-<window>-<n>`; the app sends the contract's form instead (`ContributionBuilder`). **Both sides are right as they are: don't "fix" either.** |
 | `version` | int | `1` |
 | `day` | string | a valid date, from 30 days before the server's UTC day to 1 day after |
-| `map` | string | 1–60 printable chars |
+| `map` | string | 1–60 printable chars. The build's map `name`, spelled as the build spells it, without the street: the app saves what the minimap shows ("Dunoeon: Ant Tunnel I", cut off or misread) and turns it into the build's name before sending (`ContributionBuilder`, `GameMapNames.Canonical`): street split off, the name matched allowing OCR mistakes, the street only to tell equally close names apart, a cut-off reading only when it is the start of exactly one name. Several maps of one name (in different streets) are one `map`. **A record whose map can't be matched for sure is not sent**, nor one on `"Unknown map"`; the preview counts them. The server doesn't check names; the aggregator also takes `"Street: Name"` and names equal but for spaces, case and l/I/1 (`MapNames.Key`), and counts any other name as unknown (section 4) |
 | `levelBand` | int or null | multiple of 5, 0–200 |
 | `expMultiplier` | number | 1–5 |
 | `party` | string | `solo` / `party` / `unknown` |
@@ -389,12 +390,18 @@ Compact, names as the tracker writes them, rates as fractions:
 {
   "generatedAt": "…", "gameData": "3.1",
   "monsters": {
-    "Curse Eye": { "kills": 41200, "drops": [ ["Curse Eye Tail", 0.278, 0.256, 0.294], ["Mesos", 0.62, 0.61, 0.63] ] }
+    "Curse Eye": { "kills": 41200, "players": 12, "fullLoot": true, "drops": [ ["Curse Eye Tail", 0.278, 0.256, 0.294], ["Mesos", 0.62, 0.61, 0.63] ] }
   }
 }
 ```
 
 Each drop: `[item, rate, low, high]`, rates per kill read.
+
+Added 2026-12-30 (the app shows them beside the player's own rates; readers must accept files without them):
+
+- `players`: how many players' kills the monster's rates rest on (as `players` in 4.5).
+- `fullLoot`: as in 4.5: `false` when there weren't enough full-loot stretches and all solo stretches were used, so the
+  rates are of what was picked up (the app writes "≈").
 
 ## 5. Dummy data
 

@@ -3,6 +3,7 @@ using System.Net;
 using System.Reflection;
 using System.Text;
 using System.Text.Json;
+using MapleTracker.Core.GameData;
 using MapleTracker.Core.Network;
 using MapleTracker.Core.Sharing.Pool;
 using MapleTracker.Core.Tracking;
@@ -93,13 +94,17 @@ public sealed class PoolSharingTests : IDisposable
     private static HttpResponseMessage Answer(HttpStatusCode status, string body = "{\"accepted\":1,\"duplicates\":0,\"rejected\":[]}") =>
         new(status) { Content = new StringContent(body) };
 
+    /// <summary>The 3.1 build's map names the tests' sessions use: the real ones of <see cref="GameMapNamesTests"/> and a made-up one.</summary>
+    private static readonly GameMapNames TestMaps = new("3.1", [.. GameMapNamesTests.Maps, new(1, "Forest Up North IX", "Hidden Street")]);
+
+    /// <param name="mapNames">The loaded build's map names; <see cref="TestMaps"/> when not given.</param>
     private (PoolSharing Pool, Core.Settings.AppSettings Settings, MemorySecret Secret) Pool(FakeHandler? handler, bool live = true,
-        Func<string?, string?>? jobOf = null)
+        Func<string?, string?>? jobOf = null, Func<GameMapNames?>? mapNames = null)
     {
         var settings = new Core.Settings.AppSettings();
         var secret = new MemorySecret();
         var client = live ? new PoolClient(new Uri("https://pool.test/"), handler ?? new FakeHandler(), "test-agent") : null;
-        return (new PoolSharing(settings.Pool, secret, client, _dir, _time, jobOf: jobOf), settings, secret);
+        return (new PoolSharing(settings.Pool, secret, client, _dir, mapNames ?? (() => TestMaps), _time, jobOf: jobOf), settings, secret);
     }
 
     private static string? JobIn(byte[] body)
@@ -799,6 +804,89 @@ public sealed class PoolSharingTests : IDisposable
             Assert.Contains(PoolEndpoint.Host, AllowedHosts.All);
             Assert.DoesNotContain("It never uploads anything", readme);
         }
+    }
+
+    // ── Map names ──────────────────────────────────────────────────────────────────────────────────────────
+
+    /// <summary>A session saved with real minimap readings (CONTRACT section 0: maps go by the game data's name).</summary>
+    private static SessionRecord RawNamesSession() => Session(Now.AddHours(-1),
+        [
+            Stretch(0, map: "Dungeon: Ant Tunnel I", multiplier: 2),
+            Stretch(1, map: "Hidden Street: Lujj'"),
+            Stretch(2, map: "Unknown map"),
+            Stretch(3, map: "Victoria Road: The Rain-Forest East of He"),
+        ],
+        [MapLine("D unoeon: Ant Tunnel I"), MapLine("Hidden Street: Lilli'"), MapLine("Unknown map"), MapLine("Victoria Road: Henesys")],
+        new SessionKills
+        {
+            ExpAmountsByMap = Amounts(("Dungeon: Ant Tunnel I", 10)),
+            PartyAmountsByMap = Amounts(("Dunoeon: Ant Tunnel I", 1)),
+        }) with { GameData = "3.1" };
+
+    private static List<string?> MapsIn(IEnumerable<PoolUpload> uploads, string list) =>
+        uploads.SelectMany(u => JsonDocument.Parse(u.Body).RootElement.GetProperty(list).EnumerateArray()
+            .Select(r => r.GetProperty("map").GetString())).ToList();
+
+    [Fact]
+    public void Maps_go_by_the_game_datas_name_and_those_not_recognised_are_left_out_and_counted()
+    {
+        var built = ContributionBuilder.Contribute(RawNamesSession(), Identity, Now, mapNames: build => build == "3.1" ? TestMaps : null);
+        var upload = Assert.Single(built.Uploads);
+        Assert.Equal(["Ant Tunnel I", "The Rain-Forest East of Henesys"], MapsIn(built.Uploads, "stretches"));
+        Assert.Equal(["Ant Tunnel I", "Henesys"], MapsIn(built.Uploads, "maps"));
+        Assert.Equal(2, built.StretchesLeftOut); // Lujj', Unknown map
+        Assert.Equal(2, built.MapsLeftOut); // Lilli', Unknown map
+        Assert.Empty(PoolContractCheck.Problems(upload.Body, Today));
+
+        // The line's party and EXP event come from the session's records on that map, however each reading was spelled.
+        var line = JsonDocument.Parse(upload.Body).RootElement.GetProperty("maps")[0];
+        Assert.Equal("party", line.GetProperty("party").GetString());
+        Assert.Equal(2, line.GetProperty("expMultiplier").GetDouble());
+    }
+
+    [Fact]
+    public void Records_of_a_build_whose_names_are_not_at_hand_are_left_out()
+    {
+        var session = Session(Now, [Stretch(0, gameData: "3.0"), Stretch(1, gameData: "3.1")], []);
+        var built = ContributionBuilder.Contribute(session, Identity, Now, mapNames: build => build == "3.1" ? TestMaps : null);
+        Assert.Equal(["3.1"], built.Uploads.Select(u => JsonDocument.Parse(u.Body).RootElement.GetProperty("gameData").GetString()));
+        Assert.Equal(1, built.StretchesLeftOut);
+        // Names of another build than asked for are never used.
+        Assert.Empty(ContributionBuilder.Build(Session(Now, [Stretch(0, gameData: "3.0")], []), Identity, Now, mapNames: _ => TestMaps));
+    }
+
+    [Fact]
+    public void The_preview_counts_what_is_left_out_for_its_map()
+    {
+        var (pool, _, _) = Pool(new FakeHandler());
+        var preview = pool.Preview([RawNamesSession()]);
+        Assert.Equal(2, preview.StretchesLeftOut);
+        Assert.Equal(2, preview.MapsLeftOut);
+        Assert.Equal(["Ant Tunnel I", "The Rain-Forest East of Henesys"], MapsIn(preview.Uploads, "stretches"));
+        Assert.Equal("2 stretches and 2 map lines left out: map not recognised", PoolSharing.LeftOut(2, 2));
+        Assert.Equal("1 stretch left out: map not recognised", PoolSharing.LeftOut(1, 0));
+        Assert.Equal("", PoolSharing.LeftOut(0, 0));
+    }
+
+    [Fact]
+    public void Until_the_game_data_is_loaded_nothing_is_built_and_sessions_wait()
+    {
+        GameMapNames? loaded = null;
+        var (pool, settings, _) = Pool(new FakeHandler(), mapNames: () => loaded);
+        var session = RawNamesSession();
+        var preview = pool.Preview([session]);
+        Assert.True(preview.WaitingForGameData);
+        Assert.Empty(preview.Uploads);
+        Assert.Null(pool.QuestionDue([session])); // asked once there is something to show
+
+        // Switched on meanwhile: the previewed session isn't done, it is built once the names are there.
+        Assert.True(pool.Enable(preview));
+        Assert.Equal(0, pool.Enqueue([session]));
+        Assert.True(settings.Pool.SentThrough < session.Started);
+        loaded = TestMaps;
+        Assert.Equal(1, pool.Enqueue([session]));
+        Assert.Equal(session.Started, settings.Pool.SentThrough);
+        Assert.Contains("left out: map not recognised", File.ReadAllText(pool.Queue.LogPath));
     }
 
     internal static string RepoRoot()
