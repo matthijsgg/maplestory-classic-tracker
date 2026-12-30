@@ -156,6 +156,9 @@ public sealed class TrackerEngine
 
     /// <summary>Who is playing, and their picture (docs/tasks/08-character-picture.md).</summary>
     public CharacterWatch Characters { get; }
+
+    /// <summary>The character's job, read in the status bar above its name (rarely: see <see cref="JobWatch"/>).</summary>
+    public JobWatch Jobs { get; }
     private DateTimeOffset _lastLevelCheck = DateTimeOffset.MinValue;
 
     public TrackerEngine(AppSettings settings, Func<TrackerSession> session, TimeProvider? time = null)
@@ -168,6 +171,7 @@ public sealed class TrackerEngine
         _minimap = new MinimapReader(_ocr);
         _inventory = new InventoryMesoReader(_ocr);
         Characters = new CharacterWatch(_ocr);
+        Jobs = new JobWatch(_ocr);
 
         _checkEvery = TimeSpan.FromMilliseconds(Math.Clamp(settings.ChangeCheckIntervalMs, 100, 1000));
         var readAtLeast = TimeSpan.FromMilliseconds(Math.Clamp(settings.ReadIntervalMs, 500, 5000));
@@ -318,7 +322,10 @@ public sealed class TrackerEngine
 
         // The character: who it is, and its picture while one is wanted. Not on a loading screen (the status bar doesn't read).
         if (statusCopy is not null && _lastReading?.HasExp == true)
+        {
             await Characters.LookAsync(statusCopy, _layout.RelativeTo(statusArea), view, statusArea.Y, area => Copy(view, full, area), now);
+            await Jobs.LookAsync(statusCopy, _layout.RelativeTo(statusArea), Characters.Fingerprint, _lastReading?.Level?.Level, now);
+        }
 
         // Pickup log.
         IReadOnlyList<string> pickupSeen = [];
@@ -575,7 +582,7 @@ public sealed class TrackerEngine
                 Display: _chooser.Decided ? _chooser.Display.ToString() : "Deciding",
                 RawLevel: r?.Level?.Raw ?? _diag?.RawLevel,
                 PartyPanel: _partyRead,
-                Character: Characters.State,
+                Character: $"{Characters.State}; job: {Jobs.State}",
                 QuickSlotItems: _slotNames.OrderBy(n => n.Key).Select(n => n.Value.Match is { Item: { } item }
                     ? $"{n.Key} {item}"
                     : $"{n.Key} ? (closest {n.Value.Match.Closest} {n.Value.Match.Score:0.#})").ToList());

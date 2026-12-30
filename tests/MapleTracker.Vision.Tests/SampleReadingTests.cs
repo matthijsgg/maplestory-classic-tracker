@@ -268,6 +268,32 @@ public class SampleReadingTests
         Assert.Contains(lines, l => parser.Parse(l.Text) is { Kind: MapleTracker.Core.Parsing.PickupKind.Exp, Amount: 2 });
     }
 
+    /// <summary>The job above the name (the name itself is never read). Null where a level-up covers the bar.</summary>
+    public static TheoryData<string, string?> JobSamples => new()
+    {
+        { Diag2 + "140501-potion.png", "swordsman" },
+        { "samples/user/diag-frames/frame-20261206-002341-level-unknown-digit.png", "fighter" }, // just after the job advancement
+        { "samples/user/diag-frames/frame-20261223-133818-map.png", "fighter" },
+        { Diag2 + "164231-level-unknown-digit.png", null },
+    };
+
+    [Theory]
+    [MemberData(nameof(JobSamples))]
+    public async Task Reads_the_job(string sample, string? job)
+    {
+        var path = Sample(sample);
+        if (path is null) return; // sample not present on this machine
+
+        var frame = await LoadAsync(path);
+        foreach (var ocr in OcrEngines())
+        {
+            var layout = await StatusBarReader.FindAsync(ocr, frame, await ocr.ReadAsync(frame));
+            Assert.True(layout is not null, $"status bar not found with {ocr.Language} OCR");
+            var reading = await JobReader.ReadAsync(ocr, frame, layout);
+            Assert.True(reading.Key == job, $"{reading} with {ocr.Language} OCR");
+        }
+    }
+
     private static IEnumerable<TextFinder> OcrEngines() => TextFinder.InstalledLanguages.Select(l => new TextFinder(l));
 
     private static string? Sample(string relative)

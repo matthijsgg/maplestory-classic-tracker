@@ -130,6 +130,10 @@ version, the small download for installed copies. Tags must be plain versions (`
   every level-up it sees, and if the EXP needed for your level doesn't match what it saw before (you levelled while
   it wasn't running), it asks you to check it. From level 55 it also asks when the level read is neither the one it
   knew nor the next: some digits aren't confirmed yet, and there EXP depends on the level.
+- **Your job** ("Fighter") is read from the status bar, the line above your character's name, at the start, after a level-up
+  and now and then (a line read before is known again by its picture, without reading it). It counts once it is read the same
+  twice; text that is no job's name is never guessed. Shown per character in Settings → Display → *Your characters*, kept in
+  `characters.json`. The name under it is never read for this.
   *Keep each map's stats per level* (on by default) gives a map a separate line for each level played there; off, one line per map per session.
 - **From about level 57** (when a level needs 1M EXP or more) the game's EXP bar shows only a percentage. EXP is then that
   percentage of what your level needs (NiaDB's EXP table), refined by the EXP messages in between, and marked "≈"
@@ -312,6 +316,7 @@ version, the small download for installed copies. Tags must be plain versions (`
 | EXP from level 57 (percentage only) | Works in tests and simulations (an hour at level 60 within 1%). Not seen on a real level 57+ screen yet: the exact text and the level it starts at come from another tracker |
 | Pickup log (mesos, EXP, items) | Reads live Classic lines at 1366×768 with its own glyph reader (Windows OCR can't read this pixel font), also over grass and hay. Knows every letter and digit: the log is Arial 12px, so the characters no screenshot showed yet are drawn in that font (`Calibrate build-pickup`). Over near-white clouds some capitals (W, N, A) break apart and show as `?`; such item lines still count. Lines with scenery right in front of them can be missed. A fixed word with one unreadable letter ("rece?ved") still counts; an unreadable amount never does. At 1920×1080: about 3 in 4 of the lines read at 1366×768 (tested on live frames stretched the way the game does) |
 | Character level (the "LV." boxes) | Works on 7 live Classic frames (levels 22 and 25, also in the 1920×1080 mode) and a level-100 screenshot. Digits 0, 1, 2, 3 and 5 are checked against screenshots; 4, 6, 7, 8 and 9 are drawn in the same style and not confirmed yet. A digit that fits no template is never guessed: the level then stays as typed or counted, and diagnostics save a screenshot (`level-unknown-digit`) |
+| Job (above the name) | Swordsman and Fighter: 306 of 338 live frames and screenshots read (1366×768 and raw 1920×1080; English and Dutch OCR), none wrong, including a job advancement between two frames. The other 32 give none: no status bar found (21), or a level-up or window covering the level boxes. Other jobs are only tested drawn |
 | Inventory meso count | Works on 3 live Classic frames (1366×768), English and Dutch OCR |
 | Map name (minimap) | Works on live Classic frames, including "Hunting Ground I/II/III". A window over the minimap is ignored (the last map is kept). With the game data, a misread name is spelled as the game data spells it ("D unoeon" → "Dungeon") |
 | Game data (maplestory.io) | Works against the live API (Classic World 1.2, checked 2026-12-04): monsters per map, EXP, NPC sell prices, item names and icons |
