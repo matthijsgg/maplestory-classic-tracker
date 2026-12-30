@@ -58,12 +58,24 @@ internal static class SessionPicturePainter
                         if (box.Outlined) bounds.Inflate(-line / 2, -line / 2);
                         dc.DrawRoundedRectangle(Fill(box.Fill), box.Outlined ? new Pen(BrushFor(PictureColor.Line), line) : null, bounds, box.Radius, box.Radius);
                         break;
+                    case PictureText { Outlined: true } count:
+                        var shape = Line(count.Text, count.Size, true, Brushes.White);
+                        var geometry = shape.BuildGeometry(new Point(bounds.X, count.Baseline - shape.Baseline));
+                        dc.DrawGeometry(null, CountOutline, geometry);
+                        dc.DrawGeometry(Brushes.White, null, geometry);
+                        break;
                     case PictureText text:
                         var letters = Line(text.Text, text.Size, text.Bold, BrushFor(text.Color));
                         dc.DrawText(letters, new Point(bounds.X, text.Baseline - letters.Baseline));
                         break;
                     case PictureIcon icon when icons(icon.Item) is { } image:
                         dc.DrawImage(image, bounds);
+                        break;
+                    case PicturePlatform platform:
+                        foreach (var piece in platform.Platform.Pieces)
+                            if (SceneImages.GetValue(piece.Image, i => ItemIcons.Decode(i.Png)) is { } tile)
+                                dc.DrawImage(tile, new Rect(bounds.X + piece.X * platform.Scale, bounds.Y + piece.Y * platform.Scale,
+                                    piece.Image.Width * platform.Scale, piece.Image.Height * platform.Scale));
                         break;
                     case PictureCharacterImage character when characters?.Invoke(character.Id) is { } image:
                         dc.DrawImage(image, bounds);
@@ -77,6 +89,15 @@ internal static class SessionPicturePainter
         var opaque = new FormatConvertedBitmap(bitmap, PixelFormats.Bgr32, null, 0);
         opaque.Freeze();
         return opaque;
+    }
+
+    /// <summary>As the HUD's counts (<see cref="OutlinedText"/>), at the picture's size.</summary>
+    private static readonly Pen CountOutline = FrozenPen(new Pen(new SolidColorBrush(Color.FromRgb(16, 16, 16)), 5) { LineJoin = PenLineJoin.Round });
+
+    private static Pen FrozenPen(Pen pen)
+    {
+        pen.Freeze();
+        return pen;
     }
 
     /// <summary>How much of the window's colour lies over the scenery everywhere, and how much more at the left edge, behind the title.</summary>

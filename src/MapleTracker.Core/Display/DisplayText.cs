@@ -28,6 +28,18 @@ public static class DisplayText
 
     public static string Number(long value) => value.ToString("#,0", Inv);
 
+    /// <summary>A count small enough for an icon's corner, as the HUD's drops show it: 5, 240, 1.2K, 12K, 1.2M.</summary>
+    public static string ItemCount(long n) => n switch
+    {
+        < 1_000 => n.ToString(Inv),
+        < 10_000 => (n / 1_000.0).ToString("0.#", Inv) + "K",
+        < 1_000_000 => (n / 1_000).ToString(Inv) + "K",
+        _ => (n / 1_000_000.0).ToString("0.#", Inv) + "M",
+    };
+
+    /// <summary>"118%", "4.3%": a decimal only under 10.</summary>
+    public static string Percent(double value) => value.ToString(Math.Abs(value) < 10 ? "0.#" : "0", Inv) + "%";
+
     /// <summary>"Victoria Road: The Forest East of Henesys" → "The Forest East of Henesys".</summary>
     public static string ShortMap(string map) => SplitMap(map).Name;
 

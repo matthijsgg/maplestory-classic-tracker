@@ -145,13 +145,7 @@ internal static class DropGrid
     }
 
     /// <summary>A count small enough for a cell corner: 5, 240, 1.2K, 12K, 1.2M.</summary>
-    internal static string CountText(long n) => n switch
-    {
-        < 1_000 => n.ToString(CultureInfo.InvariantCulture),
-        < 10_000 => (n / 1_000.0).ToString("0.#", CultureInfo.InvariantCulture) + "K",
-        < 1_000_000 => (n / 1_000).ToString(CultureInfo.InvariantCulture) + "K",
-        _ => (n / 1_000_000.0).ToString("0.#", CultureInfo.InvariantCulture) + "M",
-    };
+    internal static string CountText(long n) => MapleTracker.Core.Display.DisplayText.ItemCount(n);
 }
 
 /// <summary>Bold white text with a dark outline, readable over any icon.</summary>

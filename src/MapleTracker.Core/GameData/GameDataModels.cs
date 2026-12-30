@@ -52,6 +52,8 @@ public static class GameDataJson
     private sealed record MapRow(int Id, string? Name, string? StreetName);
     private sealed record Placed(int Id);
     private sealed record MapDto(int Id, string? Name, string? StreetName, List<Placed>? Mobs, List<Placed>? Npcs);
+    private sealed record PortalDto(int ToMap);
+    private sealed record ExitsDto(List<PortalDto>? Portals);
     private sealed record TypeInfo(string? OverallCategory, string? Category, string? SubCategory);
     private sealed record ItemRow(int Id, string? Name, bool IsCash, TypeInfo? TypeInfo);
     private sealed record Description(string? Name);
@@ -76,6 +78,15 @@ public static class GameDataJson
             ? new GameMap(m.Id, name.Trim(), m.StreetName?.Trim() ?? "",
                 (m.Mobs ?? []).Select(x => x.Id).Distinct().ToList(), (m.Npcs ?? []).Select(x => x.Id).Distinct().ToList())
             : null;
+
+    /// <summary>A portal's <c>toMap</c> when it leads nowhere.</summary>
+    public const int NoMap = 999_999_999;
+
+    /// <summary>The maps a map's portals lead to, each once, in the order the map lists them.</summary>
+    public static IReadOnlyList<int> MapExits(string json) =>
+        One<ExitsDto>(json) is { Portals: { } portals }
+            ? portals.Where(p => p is not null).Select(p => p.ToMap).Where(m => m is >= 0 and < NoMap).Distinct().ToList()
+            : [];
 
     public static IReadOnlyList<GameItem> Items(string json) =>
         List<ItemRow>(json).Where(i => i.Id > 0 && !string.IsNullOrWhiteSpace(i.Name))
