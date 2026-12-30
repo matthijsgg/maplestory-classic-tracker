@@ -29,6 +29,24 @@ public class ItemNameMatcherTests
         Assert.Contains(item, closest);
     }
 
+    /// <summary>
+    /// 2026-12-29: "Curse Eye Tail" with "Curse" behind a tree trunk read as "Eye Tail": a capital, yet not the name's start
+    /// (taken for one, only names as wide were drawn and "Emerald" won).
+    /// </summary>
+    [Theory]
+    [InlineData("Eye Tail", true)]
+    [InlineData("Eve Tail", true)]       // y read as v
+    [InlineData("Mushroom Cap", true)]   // a later word of three names
+    [InlineData("Snail Shell", false)]   // a name of its own
+    [InlineData("Red Potion", false)]
+    [InlineData("Emerald", false)]       // like no known name at all
+    [InlineData("Cap", false)]           // too little of it to tell
+    public void A_reading_may_start_at_a_later_word(string reading, bool later)
+    {
+        string[] names = [.. Known, "Curse Eye Tail", "Cold Eye Tail", "Emerald Ore"];
+        Assert.Equal(later, ItemNameMatcher.StartsAtLaterWord(reading, ItemNameMatcher.Closest(reading, names, 30)));
+    }
+
     [Fact]
     public void Closest_names_come_closest_first() =>
         Assert.Equal("Blue Snail Shell", ItemNameMatcher.Closest("BI?e S??il Shell", Known, 3)[0]);

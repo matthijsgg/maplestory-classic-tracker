@@ -72,6 +72,12 @@ public sealed class TrackerSession
     private readonly ProfitSettings _profit;
     private readonly DropLog _dropLog;
 
+    /// <summary>How the pickup log's lines fade on this screen, as measured so far (for the diagnostics log).</summary>
+    public string PickupFade
+    {
+        get { lock (_lock) return _pickupLog.Fade.ToString(); }
+    }
+
     /// <param name="level">The character's level, shared by all sessions; null to not track levels.</param>
     /// <param name="autoPause">Auto-pause settings, read live; null: never idle.</param>
     /// <param name="profit">How profit is counted, read live; null: everything counts.</param>

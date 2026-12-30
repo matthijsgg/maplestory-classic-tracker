@@ -134,6 +134,29 @@ public static class ItemNameMatcher
         return best.Select(b => b.Name).ToList();
     }
 
+    /// <summary>
+    /// Whether <paramref name="reading"/> reads as one of <paramref name="names"/> from a later word on clearly better than any
+    /// of them from its start: the line's first words were hidden behind scenery, even though what was read starts with a
+    /// capital. 2026-12-29: "Curse Eye Tail" with "Curse" behind a tree trunk read as "Eye Tail", and only names as wide as
+    /// that were drawn, so "Emerald" was taken for it 67 times in one evening.
+    /// </summary>
+    public static bool StartsAtLaterWord(string reading, IEnumerable<string> names)
+    {
+        var read = Clean(reading, out var cutShort);
+        var known = Known(read);
+        if (known < 4) return false;
+        var cutEnd = cutShort || read.Count(c => c != ' ') >= 10;
+        int fromStart = int.MaxValue, fromWord = int.MaxValue;
+        foreach (var name in names.Select(n => n.Trim()).Where(n => n.Length > 0))
+        {
+            fromStart = Math.Min(fromStart, Cost(read, name, cutAnywhere: false, cutAtWord: false, cutEnd));
+            fromWord = Math.Min(fromWord, Cost(read, name, cutAnywhere: false, cutAtWord: true, cutEnd));
+        }
+        // A wrong letter in six or so ("Eve Tail") still reads as that name's end.
+        var budget = 3 + Edit * Math.Max(1, known / 6);
+        return fromWord <= budget && fromWord + Edit <= fromStart;
+    }
+
     /// <summary>Letters and digits read, '?' not counted.</summary>
     private static int Known(string s) => s.Count(char.IsLetterOrDigit);
 
