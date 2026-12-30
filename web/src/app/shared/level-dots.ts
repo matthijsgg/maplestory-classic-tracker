@@ -9,7 +9,7 @@ import {
   input,
   signal,
 } from '@angular/core';
-import { compact, levelBand, restsOn, spreadRange } from '../data/format';
+import { approx, compact, levelBand, restsOn, spreadRange } from '../data/format';
 
 export interface LevelPoint {
   levelBand: number;
@@ -19,6 +19,8 @@ export interface LevelPoint {
   high: number;
   players: number;
   hours: number;
+  /** Mostly from the bar's percentage (levels 57+): written with "≈". */
+  approximate?: boolean;
 }
 
 /**
@@ -53,7 +55,7 @@ export interface LevelPoint {
             <rect class="band" [attr.x]="cx(i) - 8" [attr.y]="y(p.high)" width="16" [attr.height]="Math.max(2, y(p.low) - y(p.high))" rx="3" />
             <circle class="dot" [attr.cx]="cx(i)" [attr.cy]="y(p.median)" r="5" />
             @if (i === best()) {
-              <text class="value" [attr.x]="cx(i) + 12" [attr.y]="y(p.median)" dy="0.32em">{{ fmt(p.median) }}</text>
+              <text class="value" [attr.x]="cx(i) + 12" [attr.y]="y(p.median)" dy="0.32em">{{ fmt(p.median, p.approximate) }}</text>
             }
           } @else {
             <text class="none" [attr.x]="cx(i)" [attr.y]="y(0) - 10" text-anchor="middle">no data</text>
@@ -192,7 +194,7 @@ export class LevelDots {
     return {
       left,
       top: p.median === null ? this.y(0) - 24 : this.y(p.high),
-      value: p.median === null ? 'Not enough data yet' : `${compact(p.median)} ${this.unit()}`,
+      value: p.median === null ? 'Not enough data yet' : `${this.fmt(p.median, p.approximate)} ${this.unit()}`,
       range: p.median === null ? '' : `middle half of players: ${spreadRange(p)}`,
       band: levelBand(p.levelBand),
       rests: restsOn(p.players, p.hours),
@@ -219,8 +221,8 @@ export class LevelDots {
     return this.M.t + this.plotH * (1 - v / this.top());
   }
 
-  protected fmt(v: number): string {
-    return compact(v);
+  protected fmt(v: number, approximate = false): string {
+    return approx(compact(v), approximate);
   }
 
   protected band(b: number): string {
@@ -230,6 +232,6 @@ export class LevelDots {
   protected describe(p: LevelPoint): string {
     const head = `Level ${levelBand(p.levelBand)}: `;
     if (p.median === null) return head + 'not enough data yet';
-    return `${head}${compact(p.median)} ${this.unit()}, middle half ${spreadRange(p)}, ${restsOn(p.players, p.hours)}`;
+    return `${head}${this.fmt(p.median, p.approximate)} ${this.unit()}, middle half ${spreadRange(p)}, ${restsOn(p.players, p.hours)}`;
   }
 }

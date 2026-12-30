@@ -40,6 +40,18 @@ describe('TrainingPage', () => {
     expect(rows[2].querySelector('td.barcol')?.textContent).toContain('not enough data yet');
   });
 
+  it('writes "≈" before EXP an hour that is mostly from the bar\'s percentage, and says why', async () => {
+    const el = await open('/?level=60');
+    expect(el.querySelector('tbody tr td.barcol .val')?.textContent).toContain('≈ 410k');
+    expect(el.textContent).toContain('From level 57 the EXP bar shows only a percentage');
+  });
+
+  it('writes no "≈" where EXP was read exactly', async () => {
+    const el = await open('/?level=35');
+    expect(el.querySelector('tbody')?.textContent).not.toContain('≈');
+    expect(el.textContent).not.toContain('From level 57');
+  });
+
   it('ranks by profit when the URL says so', async () => {
     const el = await open('/?level=35&rank=profit');
     expect(mapNames(el)).toEqual(['Ant Tunnel I', 'Forest Up North IX', 'The Burnt Land II']);

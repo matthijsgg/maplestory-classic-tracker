@@ -8,8 +8,8 @@ under `/data/v1/` ([CONTRACT.md §4](../docs/shared-data/CONTRACT.md)); a page v
 
 ```sh
 npm install
+npm run fixture                 # write the hand-made fixture to fixture/ and copy it into public/ (deterministic)
 npm start                       # http://localhost:4200, reads public/data/v1/
-node scripts/make-fixture.mjs   # rewrite the hand-made fixture (deterministic)
 npm test                        # unit tests (Vitest, Angular's default runner)
 ```
 
@@ -19,8 +19,8 @@ npm test                        # unit tests (Vitest, Angular's default runner)
 npm run build
 ```
 
-Output: `dist/web/browser/`. Copy its contents into the Worker's static assets folder `server/public/`, next to (not
-over) the aggregator's `data/v1/` and `img/` folders. The Worker must answer unknown paths without a file extension with
+Output: `dist/web/browser/`, with `public/`'s `data/v1/` and `img/` inside. `npm run site` in `server/` copies it into the
+Worker's static assets folder (`server/public/`); see [LOCAL-RUN.md](../docs/shared-data/LOCAL-RUN.md). The Worker must answer unknown paths without a file extension with
 `index.html` (single-page app), and serve `/data/v1/*.json` as `application/json`: a missing data file that comes back
 as HTML is treated as "not enough data yet".
 
@@ -29,10 +29,13 @@ is its own lazy chunk of 1–5 kB gzipped.
 
 ## Data
 
-- `public/data/v1/`: a hand-made fixture made by `scripts/make-fixture.mjs` (CONTRACT §6): 8 maps, 8 monsters, 21 items,
-  levels 10–50, 9 jobs. The aggregator's output replaces it field for field.
-- `public/img/mob/{id}.png`, `public/img/item/{id}.png`: placeholder discs for most ids (a few left out on purpose). The
-  aggregator serves the real pictures at the same paths. A missing picture shows nothing.
+- `public/data/v1/` and `public/img/` are **not in git** (`.gitignore`): the site serves whatever is there, the fixture
+  or the aggregator's output (dummy or real data, maplestory.io art). Fill them with `npm run fixture`, or with
+  `MapleTracker.Aggregate run --out web/public/data/v1` (icons go to `public/img/`, private lists to `aggregate-private/`).
+- `fixture/`: the hand-made set made by `scripts/make-fixture.mjs` (CONTRACT §6): 8 maps, 8 monsters, 21 items, levels
+  10–55 (55 with approximate EXP), 9 jobs, and placeholder discs for most icons (a few left out on purpose; a missing
+  picture shows nothing). `node scripts/make-fixture.mjs --copy` copies it into `public/` again without rewriting it.
+  A `.fixture` file marks the copies; the aggregator replaces such a folder whole.
 - `src/app/data/contract.ts`: the TypeScript shapes of §4. Change CONTRACT.md first, then this file.
 - `src/app/data/data.service.ts`: fetches a file once per page load and keeps it in memory.
 

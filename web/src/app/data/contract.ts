@@ -69,8 +69,10 @@ export interface TrainingRow {
   players: number;
   days: number;
   hours: number;
-  /** Null when fewer than 3 players had exact EXP. */
+  /** Null when fewer than 3 players had EXP. */
   expPerHour: Spread | null;
+  /** More than half of the hours behind `expPerHour` had EXP from the bar's percentage (levels 57+): shown with "≈". */
+  expApproximate: boolean;
   killsPerHour: Spread;
   mesosPerHour: Spread;
   profitPerHour: Spread;
@@ -101,6 +103,8 @@ export interface MapLevel {
   players: number;
   hours: number;
   expPerHour: Spread | null;
+  /** As `TrainingRow.expApproximate`. */
+  expApproximate: boolean;
   killsPerHour: Spread;
   profitPerHour: Spread;
 }
@@ -229,6 +233,8 @@ export interface Items extends FileHead {
 export interface ItemMonster {
   monster: string;
   name: string;
+  /** maplestory.io mob id (for the icon); null when not found. */
+  id: number | null;
   level: number | null;
   oneIn: number;
   low: number;

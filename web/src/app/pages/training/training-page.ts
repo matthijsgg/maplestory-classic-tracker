@@ -3,7 +3,7 @@ import { RouterLink } from '@angular/router';
 import type { TrainingRow } from '../../data/contract';
 import { load } from '../../data/load';
 import { DataService } from '../../data/data.service';
-import { compact, hours, levelBand, spreadRange } from '../../data/format';
+import { approx, compact, hours, levelBand, spreadRange } from '../../data/format';
 import { urlQuery } from '../../data/url-state';
 import { NotEnough } from '../../shared/not-enough';
 import { RangeBar } from '../../shared/range-bar';
@@ -101,6 +101,24 @@ export default class TrainingPage {
   protected ranked(r: TrainingRow) {
     return this.q()?.rank === 'profit' ? r.profitPerHour : r.expPerHour;
   }
+
+  /** "≈" before an EXP figure that is mostly from the bar's percentage (levels 57+). */
+  protected expText(r: TrainingRow, median: number): string {
+    return approx(compact(median), r.expApproximate);
+  }
+
+  /** The ranked figure as text: EXP with "≈" where rough, profit as it is. */
+  protected rankedText(r: TrainingRow, median: number): string {
+    return this.q()?.rank === 'profit' ? compact(median) : this.expText(r, median);
+  }
+
+  /** The other column's figure as text. */
+  protected otherText(r: TrainingRow, median: number): string {
+    return this.q()?.rank === 'profit' ? this.expText(r, median) : compact(median);
+  }
+
+  /** Some shown row's EXP is mostly from the bar's percentage: the note under the table says what "≈" means. */
+  protected readonly anyApproximate = computed(() => this.rows().some((r) => r.expPerHour && r.expApproximate));
 
   protected other(r: TrainingRow) {
     return this.q()?.rank === 'profit' ? r.expPerHour : r.profitPerHour;

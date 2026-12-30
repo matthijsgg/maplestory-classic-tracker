@@ -97,10 +97,10 @@
                         [high]="s.high"
                         [max]="max()"
                         [thin]="r.players < thinPlayers"
-                        [label]="compact(s.median) + ' an hour; middle half ' + spreadRange(s)"
+                        [label]="rankedText(r, s.median) + ' an hour; middle half ' + spreadRange(s)"
                       />
                       <span class="val num">
-                        {{ compact(s.median) }}
+                        {{ rankedText(r, s.median) }}
                         <span class="sub">{{ spreadRange(s) }}</span>
                       </span>
                     </div>
@@ -110,7 +110,7 @@
                 </td>
                 <td class="num wide-only">
                   @if (other(r); as o) {
-                    {{ compact(o.median) }}
+                    {{ otherText(r, o.median) }}
                   } @else {
                     <app-not-enough [inline]="true" />
                   }
@@ -127,6 +127,9 @@
       </div>
       <p class="small muted after">
         Medians across players, events left out. Only maps with at least 3 players on 2 days show.
+        @if (anyApproximate()) {
+          ≈ From level 57 the EXP bar shows only a percentage, so EXP there is worked out from it.
+        }
       </p>
     } @else {
       <app-not-enough

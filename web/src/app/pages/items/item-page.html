@@ -25,6 +25,7 @@
             <tr>
               <td class="name">
                 <span class="who">
+                  <app-icon kind="mob" [id]="m.id" [size]="24" />
                   <a [routerLink]="['/monsters', m.monster]">{{ m.name }}</a>
                   @if (m.level !== null) { <span class="muted small">lv {{ m.level }}</span> }
                 </span>

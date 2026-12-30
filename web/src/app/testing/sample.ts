@@ -9,7 +9,7 @@ export const meta: Meta = {
   minPlayers: 3,
   minDays: 2,
   totals: { players: 40, hours: 500, kills: 300000, stretches: 3000, days: 30 },
-  levelBands: [30, 35, 40],
+  levelBands: [30, 35, 40, 60],
   jobs: [
     { key: 'fighter', name: 'Fighter', group: 'warriors', tier: 2 },
     { key: 'spearman', name: 'Spearman', group: 'warriors', tier: 2 },
@@ -33,6 +33,7 @@ export function row(map: string, over: Partial<TrainingRow> = {}): TrainingRow {
     days: 12,
     hours: 31.2,
     expPerHour: s(150000),
+    expApproximate: false,
     killsPerHour: s(800),
     mesosPerHour: s(24000),
     profitPerHour: s(38000),
@@ -57,5 +58,6 @@ export const training: Training = {
     row('forest-up-north-ix', { job: 'spearman', expPerHour: s(165000), players: 3 }),
     row('forest-up-north-ix', { levelBand: 30, expPerHour: s(120000) }),
     row('forest-up-north-ix', { party: 'party', expPerHour: s(190000) }),
+    row('forest-up-north-ix', { levelBand: 60, expPerHour: s(410000), expApproximate: true }),
   ],
 };

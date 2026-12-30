@@ -2,7 +2,7 @@ import { ChangeDetectionStrategy, Component, computed, inject, input } from '@an
 import { RouterLink } from '@angular/router';
 import { loadBy } from '../../data/load';
 import { DataService, NotFoundError } from '../../data/data.service';
-import { compact, hours, levelBand, mesos, oneIn, perHour, restsOn, share, spreadRange } from '../../data/format';
+import { approx, compact, hours, levelBand, mesos, oneIn, perHour, restsOn, share, spreadRange } from '../../data/format';
 import { Icon } from '../../shared/icon';
 import { LevelDots, LevelPoint } from '../../shared/level-dots';
 import { NotEnough } from '../../shared/not-enough';
@@ -38,6 +38,7 @@ export default class MapPage {
       high: b.expPerHour?.high ?? 0,
       players: b.players,
       hours: b.hours,
+      approximate: b.expApproximate,
     })),
   );
 
@@ -59,7 +60,10 @@ export default class MapPage {
     return best;
   });
 
-  protected readonly f = { compact, hours, levelBand, mesos, oneIn, perHour, restsOn, share, spreadRange };
+  /** Some band's EXP is mostly from the bar's percentage: the note under the chart says what "≈" means. */
+  protected readonly anyApproximate = computed(() => (this.map.value()?.byLevel ?? []).some((b) => b.expPerHour && b.expApproximate));
+
+  protected readonly f = { approx, compact, hours, levelBand, mesos, oneIn, perHour, restsOn, share, spreadRange };
 
   constructor() {
     pageTitle(() => this.map.value()?.name ?? null);
