@@ -324,7 +324,7 @@ public sealed class TrackerEngine
         if (statusCopy is not null && _lastReading?.HasExp == true)
         {
             await Characters.LookAsync(statusCopy, _layout.RelativeTo(statusArea), view, statusArea.Y, area => Copy(view, full, area), now);
-            await Jobs.LookAsync(statusCopy, _layout.RelativeTo(statusArea), Characters.Fingerprint, _lastReading?.Level?.Level, now);
+            await Jobs.LookAsync(statusCopy, _layout.RelativeTo(statusArea), Characters.Fingerprint, now);
         }
 
         // Pickup log.

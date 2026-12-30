@@ -100,51 +100,143 @@ public class JobReaderTests
         Assert.NotNull(JobReader.Find(frame, layout));
     }
 
-    [Fact]
-    public async Task A_line_read_twice_is_known_by_its_picture_after()
+    private static readonly DateTimeOffset T = new(2026, 12, 30, 20, 0, 0, TimeSpan.Zero);
+
+    private static string NameOf(Frame frame, StatusBarLayout layout) => CharacterNameReader.Read(frame, layout)!.Fingerprint;
+
+    private static (JobWatch Watch, List<JobReading> Reads) Watch()
     {
         var watch = new JobWatch(Ocr);
         var reads = new List<JobReading>();
-        watch.Read += (_, r) => reads.Add(r);
+        watch.Read += reads.Add;
+        return (watch, reads);
+    }
+
+    [Fact]
+    public async Task Two_agreeing_reads_make_it_confident_then_only_the_picture_is_compared()
+    {
+        var (watch, reads) = Watch();
         var (frame, layout) = StatusBar("Fighter");
-        var character = CharacterNameReader.Read(frame, layout)!.Fingerprint;
-        var t = new DateTimeOffset(2026, 12, 30, 20, 0, 0, TimeSpan.Zero);
+        var name = NameOf(frame, layout);
 
-        await watch.LookAsync(frame, layout, character, 39, t);
-        await watch.LookAsync(frame, layout, character, 39, t.AddSeconds(1)); // too soon: not looked at
-        await watch.LookAsync(frame, layout, character, 39, t.AddSeconds(3));
+        await watch.LookAsync(frame, layout, name, T);
+        await watch.LookAsync(frame, layout, name, T.AddSeconds(1)); // too soon
+        await watch.LookAsync(frame, layout, name, T.AddSeconds(3));
         Assert.Equal(2, watch.OcrReads);
-        for (var s = 6; s <= 60; s += 3) await watch.LookAsync(frame, layout, character, 39, t.AddSeconds(s));
-        Assert.Equal(2, watch.OcrReads); // known by its picture: no more OCR
-        Assert.All(reads, r => Assert.Equal("fighter", r.Key));
-        Assert.Equal("", reads[^1].Text);
-        Assert.Contains("known by its picture", watch.State);
+        Assert.Equal("fighter", watch.JobOf(name));
+        Assert.All(reads, r => Assert.Equal(("fighter", name), (r.Key, r.Name)));
 
-        // A level-up and a job advancement: the new line is read again soon.
-        var (advanced, _) = StatusBar("Crusader", level: "70");
-        await watch.LookAsync(advanced, layout, character, 70, t.AddSeconds(63));
+        // Twenty-five minutes: a look every 30 seconds, no OCR while the line's picture is unchanged.
+        var looks = watch.Looks;
+        for (var s = 10; s <= 25 * 60; s += 5) await watch.LookAsync(frame, layout, name, T.AddSeconds(s));
+        Assert.Equal(2, watch.OcrReads);
+        Assert.InRange(watch.Looks - looks, 48, 51);
+        Assert.Contains("unchanged", watch.State);
+
+        // The safety read, at most every 30 minutes.
+        await watch.LookAsync(frame, layout, name, T.AddMinutes(31));
         Assert.Equal(3, watch.OcrReads);
-        Assert.Equal("crusader", reads[^1].Key);
-        await watch.LookAsync(advanced, layout, character, 70, t.AddSeconds(66));
-        await watch.LookAsync(advanced, layout, character, 70, t.AddSeconds(69));
-        Assert.Equal(4, watch.OcrReads);
+        Assert.Equal("fighter", watch.JobOf(name));
+    }
 
-        // Without a character in the status bar, nothing is read.
-        var none = new JobWatch(Ocr);
-        await none.LookAsync(frame, layout, null, 39, t);
-        Assert.Equal(0, none.OcrReads);
+    [Fact]
+    public async Task A_changed_picture_of_the_line_is_read_again()
+    {
+        var (watch, reads) = Watch();
+        var (frame, layout) = StatusBar("Swordsman", level: "29");
+        var name = NameOf(frame, layout);
+        await watch.LookAsync(frame, layout, name, T);
+        await watch.LookAsync(frame, layout, name, T.AddSeconds(3));
+        Assert.Equal("swordsman", watch.JobOf(name));
+
+        // The advancement, some time after reaching level 30: the line looks different, so it is read, twice, and is the new job.
+        var (advanced, _) = StatusBar("Fighter", level: "31");
+        await watch.LookAsync(advanced, layout, name, T.AddMinutes(10));
+        Assert.Equal(3, watch.OcrReads);
+        Assert.Null(watch.JobOf(name)); // read once: not confident yet
+        await watch.LookAsync(advanced, layout, name, T.AddMinutes(10).AddSeconds(3));
+        Assert.Equal(4, watch.OcrReads);
+        Assert.Equal("fighter", watch.JobOf(name));
+        Assert.Equal(["swordsman", "swordsman", "fighter", "fighter"], reads.Select(r => r.Key));
+    }
+
+    [Fact]
+    public async Task A_character_switch_reads_the_new_ones_job_and_the_old_one_keeps_its_own()
+    {
+        var (watch, reads) = Watch();
+        var (a, layout) = StatusBar("Fighter", name: "Synthname");
+        var (b, _) = StatusBar("Cleric", name: "Otherwisename");
+        string nameA = NameOf(a, layout), nameB = NameOf(b, layout);
+        Assert.False(StatusName.Same(nameA, nameB));
+        var book = new MapleTracker.Core.Characters.CharacterBook(StatusName.Same, Path.GetTempPath());
+        book.Seen(nameA, null, T);
+        watch.Read += r => book.JobRead(r.Name!, r.Key);
+
+        await watch.LookAsync(a, layout, nameA, T);
+        await watch.LookAsync(a, layout, nameA, T.AddSeconds(3));
+        Assert.Equal("fighter", book.CurrentJob);
+
+        // Mid-session the player logs in another character: the next frame is looked at at once (no 30-second wait).
+        book.Seen(nameB, null, T.AddMinutes(5));
+        await watch.LookAsync(b, layout, nameB, T.AddMinutes(5));
+        await watch.LookAsync(b, layout, nameB, T.AddMinutes(5).AddSeconds(3));
+        Assert.Equal(4, watch.OcrReads);
+        Assert.Equal("cleric", book.CurrentJob);
+        Assert.Equal("fighter", book.ByFingerprint(nameA)!.Job);
+        Assert.Equal(("fighter", "cleric"), (watch.JobOf(nameA), watch.JobOf(nameB)));
+
+        // And back: A's line is the one confident for A, so no OCR.
+        await watch.LookAsync(a, layout, nameA, T.AddMinutes(9));
+        Assert.Equal(4, watch.OcrReads);
+        Assert.All(reads, r => Assert.Equal(r.Key == "fighter" ? nameA : nameB, r.Name));
+    }
+
+    [Fact]
+    public async Task A_read_whose_frame_shows_another_name_never_lands_on_the_current_one()
+    {
+        var (watch, reads) = Watch();
+        var (a, layout) = StatusBar("Fighter", name: "Synthname");
+        var (b, _) = StatusBar("Cleric", name: "Otherwisename");
+        string nameA = NameOf(a, layout), nameB = NameOf(b, layout);
+        var book = new MapleTracker.Core.Characters.CharacterBook(StatusName.Same, Path.GetTempPath());
+        book.Seen(nameB, null, T);
+        book.Seen(nameA, null, T); // A is current as far as the app knows
+        watch.Read += r => book.JobRead(r.Name!, r.Key);
+
+        // The character watch still says A, but the frames already show B.
+        await watch.LookAsync(b, layout, nameA, T);
+        await watch.LookAsync(b, layout, nameA, T.AddSeconds(3));
+        Assert.All(reads, r => Assert.Equal(nameB, r.Name));
+        Assert.Null(book.CurrentJob); // A's job is untouched
+        Assert.Equal("cleric", book.ByFingerprint(nameB)!.Job);
+
+        // Two reads under two different names never make a job.
+        var (watch2, _) = Watch();
+        await watch2.LookAsync(a, layout, nameA, T);
+        await watch2.LookAsync(b, layout, nameB, T.AddSeconds(3));
+        Assert.Null(watch2.JobOf(nameA));
+        Assert.Null(watch2.JobOf(nameB));
+    }
+
+    [Fact]
+    public async Task Without_a_name_in_the_frame_nothing_is_read()
+    {
+        var (watch, reads) = Watch();
+        var (frame, layout) = StatusBar("Fighter", name: "");
+        for (var s = 0; s < 60; s += 3) await watch.LookAsync(frame, layout, "some-name", T.AddSeconds(s));
+        Assert.Equal(0, watch.OcrReads);
+        Assert.Empty(reads);
     }
 
     [Fact]
     public async Task An_unknown_line_is_read_rarely()
     {
-        var watch = new JobWatch(Ocr);
+        var (watch, _) = Watch();
         var (frame, layout) = StatusBar("Gardener");
-        var character = CharacterNameReader.Read(frame, layout)!.Fingerprint;
-        var t = new DateTimeOffset(2026, 12, 30, 20, 0, 0, TimeSpan.Zero);
-        for (var s = 0; s < 110; s += 3) await watch.LookAsync(frame, layout, character, 39, t.AddSeconds(s));
-        Assert.Equal(4, watch.OcrReads); // the reads at the start, then none until two minutes have passed
-        await watch.LookAsync(frame, layout, character, 39, t.AddMinutes(3));
+        var name = NameOf(frame, layout);
+        for (var s = 0; s < 240; s += 3) await watch.LookAsync(frame, layout, name, T.AddSeconds(s));
+        Assert.Equal(4, watch.OcrReads); // a few tries at the start, then one every five minutes
+        await watch.LookAsync(frame, layout, name, T.AddMinutes(6));
         Assert.Equal(5, watch.OcrReads);
     }
 

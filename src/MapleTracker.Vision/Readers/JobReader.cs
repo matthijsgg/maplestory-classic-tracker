@@ -26,9 +26,14 @@ public sealed record JobLine(PixelRect Area, float[] Luminance)
 /// <param name="Key">The job (<see cref="JobNames"/>); null when none was read.</param>
 /// <param name="Text">What the OCR read on the line ("" when it wasn't read). Only the job's line: never the name's.</param>
 /// <param name="Why">Why there is no job; null with one.</param>
-public sealed record JobReading(string? Key, string Text, string? Why)
+/// <param name="Name">
+/// The fingerprint of the name under the job in the <b>same frame</b> (<see cref="StatusName.Fingerprint"/>): whose job it is. Null when
+/// read without one (<see cref="JobReader.ReadAsync(TextFinder, Frame, StatusBarLayout)"/>); <see cref="JobWatch"/> never reports a
+/// reading without it.
+/// </param>
+public sealed record JobReading(string? Key, string Text, string? Why, string? Name = null)
 {
-    public override string ToString() => Key ?? $"no job ({Why})";
+    public override string ToString() => Key ?? $"no job ({Why})"; // never the name
 }
 
 /// <summary>
@@ -104,93 +109,141 @@ public static class JobReader
 }
 
 /// <summary>
-/// Keeps reading the job, rarely. The line's picture is looked at every few seconds (no OCR: the name reader finds the same lines then);
-/// a picture already read twice as one job is that job. A new picture is read by OCR at the start, when another character is in the
-/// status bar, after a level-up (a job advancement follows one) and otherwise at most every <see cref="OcrEvery"/>.
+/// Keeps the job of each character known, reading it as rarely as it changes: only at a job advancement (levels 10, 30, 70, any time
+/// after reaching them).
+/// <list type="bullet">
+/// <item>Every reading is bound to the name in the <b>same frame</b> (<see cref="JobReading.Name"/>): players switch characters while the
+/// app runs, and the new one may have another job. A frame whose name can't be found gives no reading.</item>
+/// <item>A job is confident once OCR reads it the same twice for the same name and the same picture of the line. That is done at the
+/// start and when another name is in the status bar (or a known name with another job line), a few seconds apart.</item>
+/// <item>After that there is no regular OCR: every <see cref="CheckEvery"/> the line's picture is compared with the confident one for
+/// that name (pixels only); OCR again only when it differs (an advancement), and as a safety at most every <see cref="SafetyEvery"/>.</item>
+/// </list>
 /// </summary>
 public sealed class JobWatch(TextFinder ocr)
 {
-    private static readonly TimeSpan LookEvery = TimeSpan.FromSeconds(3);
-    private static readonly TimeSpan OcrEvery = TimeSpan.FromMinutes(2);
+    /// <summary>While a name's job isn't confident yet: the time between OCR reads.</summary>
+    public static readonly TimeSpan TryEvery = TimeSpan.FromSeconds(3);
 
-    /// <summary>OCR reads after a start, a new character or a level-up, before waiting for <see cref="OcrEvery"/> again.</summary>
-    private const int ReadsWhenDue = 4;
+    /// <summary>A line that keeps reading as no job ("Gardener", covered): after <see cref="QuickTries"/> tries, this long between reads.</summary>
+    public static readonly TimeSpan SlowTryEvery = TimeSpan.FromMinutes(5);
 
-    private const int MaxKnown = 16;
+    private const int QuickTries = 4;
 
-    private readonly List<(string Fingerprint, string Key)> _known = [];
-    private (string Fingerprint, string Key)? _once; // read as this job once; a second read the same makes it known
-    private DateTimeOffset _lastLook = DateTimeOffset.MinValue, _lastOcr = DateTimeOffset.MinValue;
-    private string? _character;
-    private int? _level;
-    private int _due = ReadsWhenDue;
+    /// <summary>Once confident: how often the line's picture is compared (no OCR).</summary>
+    public static readonly TimeSpan CheckEvery = TimeSpan.FromSeconds(30);
 
-    /// <summary>
-    /// The job was read for the character with this (name) fingerprint: by OCR, or known by its picture (then <see cref="JobReading.Text"/>
-    /// is ""). Raised on the engine's thread, also when it reads no job.
-    /// </summary>
-    public event Action<string, JobReading>? Read;
+    /// <summary>Once confident and unchanged: an OCR read at most this often, in case the picture comparison missed something.</summary>
+    public static readonly TimeSpan SafetyEvery = TimeSpan.FromMinutes(30);
+
+    private const int MaxNames = 16;
+
+    /// <summary>Per name (fingerprint): the confident job and its line's picture, and a first read waiting for a second.</summary>
+    private sealed class Known(string name)
+    {
+        public string Name { get; } = name;
+        public string? Key;
+        public string? Picture;
+        public (string Key, string Picture)? Pending;
+        public DateTimeOffset LastOcr = DateTimeOffset.MinValue, NextTry = DateTimeOffset.MinValue;
+        public int Failures;
+        public bool Confident => Key is not null && Pending is null;
+    }
+
+    private readonly List<Known> _names = [];
+    private Known? _current; // the name of the last frame looked at
+    private string? _hint; // the name the character watch last gave
+    private DateTimeOffset _lastLook = DateTimeOffset.MinValue;
+
+    /// <summary>The job's line was read by OCR (also when it gave no job). Always with <see cref="JobReading.Name"/>. Raised on the engine's thread.</summary>
+    public event Action<JobReading>? Read;
 
     /// <summary>OCR reads so far (diagnostics, tests).</summary>
     public int OcrReads { get; private set; }
 
-    /// <summary>What it is doing, for the diagnostics log.</summary>
+    /// <summary>Looks at a frame (pixels only, no OCR) so far.</summary>
+    public int Looks { get; private set; }
+
+    /// <summary>What it is doing, for the diagnostics log (never the name).</summary>
     public string State { get; private set; } = "no job read";
 
+    /// <summary>The confident job of the character with this name fingerprint in this run; null when not (yet) confident.</summary>
+    public string? JobOf(string name) => _names.FirstOrDefault(k => StatusName.Same(k.Name, name)) is { Confident: true } k ? k.Key : null;
+
     /// <param name="status">A copy of the status bar, as <paramref name="layout"/> describes it.</param>
-    /// <param name="character">The fingerprint of the character's name now (<see cref="CharacterWatch.Fingerprint"/>); null: none yet.</param>
-    /// <param name="level">The level as read now; a higher one than before is a level-up.</param>
-    public async Task LookAsync(Frame status, StatusBarLayout layout, string? character, int? level, DateTimeOffset now)
+    /// <param name="nameNow">
+    /// The name the character watch sees now (<see cref="CharacterWatch.Fingerprint"/>), only as a hint that the character changed, so the
+    /// next frame is looked at at once. Whose job is read always comes from the frame itself.
+    /// </param>
+    public async Task LookAsync(Frame status, StatusBarLayout layout, string? nameNow, DateTimeOffset now)
     {
-        if (character is null) return;
-        if (_character is null || !StatusName.Same(_character, character)) (_character, _due) = (character, ReadsWhenDue);
-        if (level is { } l)
-        {
-            if (_level is { } before && l > before) _due = ReadsWhenDue;
-            _level = l;
-        }
-        if (now - _lastLook < LookEvery) return;
+        var switched = nameNow is not null && (_hint is null || !StatusName.Same(_hint, nameNow));
+        if (switched) _hint = nameNow;
+        var wait = _current is { Confident: true } ? CheckEvery : TryEvery;
+        if (!switched && now - _lastLook < wait) return;
         _lastLook = now;
+        Looks++;
 
         var why = "";
+        if (CharacterNameReader.Read(status, layout, w => why = w) is not { } name)
+        {
+            State = $"no name in this frame ({why}): no job read";
+            return;
+        }
+        var known = Find(name.Fingerprint);
+        _current = known;
         if (JobReader.Find(status, layout, w => why = w) is not { } line)
         {
             State = $"no job line ({why})";
             return;
         }
-        var fingerprint = line.Fingerprint;
-        if (_known.FirstOrDefault(k => JobLine.Same(k.Fingerprint, fingerprint)) is { Key: { } known })
+        var picture = line.Fingerprint;
+        bool read;
+        if (known.Pending is not null) read = now >= known.NextTry; // confirming a read: the second one soon
+        else if (known.Key is not null && known.Picture is not null && JobLine.Same(known.Picture, picture))
         {
-            _due = 0;
-            State = $"{known}, known by its picture";
-            Read?.Invoke(_character, new JobReading(known, "", null));
+            read = now - known.LastOcr >= SafetyEvery;
+            if (!read) State = $"{known.Key}, the line unchanged";
+        }
+        else if (known.Key is not null) read = true; // the line changed: an advancement (or another character's line)
+        else read = now >= known.NextTry;
+        if (!read)
+        {
+            if (known.Key is null) State = "a job line not read yet, waiting";
             return;
         }
-        if (_due <= 0 && now - _lastOcr < OcrEvery)
-        {
-            State = "a job line not read yet, waiting";
-            return;
-        }
-        var wasDue = _due > 0;
-        if (wasDue) _due--;
-        _lastOcr = now;
+
+        known.LastOcr = now;
         OcrReads++;
-        var reading = await JobReader.ReadAsync(ocr, status, line);
-        State = reading.ToString();
+        var reading = await JobReader.ReadAsync(ocr, status, line) with { Name = known.Name };
         if (reading.Key is { } key)
         {
-            if (_once is { } once && once.Key == key && JobLine.Same(once.Fingerprint, fingerprint))
-            {
-                _known.Add((fingerprint, key));
-                if (_known.Count > MaxKnown) _known.RemoveAt(0);
-                (_once, _due) = (null, 0);
-            }
+            known.Failures = 0;
+            if (known.Pending is { } p && p.Key == key && JobLine.Same(p.Picture, picture))
+                (known.Key, known.Picture, known.Pending) = (key, picture, null); // twice the same: confident
+            else if (known.Pending is null && known.Key == key && known.Picture is not null && JobLine.Same(known.Picture, picture))
+                known.LastOcr = now; // the safety read agrees
             else
-            {
-                _once = (fingerprint, key);
-                if (!wasDue) _due = 1; // read it once more soon, to know it by its picture from then on
-            }
+                known.Pending = (key, picture);
+            known.NextTry = now + TryEvery;
+            State = known.Confident ? $"{key}, confident" : $"{key}, read once";
         }
-        Read?.Invoke(_character, reading);
+        else
+        {
+            known.Failures++;
+            known.Pending = null;
+            known.NextTry = now + (known.Failures < QuickTries ? TryEvery : SlowTryEvery);
+            State = reading.ToString();
+        }
+        Read?.Invoke(reading);
+    }
+
+    private Known Find(string name)
+    {
+        if (_names.FirstOrDefault(k => StatusName.Same(k.Name, name)) is { } known) return known;
+        known = new Known(name);
+        _names.Add(known);
+        if (_names.Count > MaxNames) _names.RemoveAt(0);
+        return known;
     }
 }

@@ -132,10 +132,12 @@ version, the small download for installed copies. Tags must be plain versions (`
   every level-up it sees, and if the EXP needed for your level doesn't match what it saw before (you levelled while
   it wasn't running), it asks you to check it. From level 55 it also asks when the level read is neither the one it
   knew nor the next: some digits aren't confirmed yet, and there EXP depends on the level.
-- **Your job** ("Fighter") is read from the status bar, the line above your character's name, at the start, after a level-up
-  and now and then (a line read before is known again by its picture, without reading it). It counts once it is read the same
-  twice; text that is no job's name is never guessed. Shown per character in Settings → Display → *Your characters*, kept in
-  `characters.json`. The name under it is never read for this.
+- **Your job** ("Fighter") is read from the status bar, the line above your character's name, at the start and when another
+  character logs in. It counts once it is read the same twice, each time with the same name under it in the same picture, so
+  switching characters mid-session never gives one the other's job. After that the line is only compared by its picture every
+  30 seconds and read again when it changes (a job advancement), or at most every 30 minutes to be sure. Text that is no
+  job's name is never guessed. Shown per character in Settings → Display → *Your characters*, kept in `characters.json`.
+  The name under it is never read for this, only recognised by its picture.
   *Keep each map's stats per level* (on by default) gives a map a separate line for each level played there; off, one line per map per session.
 - **From about level 57** (when a level needs 1M EXP or more) the game's EXP bar shows only a percentage. EXP is then that
   percentage of what your level needs (NiaDB's EXP table), refined by the EXP messages in between, and marked "≈"

@@ -402,7 +402,11 @@ internal sealed class TrackerApp : Application
         _engine = engine;
         engine.Suspended = _overlay.EditMode;
         WatchCharacters(engine.Characters);
-        engine.Jobs.Read += (character, reading) => _characters.JobRead(character, reading.Key); // the book is safe from any thread
+        // A reading is the job of the name in its own frame, never of whoever the app thinks is playing. The book is safe from any thread.
+        engine.Jobs.Read += reading =>
+        {
+            if (reading.Name is { } name) _characters.JobRead(name, reading.Key);
+        };
         engine.SlotIcons = new Vision.Readers.SlotIconSource(() => _gameData);
         // Every name is drawn and compared, so the pixels say which is closest; one not expected where the character is
         // (DropVocabulary) is taken only when it fits for sure.
