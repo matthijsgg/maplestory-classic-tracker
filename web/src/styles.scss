@@ -192,7 +192,8 @@ main > :not(router-outlet) > .note:first-child {
 
 select,
 input[type='search'],
-input[type='text'] {
+input[type='text'],
+input[type='number'] {
   font: inherit;
   font-size: 1rem;
   color: var(--text);

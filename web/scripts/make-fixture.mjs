@@ -21,6 +21,23 @@ const OUT = join(FIXTURE, 'data', 'v1');
 const IMG = join(FIXTURE, 'img');
 const MARKER = '.fixture';
 
+/**
+ * EXP from each level to the next, levels 1–99: a copy of src/MapleTracker.Core/Tracking/ExpTable.cs (meta.expTable,
+ * CONTRACT §4.1). The aggregator writes it from Core itself.
+ */
+const EXP_TABLE = [
+  15, 34, 57, 92, 135, 372, 560, 840, 1242, 1716,
+  2360, 3216, 4200, 5460, 7050, 8840, 11040, 13716, 16680, 20216,
+  24402, 28980, 34320, 40512, 47216, 54900, 63666, 73080, 83720, 95700,
+  108480, 122760, 138666, 155540, 174216, 194832, 216600, 240500, 266682, 294216,
+  324240, 356916, 391160, 428280, 468450, 510420, 555680, 604416, 655200, 709716,
+  748608, 789631, 832902, 878545, 926689, 977471, 1031036, 1087536, 1147132, 1209994,
+  1276301, 1346242, 1420016, 1497832, 1579913, 1666492, 1757815, 1854143, 1955750, 2062925,
+  2175973, 2295216, 2420993, 2553663, 2693603, 2841212, 2996910, 3161140, 3334370, 3517093,
+  3709829, 3913127, 4127566, 4353756, 4592341, 4844001, 5109452, 5389449, 5684790, 11938059,
+  25069923, 52646838, 110558359, 232172553, 487562361, 1023880958, 2150150011, 4515315023, 9482161548,
+];
+
 /** public/data and public/img become the fixture's, whatever was there. */
 function copyIntoPublic() {
   for (const sub of ['data', 'img']) {
@@ -342,6 +359,7 @@ files['meta.json'] = {
   levelBands: usedBands,
   jobs: usedJobs.map(({ key, name, group, tier }) => ({ key, name, group, tier })),
   groups: groups.filter((g) => usedJobs.some((j) => j.group === g.key)),
+  expTable: EXP_TABLE,
 };
 
 files['training.json'] = {
@@ -360,7 +378,24 @@ for (const map of mapDefs) {
     .map((r) => ({
       levelBand: r.levelBand, players: r.players, hours: r.hours,
       expPerHour: r.expPerHour, expApproximate: r.expApproximate, killsPerHour: r.killsPerHour, profitPerHour: r.profitPerHour,
+      potionCostPerHour: r.potionCostPerHour,
     }));
+  // Party against solo (CONTRACT §4.3): per band with both, party median ÷ solo median, weighted by party hours.
+  const pairs = map.bands
+    .map((band) => {
+      const find = (party) => rows.find((r) => r.map === map.key && r.levelBand === band && r.job === 'all' && r.party === party);
+      return { band, party: find('party'), solo: find('solo') };
+    })
+    .filter((x) => x.party?.expPerHour && x.solo?.expPerHour);
+  const partyHours = pairs.reduce((t, x) => t + x.party.hours, 0);
+  const party = pairs.length
+    ? {
+        ratio: sig(pairs.reduce((t, x) => t + (x.party.hours * x.party.expPerHour.median) / x.solo.expPerHour.median, 0) / partyHours, 2),
+        players: Math.max(...pairs.map((x) => x.party.players)),
+        hours: r1(partyHours),
+        levelBands: pairs.map((x) => x.band),
+      }
+    : null;
   const byJob = [];
   for (const j of jobs) {
     const cells = allCells.filter((c) => c.map === map.key && c.party === 'solo' && c.job === j.key);
@@ -395,6 +430,7 @@ for (const map of mapDefs) {
     }),
     byLevel,
     byJob,
+    party,
     drops,
   };
 }

@@ -1,0 +1,211 @@
+<div class="page-head">
+  @if (q(); as q) {
+    <h1>How do I get from level {{ q.from }} to {{ q.to }} fastest?</h1>
+  } @else {
+    <h1>How do I level up fastest?</h1>
+  }
+  <p class="lede">
+    The best map for each stretch of levels, and how long each takes a typical player.
+  </p>
+</div>
+
+@if (meta.error() || training.error()) {
+  <p class="note">The data files could not be loaded. Try again later.</p>
+} @else if (q(); as q) {
+  <form class="filters" (submit)="$event.preventDefault()" aria-label="Filters">
+    <fieldset class="field plain levels">
+      <legend>Levels</legend>
+      <div class="pair">
+        <select aria-label="From level" (change)="setFrom($event, 'from')">
+          @for (l of fromLevels(); track l) {
+            <option [value]="l" [selected]="l === q.from">{{ l }}</option>
+          }
+        </select>
+        <span aria-hidden="true">to</span>
+        <select aria-label="To level" (change)="setFrom($event, 'to')">
+          @for (l of toLevels(); track l) {
+            <option [value]="l" [selected]="l === q.to">{{ l }}</option>
+          }
+        </select>
+      </div>
+    </fieldset>
+    <label class="field">
+      Class
+      <select (change)="setFrom($event, 'job')">
+        <option value="all" [selected]="q.job === 'all'">All classes</option>
+        @for (j of classOptions().loose; track j.key) {
+          <option [value]="j.key" [selected]="q.job === j.key">{{ j.name }}</option>
+        }
+        @for (g of classOptions().groups; track g.key) {
+          <optgroup [label]="g.name">
+            <option [value]="g.key" [selected]="q.job === g.key">
+              All {{ g.name.toLowerCase() }}
+            </option>
+            @for (j of g.jobs; track j.key) {
+              <option [value]="j.key" [selected]="q.job === j.key">{{ j.name }}</option>
+            }
+          </optgroup>
+        }
+      </select>
+    </label>
+    <fieldset class="field plain">
+      <legend>Playing</legend>
+      <div class="segmented">
+        <label
+          ><input
+            type="radio"
+            name="party"
+            value="solo"
+            [checked]="q.party === 'solo'"
+            (change)="set({ party: 'solo' })"
+          />Solo</label
+        >
+        <label
+          ><input
+            type="radio"
+            name="party"
+            value="party"
+            [checked]="q.party === 'party'"
+            (change)="set({ party: 'party' })"
+          />In a party</label
+        >
+      </div>
+    </fieldset>
+  </form>
+
+  @if (training.value()) {
+    @if (!route()) {
+      <app-not-enough what="This data has no EXP table yet, so there is no route to work out." />
+    } @else if (route(); as r) {
+      @if (r.levelsWithData) {
+        <div class="card headline">
+          <p class="figure">
+            <span class="big">≈ {{ duration(r.hours) }}</span>
+            @if (r.complete) {
+              <span class="what">from level {{ q.from }} to {{ q.to }}</span>
+            } @else {
+              <span class="what">for the levels we have data on</span>
+            }
+          </p>
+          <p class="small muted">
+            Time spent training for a typical player ({{ jobName(q.job) }},
+            {{ q.party === 'solo' ? 'solo' : 'in a party' }}).
+            @if (!r.complete) {
+              Levels without enough data ({{ r.levelsWithout }} of {{ q.to - q.from }}) are not
+              counted.
+            }
+          </p>
+          <app-route-bar [steps]="withData()" [names]="names()" [thinBelow]="thinPlayers" />
+        </div>
+
+        <div class="table-wrap">
+          <table class="data route">
+            <caption class="visually-hidden">
+              Route from level
+              {{
+                q.from
+              }}
+              to
+              {{
+                q.to
+              }},
+              {{
+                jobName(q.job)
+              }},
+              {{
+                q.party
+              }}: the best map for each stretch of levels
+            </caption>
+            <thead>
+              <tr>
+                <th scope="col">Levels</th>
+                <th scope="col">Train at</th>
+                <th scope="col" class="num wide-only">EXP an hour</th>
+                <th scope="col" class="num">Time</th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (s of r.steps; track s.from) {
+                @if (s.map; as m) {
+                  <tr [class.thin]="s.playersLow < thinPlayers">
+                    <td class="lv"><app-lv [level]="levels(s)" /></td>
+                    <td class="name">
+                      <a [routerLink]="['/maps', m]">{{ mapName(m) }}</a>
+                      <span class="sub">
+                        {{ street(m) }}
+                        @if (s.source !== q.job) {
+                          ·
+                          <span class="fallback"
+                            >from all
+                            {{ s.source === 'all' ? 'classes' : sourceLabel(s.source) }}</span
+                          >
+                        }
+                      </span>
+                      <span class="sub narrow"
+                        >{{ expText(s) }} EXP an hour · {{ players(s) }}</span
+                      >
+                    </td>
+                    <td class="num wide-only">
+                      {{ expText(s) }}
+                      <span class="sub">{{ players(s) }}</span>
+                    </td>
+                    <td class="num time">{{ timeText(s) }}</td>
+                  </tr>
+                } @else {
+                  <tr class="gap">
+                    <td class="lv"><app-lv [level]="levels(s)" /></td>
+                    <td colspan="3">
+                      <app-not-enough [inline]="true" />
+                      <span class="sub"
+                        >No map has 3 players on 2 days at these levels{{
+                          q.party === 'party' ? ' in a party' : ''
+                        }}; not counted in the time.</span
+                      >
+                    </td>
+                  </tr>
+                }
+              }
+            </tbody>
+          </table>
+        </div>
+        <p class="small muted after">
+          Time: the EXP each level needs ÷ the map's EXP an hour for a typical player (the median),
+          events left out; walking, shopping and deaths are not in it. Grey: fewer than
+          {{ thinPlayers }} players.
+        </p>
+        @if (anyFallback()) {
+          <p class="small muted after">
+            <i>From all classes</i> (or all of a group): too few players of your class shared those
+            levels, so the map and its EXP are everyone's.
+          </p>
+        }
+        @if (anyApproximate()) {
+          <p class="small muted after">
+            ≈ From level 57 the EXP bar shows only a percentage, so EXP there is worked out from it.
+          </p>
+        }
+      } @else {
+        <app-not-enough
+          [what]="
+            'No map has enough players between level ' +
+            q.from +
+            ' and ' +
+            q.to +
+            (q.party === 'party' ? ' in a party' : '') +
+            ' yet.'
+          "
+        >
+          @if (suggestions().length) {
+            <p class="try">
+              Try
+              @for (s of suggestions(); track s.label; let last = $last) {
+                <button type="button" class="linkish" (click)="set(s.change)">
+                  {{ s.label }}</button>{{ last ? '.' : ' or ' }}
+              }
+            </p>
+          }
+        </app-not-enough>
+      }
+    }
+  }
+}
