@@ -16,7 +16,7 @@ the app sends nothing yet.
 | # | Question | Decision | By |
 |---|---|---|---|
 | 1 | Whose pool? | **Our own** (Cloudflare Worker + D1). Leafline can be offered our totals later. | owner, 2026-12-30 |
-| 2 | How does the tracker know the class? | **Read from the screen** (stat window). Until that reader exists, uploads carry `job: null` and count only under "all classes". | owner |
+| 2 | How does the tracker know the class? | **Read from the screen**: the status bar shows it above the character's name (seen: "Fighter", "Swordsman"), so no stat window is needed. Until that reader is wired in, uploads carry `job: null` and count only under "all classes". | owner |
 | 3 | Licence of the shared totals | **CC BY 4.0**, shown before opting in. | owner |
 | 4 | Website | **Angular** (newest stable: 22.3), public at a URL. | owner |
 | 5 | Database | **Cloudflare D1** on the Workers Free plan (section 6). | research, see 6 |
@@ -26,13 +26,11 @@ the app sends nothing yet.
 
 ### Questions still open (none blocks building against the dummy data)
 
-1. **Cloudflare account**: the owner makes a free account and a Worker name. The site's URL follows from it
-   (`<name>.<account>.workers.dev`, or a custom domain, about €10 a year).
-2. **Icons**: may the site show monster and item pictures? They are Nexon's art, fetched from maplestory.io. Suggested: the
-   aggregator fetches each one once per game build and serves it from our own site, so players never load maplestory.io.
-   Until decided, the site shows no pictures.
-3. **Stat-window screenshot**: the class reader needs one (1920×1080 stretched, and 1366×768 if possible), and the job
-   names as Classic World writes them (e.g. "Spearman", "Ice/Lightning Wizard").
+1. **Cloudflare account**: not yet; the owner runs everything on localhost while testing (2026-12-30). At deploy: a free
+   account and a Worker name; the URL follows from it (`<name>.<account>.workers.dev`, or a custom domain).
+2. **Icons**: decided 2026-12-30: **the site may show monster and item art.** The aggregator fetches each icon once per game
+   build and serves it from our own site (`/img/mob/{id}.png`, `/img/item/{id}.png`), so players never load maplestory.io.
+3. **Job names** beyond Swordsman and Fighter are to be confirmed on real frames as players reach them (contract §7).
 4. **Who reviews held data** (a player whose numbers are far from everyone else's)? Suggested: the owner, from a list the
    aggregator writes; until then held data is simply left out.
 5. **Is the repository public?** GitHub Actions is free without limits for public repositories; a private one gets
@@ -109,7 +107,7 @@ one POST path, one DELETE path and one GET path.
 | Dummy data + aggregation | `tools/MapleTracker.Aggregate/` | C# (.NET 10), reuses Core | agent B |
 | Website | `web/` | Angular 22 | agent C |
 | App: opt-in, preview, queue, upload | `src/MapleTracker.Core/Sharing/Pool/`, `Network/`, App settings page | C# | agent D |
-| App: class reader | `src/MapleTracker.Vision/Readers/` | C# | later, needs screenshots |
+| App: class reader | `src/MapleTracker.Vision/Readers/` | C# | agent E |
 | Deploy pipeline | `.github/workflows/` | YAML | after the owner's Cloudflare account |
 
 ---
@@ -278,7 +276,7 @@ once the local pipeline runs end to end.
 | 0 | This plan and the contract | done |
 | 1 | Layers A–D against the local stack and dummy data; end-to-end run | building |
 | 2 | Deploy: Cloudflare account, Worker + D1 + site live, daily GitHub Action, `AllowedHosts` + README promise updated, release with opt-in | owner's Cloudflare account, decision on icons |
-| 3 | Class reader from the stat window; app downloads shared drop rates; leveling route, meso farming, potion pages | stat-window screenshot |
+| 3 | App downloads shared drop rates; leveling route, meso farming, potion pages | data volume |
 | 4 | Archive to R2 and incremental export; review list for held installs; offer totals to leafline | data volume |
 
 ## 11. Risks
