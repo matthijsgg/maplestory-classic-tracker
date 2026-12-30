@@ -1,1 +1,340 @@
-/* You can add global styles to this file, and also import other style files */
+// Site-wide look. Colours are the dataviz reference palette (light and dark steps of the same ramps); the charts use
+// only series slot 1 (blue) and its wash, so no categorical palette has to be validated beyond the default.
+
+:root {
+  color-scheme: light;
+  --page: #f9f9f9;
+  --surface: #ffffff;
+  --text: #191919;
+  --text-2: #5c5c5c; // secondary ink, a step darker than #666 for small text on the page plane
+  --grid: #e7e7e7;
+  --axis: #c2c2c2;
+  --border: rgba(11, 11, 11, 0.1);
+  --link: #1757ac;
+  --focus: #257de0;
+  --series: #257de0; // categorical slot 1
+  --band: rgba(37, 125, 224, 0.22); // the 25–75% band: the series hue as a light wash
+  --thin: #a8a8a8; // marks of rows resting on few players
+  --thin-band: rgba(120, 120, 120, 0.2);
+  --hover: rgba(37, 125, 224, 0.06);
+  --note-bg: #f1f5fb;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --page: #0b0b0b;
+    --surface: #191919;
+    --text: #efefef;
+    --text-2: #a3a3a3;
+    --grid: #303030;
+    --axis: #474747;
+    --border: rgba(255, 255, 255, 0.1);
+    --link: #84b9f3;
+    --focus: #338ced;
+    --series: #338ced;
+    --band: rgba(51, 140, 237, 0.3);
+    --thin: #6b6b6b;
+    --thin-band: rgba(160, 160, 160, 0.18);
+    --hover: rgba(51, 140, 237, 0.1);
+    --note-bg: #16202c;
+  }
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--page);
+  color: var(--text);
+  font: 16px/1.5 system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+}
+
+a {
+  color: var(--link);
+  text-underline-offset: 2px;
+}
+
+:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+h1 {
+  font-size: 1.6rem;
+  line-height: 1.25;
+  margin: 0 0 0.25rem;
+  font-weight: 650;
+  text-wrap: balance;
+}
+
+h2 {
+  font-size: 1.1rem;
+  margin: 2rem 0 0.25rem;
+  font-weight: 650;
+}
+
+p {
+  margin: 0 0 0.75rem;
+}
+
+.muted {
+  color: var(--text-2);
+}
+
+.small {
+  font-size: 0.875rem;
+}
+
+.num {
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.visually-hidden {
+  position: absolute !important;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+// ---------------------------------------------------------------- page parts
+
+.page-head {
+  margin: 1.5rem 0 1.25rem;
+}
+
+.lede {
+  color: var(--text-2);
+  margin: 0;
+}
+
+.card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 1rem;
+}
+
+.note {
+  background: var(--note-bg);
+  border-radius: 8px;
+  padding: 0.6rem 0.85rem;
+  margin: 0 0 1rem;
+  font-size: 0.9rem;
+}
+
+/** One line of facts: "Level 32 · 1,100 HP · 55 EXP". */
+.facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1.25rem;
+  margin: 0.5rem 0 0;
+  padding: 0;
+  list-style: none;
+  color: var(--text-2);
+}
+
+.facts b {
+  color: var(--text);
+  font-weight: 600;
+}
+
+// ---------------------------------------------------------------- filters: one row above what they scope
+
+.filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem 1rem;
+  align-items: flex-end;
+  margin: 0 0 1rem;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  font-size: 0.85rem;
+  color: var(--text-2);
+}
+
+select,
+input[type='search'],
+input[type='text'] {
+  font: inherit;
+  font-size: 1rem;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--axis);
+  border-radius: 6px;
+  padding: 0.4rem 0.6rem;
+  min-height: 2.5rem;
+}
+
+select {
+  padding-right: 1.6rem;
+}
+
+/** Two or three choices side by side (radio buttons that look like a switch). */
+.segmented {
+  display: inline-flex;
+  border: 1px solid var(--axis);
+  border-radius: 6px;
+  overflow: hidden;
+  background: var(--surface);
+}
+
+.segmented label {
+  position: relative;
+  padding: 0.4rem 0.8rem;
+  min-height: 2.5rem;
+  display: flex;
+  align-items: center;
+  cursor: pointer;
+  color: var(--text);
+  font-size: 0.95rem;
+}
+
+.segmented label + label {
+  border-left: 1px solid var(--axis);
+}
+
+.segmented input {
+  position: absolute;
+  opacity: 0;
+  inset: 0;
+  margin: 0;
+  cursor: pointer;
+}
+
+.segmented label:has(input:checked) {
+  background: var(--text);
+  color: var(--surface);
+  font-weight: 600;
+}
+
+.segmented label:has(input:focus-visible) {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+
+// ---------------------------------------------------------------- tables
+
+.table-wrap {
+  overflow-x: auto;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+
+table.data {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.95rem;
+}
+
+table.data caption {
+  text-align: left;
+  padding: 0.75rem 1rem 0.25rem;
+  color: var(--text-2);
+  font-size: 0.875rem;
+}
+
+table.data th,
+table.data td {
+  padding: 0.55rem 0.75rem;
+  border-bottom: 1px solid var(--grid);
+  vertical-align: middle;
+}
+
+table.data th {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--text-2);
+  text-align: left;
+  white-space: nowrap;
+}
+
+table.data th.num {
+  text-align: right;
+}
+
+table.data tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+table.data tbody tr:hover {
+  background: var(--hover);
+}
+
+table.data tr.thin td {
+  color: var(--text-2);
+}
+
+table.data td.name a {
+  font-weight: 550;
+}
+
+.sub {
+  display: block;
+  font-size: 0.8rem;
+  color: var(--text-2);
+  font-weight: 400;
+}
+
+/** Columns that a phone can do without; the same numbers are a click away. */
+@media (max-width: 640px) {
+  .wide-only {
+    display: none;
+  }
+
+  table.data th,
+  table.data td {
+    padding: 0.5rem 0.5rem;
+  }
+
+  h1 {
+    font-size: 1.35rem;
+  }
+}
+
+/** A line of links: "Curse Eye (83% of kills) · Cold Eye". */
+.inline-list {
+  margin: 0.5rem 0 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 0;
+}
+
+.inline-list li:not(:last-child)::after {
+  content: '·';
+  margin: 0 0.5rem;
+  color: var(--text-2);
+}
+
+details.table-view {
+  margin-top: 0.75rem;
+}
+
+details.table-view summary {
+  cursor: pointer;
+  color: var(--link);
+  font-size: 0.9rem;
+}
+
+details.table-view .table-wrap {
+  margin-top: 0.5rem;
+}

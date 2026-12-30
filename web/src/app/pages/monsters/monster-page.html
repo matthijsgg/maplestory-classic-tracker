@@ -1,0 +1,79 @@
+@if (monster.value(); as m) {
+  <div class="page-head">
+    <h1 class="title"><app-icon kind="mob" [id]="m.id" [size]="40" [collapse]="true" />What does {{ m.name }} drop?</h1>
+    <ul class="facts">
+      @if (m.level !== null) { <li>Level <b>{{ m.level }}</b></li> }
+      @if (m.hp !== null) { <li><b>{{ f.whole(m.hp) }}</b> HP</li> }
+      @if (m.exp !== null) { <li><b>{{ m.exp }}</b> EXP a kill</li> }
+      <li><b>{{ f.whole(m.kills) }}</b> kills by {{ f.restsOn(m.players) }}</li>
+    </ul>
+    <p class="summary">
+      Drops mesos {{ f.approx(f.oneIn(m.mesos.oneIn), rough()) }} kills, {{ m.mesos.average }} at a time.
+      A kill is worth <b>{{ f.approx(f.mesos(m.valuePerKill), rough()) }} mesos</b> with the loot sold to an NPC.
+    </p>
+  </div>
+
+  @if (rough()) {
+    <p class="note">
+      ≈ These are rates of what players picked up, not of everything that dropped: not enough players looted every drop
+      here yet. Real rates are probably a bit higher.
+    </p>
+  }
+
+  @if (m.drops.length) {
+    <div class="table-wrap">
+      <table class="data">
+        <caption>Chance per kill. Range: where the true rate lies, 95% sure.</caption>
+        <thead>
+          <tr>
+            <th scope="col">Item</th>
+            <th scope="col" class="num">Drops</th>
+            <th scope="col" class="num wide-only">Range</th>
+            <th scope="col" class="num wide-only">NPC price</th>
+            <th scope="col" class="num">Players</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (d of m.drops; track d.item) {
+            <tr>
+              <td class="name">
+                <span class="item">
+                  <app-icon kind="item" [id]="d.id" [size]="24" />
+                  <a [routerLink]="['/items', d.item]">{{ d.name }}</a>
+                  @if (d.shared) { <span class="flag" title="May partly come from another monster on the same map">*</span> }
+                </span>
+              </td>
+              <td class="num">{{ f.approx(f.oneIn(d.oneIn), rough()) }}</td>
+              <td class="num wide-only muted">{{ f.oneInRange(d.low, d.high) }}</td>
+              <td class="num wide-only">{{ f.mesos(d.npcPrice) }}</td>
+              <td class="num">{{ d.players }}</td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+    @if (anyShared()) {
+      <p class="small muted" style="margin-top: 0.5rem">
+        * Another monster on the same map drops this too, so some of these may be its drops; the range is wider.
+      </p>
+    }
+  } @else {
+    <app-not-enough what="No item from this monster has been seen by 3 or more players yet." />
+  }
+
+  @if (m.maps.length) {
+    <h2>Where players killed it</h2>
+    <ul class="inline-list">
+      @for (x of m.maps; track x.map) {
+        <li><a [routerLink]="['/maps', x.map]">{{ x.name }}</a>&nbsp;<span class="muted small">{{ f.share(x.killShare) }} of kills</span></li>
+      }
+    </ul>
+  }
+} @else if (missing()) {
+  <div class="page-head"><h1>No data for this monster yet</h1></div>
+  <app-not-enough what="Fewer than 3 players have shared kills of this monster, or the link is wrong. Try the search box." />
+} @else if (monster.error()) {
+  <p class="note">This monster's data could not be loaded. Try again later.</p>
+} @else {
+  <p class="muted page-head">Loading…</p>
+}

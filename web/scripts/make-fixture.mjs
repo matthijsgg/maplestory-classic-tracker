@@ -68,12 +68,16 @@ const groups = [
   { key: 'thieves', name: 'Thieves' },
 ];
 
-// Six jobs (CONTRACT §7). `mob`: how well the job does on crowded maps; `solo`: alone; `pots`: potion use.
+// Jobs (CONTRACT §7): first jobs below level 30, second jobs from 30. `mob`: how well the job does on crowded maps;
+// `solo`: alone; `pots`: potion use.
 const jobs = [
+  { key: 'swordsman', name: 'Swordsman', group: 'warriors', tier: 1, mob: 0.95, solo: 1.0, pots: 1.0 },
+  { key: 'magician', name: 'Magician', group: 'magicians', tier: 1, mob: 1.05, solo: 0.9, pots: 1.4 },
+  { key: 'archer', name: 'Archer', group: 'bowmen', tier: 1, mob: 1.0, solo: 1.0, pots: 0.8 },
+  { key: 'rogue', name: 'Rogue', group: 'thieves', tier: 1, mob: 0.95, solo: 1.1, pots: 0.9 },
   { key: 'fighter', name: 'Fighter', group: 'warriors', tier: 2, mob: 1.0, solo: 1.05, pots: 1.0 },
   { key: 'spearman', name: 'Spearman', group: 'warriors', tier: 2, mob: 1.08, solo: 1.0, pots: 1.05 },
-  { key: 'fp-wizard', name: 'Wizard (Fire, Poison)', group: 'magicians', tier: 2, mob: 1.15, solo: 0.9, pots: 1.5 },
-  { key: 'cleric', name: 'Cleric', group: 'magicians', tier: 2, mob: 0.85, solo: 0.8, pots: 1.3 },
+  { key: 'fp-wizard', name: 'Wizard (Fire,Poison)', group: 'magicians', tier: 2, mob: 1.15, solo: 0.9, pots: 1.5 },
   { key: 'hunter', name: 'Hunter', group: 'bowmen', tier: 2, mob: 1.05, solo: 1.0, pots: 0.8 },
   { key: 'assassin', name: 'Assassin', group: 'thieves', tier: 2, mob: 0.95, solo: 1.15, pots: 0.9 },
 ];
@@ -165,6 +169,7 @@ function makeCells(map) {
     for (const party of ['solo', 'party']) {
       const crowd = party === 'solo' ? 1 : 0.4;
       for (const job of [...jobs, null]) {
+        if (job && (job.tier === 1) !== band < 30) continue; // second job from level 30
         const players = Math.max(0, Math.round(between(0, job ? 5.5 : 3) * popularity * crowd + (job ? 0.4 : 0)));
         if (players === 0) continue;
         const mob = job ? job.mob : 1;

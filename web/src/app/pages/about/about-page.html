@@ -1,0 +1,68 @@
+<div class="page-head">
+  <h1>Where do these numbers come from?</h1>
+  <p class="lede">
+    From MapleTracker players who chose to share what their tracker counted. Nothing is shared until you switch it on.
+  </p>
+  @if (meta.value(); as m) {
+    <ul class="facts">
+      <li><b>{{ f.whole(m.totals.players) }}</b> players</li>
+      <li><b>{{ f.hours(m.totals.hours) }}</b> played</li>
+      <li><b>{{ f.compact(m.totals.kills) }}</b> kills</li>
+      <li>last {{ m.totals.days }} days, updated {{ f.utcStamp(m.generatedAt) }}</li>
+    </ul>
+  }
+</div>
+
+<div class="cols">
+  <div class="card">
+    <h2>What is shared</h2>
+    <ul class="plain-list">
+      <li>Per map, per 10 minutes: kills per monster, items picked up, mesos.</li>
+      <li>Per map, per session: minutes played, EXP, kills, mesos, the NPC value of the loot, potions used.</li>
+      <li>Your level in steps of 5 (35–39), your class, solo or party.</li>
+      <li>The date (not the time), the tracker's version and the game data version.</li>
+      <li>A random install number, so you can delete what you sent.</li>
+    </ul>
+  </div>
+  <div class="card">
+    <h2>What never is</h2>
+    <ul class="plain-list">
+      <li>Your character's name, guild, world or exact level.</li>
+      <li>What time you played.</li>
+      <li>Screenshots, chat or anything else on your screen.</li>
+      <li>Your IP address (only a daily-changing scrambled form, to stop floods, kept for one day).</li>
+    </ul>
+  </div>
+</div>
+
+<section>
+  <h2>How the numbers are made</h2>
+  <ul class="plain-list">
+    <li>
+      A number shows only when <b>{{ meta.value()?.minPlayers ?? 3 }} or more players</b> shared it on
+      <b>{{ meta.value()?.minDays ?? 2 }} or more days</b>. Otherwise the site says “not enough data yet”.
+    </li>
+    <li>
+      EXP and profit an hour are the <b>typical player</b> (the median): each player's own rate first, then the middle one.
+      The light band is the middle half of players. EXP events are left out.
+    </li>
+    <li>Drop chances read “1 in N kills”, with the range where the true rate lies, 95% sure.</li>
+    <li>“≈” marks numbers that are probably a little off, for example where not every drop was looted.</li>
+    <li>One player counts for at most a quarter of any number; far-off numbers are left out until checked.</li>
+  </ul>
+
+  <h2>Share or stop sharing</h2>
+  <p>
+    In MapleTracker, open <b>Settings → Shared data</b>. It is off until you switch it on, and it shows exactly what
+    would be sent first. Switching it off stops at once. <b>Delete what I shared</b> removes everything this install
+    ever sent.
+  </p>
+
+  <h2>Using the data</h2>
+  <p>
+    The totals are free to reuse under
+    <a href="https://creativecommons.org/licenses/by/4.0/">Creative Commons Attribution 4.0 (CC BY 4.0)</a>: credit
+    “MapleTracker shared data”. Monster and item pictures and game data come from the game via maplestory.io and belong
+    to Nexon; they are not covered by the licence.
+  </p>
+</section>
