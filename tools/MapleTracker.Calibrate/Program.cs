@@ -49,6 +49,9 @@ using MapleTracker.Vision.Readers;
 //       Finds the character's name in the status bar and its name tag in each frame, and cuts the character out of all of them
 //       together (see CharacterCutout). --out saves the cut-out, --sheet the copies it was made from.
 //       THE OUTPUT SHOWS THE CHARACTER AND ITS NAME: keep it on this PC. See Characters.cs.
+//   jobs <frame.png | folder ...>
+//       Reads the job in the status bar of each frame as the tracker does: one line per frame with the job's key, or null and why, and
+//       what the OCR read on the job's line (never the name under it). Then the count per result. See Jobs.cs.
 //   character-synth <folder> [--places n] [--stretched] [--seed n] [--out <folder>]
 //       Pastes character sprites from <folder> (name-stand1N.png, feet in the middle: maplestory.io's renderMode=FeetCenter) on its map
 //       pictures (map*.png) at random places with a made-up name tag, and cuts them out (see CharacterSynth.cs). Keep the pictures local.
@@ -87,6 +90,7 @@ var finder = new TextFinder(args.SkipWhile(a => a != "--lang").Skip(1).FirstOrDe
 Console.WriteLine($"OCR language: {finder.Language}");
 
 if (args[0] == "character") return await Characters.RunAsync(args, finder);
+if (args[0] == "jobs") return await Jobs.RunAsync(args, finder);
 
 switch (args[0])
 {

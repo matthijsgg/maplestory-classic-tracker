@@ -27,6 +27,12 @@ public sealed class CharacterRecord
     /// <summary>The player asked to take the picture again: it is wanted, and the old one stays until the new one is there.</summary>
     public bool Retake { get; set; }
 
+    /// <summary>
+    /// The job (a key from <see cref="JobNames"/>, "fighter") as read in the status bar, above the name; null while not read. Set once the
+    /// same job is read twice in a row (<see cref="CharacterBook.JobRead"/>). Not private: it goes with shared data, the name never.
+    /// </summary>
+    public string? Job { get; set; }
+
     public override string ToString() => $"character {Id}"; // never the name in a log
 }
 
@@ -77,6 +83,15 @@ public sealed class CharacterBook(Func<string, string, bool> same, string folder
 
     private string? _current;
 
+    /// <summary>Per character: a job read that differs from its <see cref="CharacterRecord.Job"/>, waiting for a second read to agree.</summary>
+    private readonly Dictionary<string, string> _jobPending = new();
+
+    /// <summary>
+    /// The job of the character in the status bar now (a <see cref="JobNames"/> key); null while it isn't known. What shared data is
+    /// stamped with.
+    /// </summary>
+    public string? CurrentJob => Current?.Job;
+
     public CharacterRecord? Get(string? id)
     {
         lock (_lock) return id is null ? null : _characters.FirstOrDefault(c => c.Id == id);
@@ -104,6 +119,35 @@ public sealed class CharacterBook(Func<string, string, bool> same, string folder
         }
         Changed?.Invoke();
         return record;
+    }
+
+    /// <summary>
+    /// The job was read above the name of the character with this fingerprint: a <see cref="JobNames"/> key, or null when the line could
+    /// not be read as one (that changes nothing). A job is taken once it is read twice in a row, a changed one too, so a single misreading
+    /// never becomes the job. Says whether the stored job changed.
+    /// </summary>
+    public bool JobRead(string fingerprint, string? key)
+    {
+        if (JobNames.Get(key) is null) return false;
+        lock (_lock)
+        {
+            if (_characters.FirstOrDefault(c => same(c.Fingerprint, fingerprint)) is not { } c) return false;
+            if (c.Job == key)
+            {
+                _jobPending.Remove(c.Id);
+                return false;
+            }
+            if (!_jobPending.TryGetValue(c.Id, out var pending) || pending != key)
+            {
+                _jobPending[c.Id] = key!;
+                return false;
+            }
+            _jobPending.Remove(c.Id);
+            c.Job = key;
+            Dirty = true;
+        }
+        Changed?.Invoke();
+        return true;
     }
 
     /// <summary>Whether a picture of the character with this fingerprint is wanted: it has none, or the player asked for a new one.</summary>
@@ -138,6 +182,7 @@ public sealed class CharacterBook(Func<string, string, bool> same, string folder
         lock (_lock)
         {
             _characters.RemoveAll(c => c.Id == id);
+            _jobPending.Remove(id);
             if (_current == id) _current = null;
             Dirty = true;
         }
@@ -173,6 +218,8 @@ public sealed class CharacterBook(Func<string, string, bool> same, string folder
             book._characters = list.OfType<CharacterRecord>().Where(c => c is { Id.Length: > 0, Fingerprint.Length: > 0 }).DistinctBy(c => c.Id).ToList();
             foreach (var c in book._characters.Where(c => c.PictureTaken is not null && !File.Exists(book.PicturePath(c.Id))))
                 c.PictureTaken = null; // the picture was deleted by hand
+            foreach (var c in book._characters.Where(c => c.Job is not null && JobNames.Get(c.Job) is null))
+                c.Job = null; // a key this version doesn't know (edited by hand, or a newer version's)
         }
         catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException)
         {

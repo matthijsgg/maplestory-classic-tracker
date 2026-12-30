@@ -87,17 +87,8 @@ public sealed record StatusName(PixelRect Area, float[] Luminance)
 
 public static class CharacterNameReader
 {
-    /// <summary>Text is light on the status bar's dark grey: a pixel this bright is ink.</summary>
-    private const int Ink = 140;
-
-    /// <summary>A line of text is this many rows high (capitals 9, with tails 11; blurred one more each side).</summary>
-    private const int MinLine = 6, MaxLine = 16;
-
     /// <summary>Empty columns that end the name: wider than between two letters, and there are no spaces in names.</summary>
     private const int MaxGap = 6;
-
-    /// <summary>The columns from the box's left that the lines are found in.</summary>
-    private const int LineColumns = 40;
 
     /// <summary>
     /// The name in <paramref name="frame"/>, in the status bar laid out as <paramref name="layout"/> says (coordinates of the same copy).
@@ -106,7 +97,43 @@ public static class CharacterNameReader
     /// <param name="why">Told why there is none (for the calibrate tool; says nothing about the name).</param>
     public static StatusName? Read(Frame frame, StatusBarLayout layout, Action<string>? why = null)
     {
-        StatusName? None(string reason)
+        if (StatusLines.Find(frame, layout, why) is not { } lines) return null;
+        var (lineTop, lineBottom) = lines.Name;
+        if (StatusLines.Ink(frame, lines.Text, lineTop, lineBottom, MaxGap) is not { } ink || ink.Last - ink.First < 8)
+        {
+            why?.Invoke("no ink on the second line");
+            return null;
+        }
+        var (first, last) = ink;
+        var rect = PixelRect.FromEdges(first - 1, lineTop - 1, last + 2, lineBottom + 1).ClampTo(frame.Width, frame.Height);
+        return new StatusName(rect, StatusLines.Luminance(frame, rect));
+    }
+
+    internal static float[] Luminance(Frame f, PixelRect r) => StatusLines.Luminance(f, r);
+}
+
+/// <summary>
+/// The two lines of text right of the level boxes in the status bar: the job on top ("Fighter"), the character's name under it. Found by
+/// their pixels: the name's picture (<see cref="CharacterNameReader"/>) and the job's text (<see cref="JobReader"/>) are cut from them.
+/// </summary>
+/// <param name="Text">The area right of the boxes, up to the box's light edge.</param>
+/// <param name="Job">The job's rows (top inclusive, bottom exclusive).</param>
+/// <param name="Name">The name's rows.</param>
+public sealed record StatusLines(PixelRect Text, (int Top, int Bottom) Job, (int Top, int Bottom) Name)
+{
+    /// <summary>Text is light on the status bar's dark grey: a pixel this bright is ink.</summary>
+    private const int InkLevel = 140;
+
+    /// <summary>A line of text is this many rows high (capitals 9, with tails 11; blurred one more each side).</summary>
+    private const int MinLine = 6, MaxLine = 16;
+
+    /// <summary>The columns from the box's left that the lines are found in.</summary>
+    private const int LineColumns = 40;
+
+    /// <summary>The lines in <paramref name="frame"/>; null (and why) when the level boxes or two lines right of them aren't there.</summary>
+    public static StatusLines? Find(Frame frame, StatusBarLayout layout, Action<string>? why = null)
+    {
+        StatusLines? None(string reason)
         {
             why?.Invoke(reason);
             return null;
@@ -118,6 +145,7 @@ public static class CharacterNameReader
         var left = boxes[^1].X + LevelReader.BoxWidth + 4;
         var text = PixelRect.FromEdges(left, area.Y, area.Right, area.Bottom).ClampTo(frame.Width, frame.Height);
         // The box ends at a light line (and the bar has light edges above and below): rows and columns that are mostly light aren't text.
+        // The line is light in one stretch; two letters' stems one above the other ("F" over "H") are two.
         for (var x = text.X; x < text.Right; x++)
             if (Column(frame, x, text.Y, text.Bottom) >= text.Height * 0.6)
             {
@@ -152,39 +180,41 @@ public static class CharacterNameReader
         if (top is { } open) lines.Add((open, text.Bottom - empty));
         lines = lines.Where(l => l.Bottom - l.Top is >= MinLine - 2 and <= MaxLine).ToList();
         if (lines.Count < 2) return None($"{lines.Count} lines in {text}");
-        var (lineTop, lineBottom) = lines[^1];
+        return new StatusLines(text, lines[^2], lines[^1]);
+    }
 
-        // From the first ink on, until a gap no name has.
+    /// <summary>The first and last column with ink on rows [top, bottom), from the left until <paramref name="maxGap"/> empty columns; null without ink.</summary>
+    public static (int First, int Last)? Ink(Frame frame, PixelRect text, int top, int bottom, int maxGap)
+    {
         int first = -1, last = -1, gap = 0;
         for (var x = text.X; x < text.Right; x++)
         {
             var any = false;
-            for (var y = lineTop; y < lineBottom && !any; y++) any = Bright(frame, x, y);
+            for (var y = top; y < bottom && !any; y++) any = Bright(frame, x, y);
             if (any)
             {
                 if (first < 0) first = x;
                 last = x;
                 gap = 0;
             }
-            else if (first >= 0 && ++gap > MaxGap) break;
+            else if (first >= 0 && ++gap > maxGap) break;
         }
-        if (first < 0 || last - first < 8) return None("no ink on the second line");
-        var rect = PixelRect.FromEdges(first - 1, lineTop - 1, last + 2, lineBottom + 1).ClampTo(frame.Width, frame.Height);
-        return new StatusName(rect, Luminance(frame, rect));
+        return first < 0 ? null : (first, last);
     }
 
+    /// <summary>The longest run of light pixels in column <paramref name="x"/>.</summary>
     private static int Column(Frame f, int x, int top, int bottom)
     {
-        var n = 0;
+        int n = 0, longest = 0;
         for (var y = top; y < bottom; y++)
-            if (Bright(f, x, y)) n++;
-        return n;
+            longest = Math.Max(longest, n = Bright(f, x, y) ? n + 1 : 0);
+        return longest;
     }
 
     private static bool Bright(Frame f, int x, int y)
     {
         var (b, g, r) = f.Pixel(x, y);
-        return 0.299 * r + 0.587 * g + 0.114 * b >= Ink;
+        return 0.299 * r + 0.587 * g + 0.114 * b >= InkLevel;
     }
 
     internal static float[] Luminance(Frame f, PixelRect r)
