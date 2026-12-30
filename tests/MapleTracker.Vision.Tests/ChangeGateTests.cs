@@ -172,4 +172,25 @@ public class ChangeGateTests
         Assert.False(gate.ShouldRead(YellowLine(false), T0 + Tick));
         Assert.True(gate.ShouldRead(YellowLine(true), T0 + Tick * 2));
     }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(50)]
+    [InlineData(90)]
+    public void A_quick_slot_page_shown_for_a_moment_is_read_twice(int pressedAfterMs)
+    {
+        // 2026-12-29: the skill page changed all the time and the potion page showed only while LB was held, for 0.3 s
+        // here. Wherever in the read rhythm the button is pressed, its counts are read twice (confirmed) while it shows.
+        var check = TimeSpan.FromMilliseconds(100);
+        var gate = TrackerEngine.QuickSlotGate(check);
+        var skills = new[] { Area(lines: 1), Area(lines: 1, shift: 2) }; // animating
+        var potions = Area(lines: 3);
+        var t = T0;
+        for (var i = 0; i < 30; i++, t += check) gate.ShouldRead(skills[i % 2], t);
+        t += TimeSpan.FromMilliseconds(pressedAfterMs);
+        var reads = 0;
+        for (var i = 0; i < 3; i++, t += check)
+            if (gate.ShouldRead(potions, t)) reads++;
+        Assert.True(reads >= 2, $"{reads} reads while the page showed");
+    }
 }
