@@ -25,6 +25,7 @@ icons. Nothing is deployed; a Release build sends nothing (`PoolEndpoint.Host` i
 | 6 | Opt-in | Off by default, asked once, with a preview of the exact bytes (from task 06). | task 06 |
 | 7 | Where totals are computed | A **.NET tool** (`tools/MapleTracker.Aggregate`) reusing `DropRates.cs`, run daily by GitHub Actions. | plan |
 | 8 | How totals reach people | **Static JSON files** deployed with the website. A page view never touches the database. | plan |
+| 9 | Does the app's download need the opt-in? | **No.** Every player gets the totals once a host exists; uploading stays opt-in. Until then Debug/localhost only. | owner, 2026-12-30 |
 
 ### Questions still open (none blocks building against the dummy data)
 
@@ -57,22 +58,30 @@ data (monster level, HP and EXP, map spawns, NPC sell prices); "app" means only 
 
 ### Phase 2: needs more data or a second reader
 
-| Feature | Question | Data |
-|---|---|---|
-| **Leveling route** | "Which maps, in which order, from my level to 70, and how long?" Best map per level band, hours per level from the EXP table. | ours + EXP table |
-| **Meso farming** | "Where do I make the most mesos an hour (net of potions)?" Same table as training, sorted by profit. | ours + io (NPC prices) |
-| **Potion cost** | "How much do I burn on potions here?" Potion cost per hour by map and class. | ours |
-| **Party vs solo** | "Is it worth partying here?" EXP/h solo vs in a party, per map. | ours |
-| **Potion value** | "Which potion heals the most per meso?" HP/MP per meso at NPC prices. | io only |
-| **EXP per HP** | "Which monster at my level gives the most EXP for its HP?" Explains the training table; useful where we have little data. | io only |
-| **Event check** | "Is an EXP event on right now?" Share of today's uploads with a multiplier above 1. | ours |
+| Feature | Question | Data | Status |
+|---|---|---|---|
+| **Leveling route** | "Which maps, in which order, from my level to 70, and how long?" Best map per level band, hours per level from the EXP table. | ours + EXP table | **Built** 2026-12-30: `/route`, computed in the browser from `training.json` and `meta.expTable`. |
+| **Meso farming** | "Where do I make the most mesos an hour (net of potions)?" Same table as training, sorted by profit. | ours + io (NPC prices) | Built in phase 1 as the training table's "Rank by: Profit". |
+| **Potion cost** | "How much do I burn on potions here?" Potion cost per hour by map and class. | ours | **Built** 2026-12-30, small: on each map's facts line (lowest–highest over its levels) and in its table view; by class not shown. |
+| **Party vs solo** | "Is it worth partying here?" EXP/h solo vs in a party, per map. | ours | **Built** 2026-12-30, small: one line on the map page ("In a party: 1.4× the EXP an hour of solo here"). |
+| **Potion value** | "Which potion heals the most per meso?" HP/MP per meso at NPC prices. | io only | Not yet. |
+| **EXP per HP** | "Which monster at my level gives the most EXP for its HP?" Explains the training table; useful where we have little data. | io only | **Built** 2026-12-30: sort "EXP for its HP" and "Near my level (±5)" on `/monsters`. |
+| **Event check** | "Is an EXP event on right now?" Share of today's uploads with a multiplier above 1. | ours | Not yet. |
 
 ### In the app (uses the shared totals, adds what only the player has)
 
-- **Better drop names and expectations**: shared drop rates replace the v83 guesses in `DropTable` where the evidence is strong.
-- **FM value per hour**: the shared drops per hour times the player's own Cozy Markets prices. The key stays on the
+Built 2026-12-30 (Debug against the local Worker; [shared-data/APP-CLIENT.md](shared-data/APP-CLIENT.md), "Downloading the
+totals"):
+
+- **Better drop names and expectations** (built): items everyone gets from the map's monsters, with 1,000+ kills and a range
+  not reaching 0, are expected there like learned drops, so uncertain readings may resolve to them. Same game data build
+  only; never over a clear reading. The v83 `DropTable` stays as it is.
+- **Drop rates beside yours** (built): the Drop rates card shows "Everyone: 1 in 3.6" per item (≈ when not from full-loot
+  play), the player count, and items only others got.
+- **"You vs everyone"** (built): one line on the Maps tab for the map you're on: everyone's median EXP/h at your level band
+  as your class (else its branch, else all classes) next to yours, the 25–75% range on hover.
+- **FM value per hour** (not built): the shared drops per hour times the player's own Cozy Markets prices. The key stays on the
   player's PC (Cozy Markets' rules), so the website can only show NPC values.
-- **"You vs everyone"**: your EXP/h on this map next to the median for your level and class.
 
 ### What we leave out on purpose
 
@@ -219,7 +228,9 @@ export incremental. At ~3,000 daily players, Workers Paid ($5 a month) raises ev
 - **How**: one gzipped JSON POST (~1–3 KB). At most 64 KB; larger sessions go in several.
 - **Queue**: built uploads wait as files in the data folder; failures are retried at the next session start with backoff,
   and given up after 30 days. A body is built once and never rebuilt, so what was previewed is what is sent.
-- **Download**: `drop-rates.json` at most once a day, with `If-None-Match`, so usually a bodiless 304.
+- **Download**: `drop-rates.json` and `training.json` at most once a day, with `If-None-Match`, so usually a bodiless 304.
+  **No opt-in needed** (owner, 2026-12-30): it sends nothing about the player; switching sharing off stops uploads only.
+  Until a host exists, Debug/localhost only.
 - **Separate client**: `PoolClient` in `Core/Network`, one host, three fixed paths, HTTPS only, size-capped.
   `GatedHttpClient` stays GET-only. The network tests grow by exactly this.
 - **Field whitelist**: the body is built from an explicit list of fields, and a test fails when `DropStretch` or
@@ -253,8 +264,8 @@ Readable first, then few things on a page.
    No pies, no 3-D, no dual axes. Colours follow the dataviz skill's palette and work in light and dark mode.
 8. **Fast**: initial download under 300 KB; works on a phone.
 
-Page list and layouts: section 2, Phase 1. Navigation: Training · Monsters · Items · About, with a search box for monsters,
-items and maps.
+Page list and layouts: section 2, Phase 1. Navigation: Training · Route · Monsters · Items · About, with a search box for
+monsters, items and maps.
 
 ---
 
@@ -284,7 +295,7 @@ once the local pipeline runs end to end.
 | 0 | This plan and the contract | done |
 | 1 | Layers A–E against the local stack and dummy data; end-to-end run | **done** 2026-12-30 (localhost) |
 | 2 | Deploy: Cloudflare account, Worker + D1 + site live, daily GitHub Action, `AllowedHosts` + README promise updated, release with opt-in | owner's Cloudflare account, decision on icons |
-| 3 | App downloads shared drop rates; leveling route, meso farming, potion pages | data volume |
+| 3 | App downloads shared drop rates and training (**built** on localhost 2026-12-30, live with phase 2); leveling route, party line, potion cost and EXP per HP (**built** on localhost 2026-12-30); meso farming is the training page's profit ranking | data volume |
 | 4 | Archive to R2 and incremental export; review list for held installs; offer totals to leafline | data volume |
 
 ## 11. Risks

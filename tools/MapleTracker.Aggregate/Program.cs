@@ -17,7 +17,7 @@ namespace MapleTracker.Aggregate
         private const string Usage = """
             MapleTracker.Aggregate: dummy data and the daily totals for shared data (docs/shared-data/CONTRACT.md).
 
-              dummy --out <dir> [--installs 80] [--days 30] [--seed 1] [--end-day yyyy-mm-dd] [--maps 25]
+              dummy --out <dir> [--installs 80] [--days 30] [--seed 1] [--end-day yyyy-mm-dd] [--maps 25] [--raw-maps 0.15]
                     [--game-data <cache root>] [--version <build>] [--offline] [--max-requests 50]
               seed  --to <url> --file <contributions.ndjson> [--allow-remote]
               run   --out <dir> (--from <url> --token <t> [--page 5000] | --from-file <export.ndjson> | --from-contributions <file>)
@@ -72,8 +72,12 @@ namespace MapleTracker.Aggregate
                 EndDay = o.Get("end-day") is { } d ? Days.Parse(d) : DateOnly.FromDateTime(DateTime.UtcNow),
             };
             var result = new DummyGenerator(game, options, Console.Out).Generate();
+            // A share of maps as other clients may write them ("Street: Name"), which the aggregator still takes.
+            var rawShare = double.Parse(o.Get("raw-maps") ?? RawMapNames.DefaultShare.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                System.Globalization.CultureInfo.InvariantCulture);
+            var contributions = RawMapNames.Apply(result.Contributions, game, rawShare, options.Seed);
             Directory.CreateDirectory(outDir);
-            await File.WriteAllLinesAsync(Path.Combine(outDir, "contributions.ndjson"), result.Contributions);
+            await File.WriteAllLinesAsync(Path.Combine(outDir, "contributions.ndjson"), contributions);
             await File.WriteAllTextAsync(Path.Combine(outDir, "truth.json"),
                 result.Truth.ToJsonString(new JsonSerializerOptions { WriteIndented = true, Encoder = Json.Options.Encoder }));
             Console.WriteLine($"Wrote {result.Contributions.Count} uploads to {outDir} (game data {version}, {game.Fetched} requests to maplestory.io) in {watch.Elapsed.TotalSeconds:0.0} s.");

@@ -4,6 +4,9 @@
     <ul class="facts">
       <li>{{ m.street }}</li>
       <li>solo data from <b>{{ f.restsOn(m.players, m.hours) }}</b></li>
+      @if (potions(); as p) {
+        <li>potions <b>{{ p }}</b> mesos an hour</li>
+      }
     </ul>
     @if (monsters().length) {
       <ul class="inline-list monsters" aria-label="Monsters on this map">
@@ -27,6 +30,12 @@
     <div class="card chart-card">
       <app-level-dots [points]="points()" unit="EXP/h" />
     </div>
+    @if (party(); as p) {
+      <p class="party">
+        In a party: <b>{{ p.ratio }}×</b> the EXP an hour of solo here
+        <span class="muted">({{ f.restsOn(p.players) }}, levels {{ p.levels }})</span>
+      </p>
+    }
     @if (anyApproximate()) {
       <p class="small muted">≈ From level 57 the EXP bar shows only a percentage, so EXP there is worked out from it.</p>
     }
@@ -41,6 +50,7 @@
               <th scope="col" class="num">Middle half</th>
               <th scope="col" class="num">Kills an hour</th>
               <th scope="col" class="num">Profit an hour</th>
+              <th scope="col" class="num">Potions an hour</th>
               <th scope="col" class="num">Players · hours</th>
             </tr>
           </thead>
@@ -56,6 +66,7 @@
                 }
                 <td class="num">{{ f.compact(b.killsPerHour.median) }}</td>
                 <td class="num">{{ f.compact(b.profitPerHour.median) }}</td>
+                <td class="num">{{ b.potionCostPerHour ? f.mesos(b.potionCostPerHour.median) : '–' }}</td>
                 <td class="num">{{ f.restsOn(b.players, b.hours) }}</td>
               </tr>
             }

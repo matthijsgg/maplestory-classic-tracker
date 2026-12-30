@@ -271,6 +271,74 @@ public sealed class DropVocabularyTests : IDisposable
         Assert.Equal(("Firewood", true), Assert.Single(s.Snapshot().Drops) is var d ? (d.Item, d.Known) : default);
     }
 
+    // ── Everyone's totals ──────────────────────────────────────────────────────────────────────────────────
+
+    private static Sharing.Totals.SharedDropRates Shared(string mob = "Wild Boar", long kills = 5000, string item = "Firewood",
+        double low = 0.04, string build = "1.2") =>
+        Sharing.Totals.SharedDropRates.Parse(
+            """{"generatedAt":"2026-12-30T04:00:00Z","gameData":"BUILD","monsters":{"MOB":{"kills":KILLS,"players":9,"fullLoot":true,"drops":[["ITEM",0.05,LOW,0.06],["Made Up Thing",0.3,0.2,0.4],["Mesos",0.6,0.5,0.7]]}}}"""
+                .Replace("BUILD", build).Replace("MOB", mob).Replace("KILLS", kills.ToString(System.Globalization.CultureInfo.InvariantCulture))
+                .Replace("ITEM", item).Replace("LOW", low.ToString(System.Globalization.CultureInfo.InvariantCulture)))!;
+
+    private TrackerSession SessionWith(Sharing.Totals.SharedDropRates? shared)
+    {
+        var s = new TrackerSession(new Pricing.PriceBook { GameData = Store() }) { MobsForMap = _ => BoarMap, SharedDrops = () => shared };
+        s.FeedMapName("Perion: Wild Boar Land");
+        return s;
+    }
+
+    [Fact]
+    public void What_everyone_gets_here_with_strong_evidence_lets_a_poor_reading_snap_to_it()
+    {
+        var s = SessionWith(Shared());
+        Read(s, "Fi?ewoo? x1 earned. (Etc)");
+        Assert.Equal(("Firewood", true), Assert.Single(s.Snapshot().Drops) is var d ? (d.Item, d.Known) : default);
+        var v = Store().Vocabulary;
+        Assert.True(v.Expected("Firewood", BoarLand, BoarMap, null, Shared()));
+        Assert.Contains("Firewood", v.ExpectedNames(BoarLand, BoarMap, null, Shared()));
+    }
+
+    [Theory]
+    [InlineData(999, 0.04, "1.2", "Wild Boar")] // too few kills
+    [InlineData(5000, 0, "1.2", "Wild Boar")] // its range reaches 0
+    [InlineData(5000, 0.04, "1.3", "Wild Boar")] // another game data build
+    [InlineData(5000, 0.04, "1.2", "Cerebes")] // a monster that doesn't live here
+    public void Thin_evidence_another_build_or_another_maps_monster_widens_nothing(long kills, double low, string build, string mob)
+    {
+        var shared = Shared(mob, kills, low: low, build: build);
+        var v = Store().Vocabulary;
+        Assert.False(v.Expected("Firewood", BoarLand, BoarMap, null, shared));
+        Assert.DoesNotContain("Firewood", v.ExpectedNames(BoarLand, BoarMap, null, shared));
+        var s = SessionWith(shared);
+        Read(s, "Fi?ewoo? x1 earned. (Etc)");
+        Assert.False(Assert.Single(s.Snapshot().Drops).Known);
+    }
+
+    [Fact]
+    public void Shared_names_the_game_data_lacks_and_mesos_are_never_expected()
+    {
+        var names = Store().Vocabulary.ExpectedNames(BoarLand, BoarMap, null, Shared());
+        Assert.DoesNotContain("Made Up Thing", names);
+        Assert.DoesNotContain("Mesos", names);
+    }
+
+    [Fact]
+    public void Shared_rates_of_two_monsters_counted_as_one_apply_to_each()
+    {
+        var v = Store().Vocabulary;
+        Assert.True(v.Expected("Firewood", BoarLand, BoarMap, null, Shared("Wild Boar or Jr. Necki")));
+        Assert.True(v.Expected("Firewood", BoarLand, [new MobInfo("Jr Necki", 21)], null, Shared("Wild Boar or Jr. Necki")));
+    }
+
+    [Fact]
+    public void Shared_rates_never_overrule_a_clear_reading()
+    {
+        var s = SessionWith(Shared());
+        Read(s, "Flaming Feather x1 earned. (Etc)", "Wild Boar Tooth x1 earned. (Etc)");
+        Assert.Equal(["Flaming Feather", "Wild Boar Tooth"], s.Snapshot().Drops.Select(d => d.Item).Order());
+        Assert.All(s.Snapshot().Drops, d => Assert.True(d.Known));
+    }
+
     [Fact]
     public void A_snapped_reading_teaches_nothing()
     {

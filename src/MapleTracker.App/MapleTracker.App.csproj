@@ -24,6 +24,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- tools/MapleTracker.UiShots builds the windows with fake data and saves them as pictures. -->
+    <InternalsVisibleTo Include="MapleTracker.UiShots" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\MapleTracker.Core\MapleTracker.Core.csproj" />
     <ProjectReference Include="..\MapleTracker.Vision\MapleTracker.Vision.csproj" />
   </ItemGroup>

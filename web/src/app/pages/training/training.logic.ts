@@ -93,3 +93,15 @@ export function broaderJobs(job: string, meta: Meta): string[] {
   const group = meta.jobs.find((j) => j.key === job)?.group;
   return group ? [group, 'all'] : ['all'];
 }
+
+/** The class select: all classes, then per group "All warriors" and its jobs (first job first); jobs without a group apart. */
+export function classOptions(meta: Meta) {
+  return {
+    groups: meta.groups.map((g) => ({
+      key: g.key,
+      name: g.name,
+      jobs: meta.jobs.filter((j) => j.group === g.key).sort((a, b) => a.tier - b.tier || a.name.localeCompare(b.name)),
+    })),
+    loose: meta.jobs.filter((j) => !j.group),
+  };
+}
