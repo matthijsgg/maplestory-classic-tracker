@@ -18,6 +18,7 @@ using MapleTracker.Core.Characters;
 using MapleTracker.Core.Party;
 using MapleTracker.Core.Pricing;
 using MapleTracker.Core.Settings;
+using MapleTracker.Core.Sharing.Pool;
 using MapleTracker.Core.Tracking;
 using MapleTracker.Core.Updates;
 using MapleTracker.Vision;
@@ -43,6 +44,8 @@ internal sealed class TrackerApp : Application
     private CozyPriceFile? _fmApplied; // the price file now in _prices.FreeMarket
     private DispatcherTimer? _fmTimer;
     private GatedHttpClient _http = null!;
+    private PoolSharing _pool = null!;
+    private SharingQuestionWindow? _sharingQuestion;
     private UpdateClient _updates = null!;
     private DispatcherTimer? _updateTimer;
     private UpdateWindow? _updateWindow;
@@ -126,6 +129,11 @@ internal sealed class TrackerApp : Application
         _cozy.Changed += () => Dispatcher.BeginInvoke(FreeMarketChanged); // downloads finish on another thread
         ApplyFreeMarketPrices();
         _gameDataClient.StatusChanged += () => Dispatcher.BeginInvoke(() => _mainWindow.GameDataChanged());
+        // Sharing counts: no client (so nothing can be sent) until the server is live (PoolEndpoint.Host).
+        _pool = new PoolSharing(_settings.Pool, new ApiKeyProtection.PoolSecret(_settings),
+            PoolClient.Create($"{AppInfo.Name}/{AppInfo.Version} (+{AppInfo.ProjectUrl})"), PoolSharing.DefaultQueueDirectory,
+            saveSettings: () => Dispatcher.BeginInvoke(Save));
+        _pool.Changed += () => Dispatcher.BeginInvoke(() => _mainWindow?.SharingChanged()); // sends finish on another thread
         RemoveOldMeowDbCache();
         _updates = new UpdateClient(_settings.Updates, _http, AppInfo.Version,
             saveSettings: () => Dispatcher.BeginInvoke(Save));
@@ -241,7 +249,9 @@ internal sealed class TrackerApp : Application
             RetakeCharacter: id => _ = RetakeCharacterAsync(id),
             ForgetCharacter: ForgetCharacter,
             MapScene: map => _gameData?.SceneFor(map),
-            MapSceneLoading: map => _gameData?.SceneLoading(map) == true));
+            MapSceneLoading: map => _gameData?.SceneLoading(map) == true,
+            Pool: _pool,
+            ShareNow: () => _ = ShareSessionsAsync()));
         _mainWindow.Closed += (_, _) =>
         {
             _mainWindowClosed = true;
@@ -257,6 +267,53 @@ internal sealed class TrackerApp : Application
 
         Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(StartEngine));
         StartUpdateChecks();
+        _ = ShareSessionsAsync(); // what was saved at the last exit, or recovered after a crash
+    }
+
+    /// <summary>
+    /// After a session is saved (reset) and at start-up, in the background: while sharing is on, builds the sessions saved
+    /// since last time and sends what is waiting; while it is off and never asked, asks once. Not live: does nothing.
+    /// </summary>
+    private async Task ShareSessionsAsync()
+    {
+        if (_pool.Status == PoolStatus.Unavailable) return;
+        try
+        {
+            var history = await Task.Run(() => SessionHistory.Default().Read().Sessions);
+            if (_exiting) return;
+            if (_pool.IsOn)
+            {
+                await Task.Run(() => _pool.Enqueue(history));
+                await Task.Run(() => _pool.SendAsync(_cts.Token));
+            }
+            else if (await Task.Run(() => _pool.QuestionDue(history)) is { } preview && !_exiting)
+                AskToShare(preview);
+        }
+        catch (Exception ex) when (ex is OperationCanceledException or IOException or UnauthorizedAccessException)
+        {
+        }
+    }
+
+    /// <summary>
+    /// The one-time question. It doesn't take the focus (the game may be in front); while the overlay is being arranged it
+    /// waits for the next session.
+    /// </summary>
+    private void AskToShare(PoolPreview preview)
+    {
+        if (_sharingQuestion is not null || _overlay.EditMode) return;
+        _sharingQuestion = new SharingQuestionWindow(preview,
+            share: () =>
+            {
+                _pool.Enable(preview);
+                _ = ShareSessionsAsync();
+            },
+            asked: () =>
+            {
+                _pool.MarkAsked();
+                _sharingQuestion = null;
+                _mainWindow.SharingChanged();
+            }) { ShowActivated = false };
+        _sharingQuestion.Show();
     }
 
     /// <summary>What each hotkey does. The same actions as the tray menu and the main window.</summary>
@@ -502,6 +559,8 @@ internal sealed class TrackerApp : Application
         _fmTimer?.Stop();
         _updateTimer?.Stop();
         if (_session is not null) SaveSession(end: true);
+        // Sharing: exiting only queues this session (built once, sent at the next start); nothing is sent now.
+        if (_pool is { IsOn: true }) QueueForSharing();
         if (_goals is not null) SaveGoals();
         if (_learned is not null) SaveLearned();
         if (_party is not null) SaveParty();
@@ -738,10 +797,22 @@ internal sealed class TrackerApp : Application
         }
     }
 
+    private void QueueForSharing()
+    {
+        try
+        {
+            _pool.Enqueue(SessionHistory.Default().Read().Sessions);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+        }
+    }
+
     /// <summary>Saves the session to sessions.jsonl and starts a new one. The timers keep running.</summary>
     private void ResetSession()
     {
         SaveSession(end: true);
+        _ = ShareSessionsAsync();
         _history = null; // read again, with this session in it
         _session = NewSession();
         (_sessionCharacter, _sessionCharacters) = (_characters.Current?.Id, false); // the one playing now, until another is seen
