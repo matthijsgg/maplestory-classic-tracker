@@ -49,6 +49,11 @@ export interface Meta extends FileHead {
   /** Only jobs with data. */
   jobs: Job[];
   groups: Group[];
+  /**
+   * EXP from each level to the next, as far as known: `expTable[0]` is level 1 → 2. Missing in files made before
+   * 2026-12-30: then there is no leveling route.
+   */
+  expTable?: number[];
 }
 
 // ---------------------------------------------------------------- 4.2 training.json
@@ -107,6 +112,17 @@ export interface MapLevel {
   expApproximate: boolean;
   killsPerHour: Spread;
   profitPerHour: Spread;
+  /** Mesos of potions an hour at NPC prices. Missing in files made before 2026-12-30. */
+  potionCostPerHour?: Spread;
+}
+
+/** EXP an hour in a party against solo on this map, over the level bands that have both (§4.3). */
+export interface MapParty {
+  /** Party median ÷ solo median, weighted by the party hours: 1.4 = 40% more EXP an hour per player. */
+  ratio: number;
+  players: number;
+  hours: number;
+  levelBands: number[];
 }
 
 export interface MapJob {
@@ -138,6 +154,8 @@ export interface MapFile extends FileHead {
   byLevel: MapLevel[];
   /** Solo, all levels. */
   byJob: MapJob[];
+  /** Null (or missing, in older files) when no level band has both party and solo EXP an hour. */
+  party?: MapParty | null;
   drops: MapDrop[];
 }
 
