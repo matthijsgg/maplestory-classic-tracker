@@ -1,0 +1,1 @@
+{"generatedAt":"2026-12-30T04:00:00Z","gameData":"3.1","key":"pig-s-ribbon","name":"Pig's Ribbon","id":4000021,"category":"Etc","npcPrice":6,"monsters":[{"monster":"ribbon-pig","name":"Ribbon Pig","id":1210001,"level":10,"oneIn":3.2,"low":3.2,"high":3.2,"kills":78587,"players":23}],"maps":[{"map":"pig-beach","name":"Pig Beach","perHour":240,"players":23,"hours":100.9}]}

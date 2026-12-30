@@ -1,0 +1,435 @@
+// Site-wide look: a MapleStory-like world. Tokens (colours, fonts) live in styles/_tokens.scss, the sky and hills in
+// styles/_scenery.scss. Content sits in game windows; numbers stay in the plain body font with tabular figures.
+
+@use 'styles/theme' as t;
+@use 'styles/tokens';
+@use 'styles/scenery';
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  margin: 0;
+  color: var(--text);
+  font: 16px/1.5 t.$body;
+}
+
+a {
+  color: var(--link);
+  text-underline-offset: 2px;
+}
+
+:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+h1,
+h2 {
+  font-family: t.$display;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+}
+
+h1 {
+  font-size: 1.6rem;
+  line-height: 1.25;
+  margin: 0 0 0.25rem;
+  text-wrap: balance;
+}
+
+h2 {
+  font-size: 1.2rem;
+  line-height: 1.3;
+  margin: 2rem 0 0.35rem;
+  color: var(--heading);
+}
+
+p {
+  margin: 0 0 0.75rem;
+}
+
+.muted {
+  color: var(--text-2);
+}
+
+.small {
+  font-size: 0.875rem;
+}
+
+.num {
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.visually-hidden {
+  position: absolute !important;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+// ---------------------------------------------------------------- the game window: every page is one
+
+/**
+ * The routed page is a game window: a grey-blue rounded frame whose top strip carries the page title (white with a
+ * dark outline, like names in the game) over a light inner panel.
+ */
+main > :not(router-outlet) {
+  display: block;
+  position: relative;
+  background: var(--panel);
+  border: 6px solid var(--frame);
+  border-top-width: 0;
+  border-radius: 12px;
+  padding: 0 1.25rem 1.5rem;
+  box-shadow:
+    0 0 0 1px var(--frame-edge),
+    inset 0 0 0 1px var(--border),
+    0 8px 24px rgba(10, 30, 60, 0.18);
+}
+
+/** The title strip: the frame continues over the top, the h1 sits on it. */
+.page-head {
+  margin: 0 -1.25rem 1.25rem;
+  padding: 0;
+}
+
+.page-head > :not(h1) {
+  margin-left: 1.25rem;
+  margin-right: 1.25rem;
+}
+
+.page-head h1 {
+  margin: 0 0 1rem;
+  padding: 0.7rem 1.25rem 0.75rem;
+  background: linear-gradient(var(--frame-top), var(--frame));
+  border-radius: 11px 11px 0 0;
+  box-shadow: inset 0 1px 0 var(--frame-light);
+  color: var(--frame-ink);
+  @include t.outlined;
+}
+
+/** A page head that is only a line of text ("Loading…") still gets its strip. */
+p.page-head {
+  margin: 0 -1.25rem;
+  padding: 2.75rem 1.25rem 0;
+  background: linear-gradient(var(--frame-top), var(--frame)) top / 100% 2.25rem no-repeat;
+  border-radius: 11px 11px 0 0;
+}
+
+/** A window with no title strip (an error line on its own). */
+main > :not(router-outlet) > .note:first-child {
+  margin-top: 1.25rem;
+}
+
+.lede {
+  color: var(--text-2);
+  margin: 0;
+}
+
+.card {
+  background: var(--surface);
+  border: 1px solid var(--edge);
+  border-radius: 8px;
+  padding: 1rem;
+}
+
+/** A notice, like the game's yellow speech balloon. */
+.note {
+  background: var(--note-bg);
+  border: 1px solid var(--note-edge);
+  border-radius: 8px;
+  padding: 0.6rem 0.85rem;
+  margin: 0 0 1rem;
+  font-size: 0.9rem;
+}
+
+/** One line of facts: "Level 32 · 1,100 HP · 55 EXP". */
+.facts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 1.25rem;
+  margin: 0.5rem 0 0;
+  padding: 0;
+  list-style: none;
+  color: var(--text-2);
+}
+
+.facts b {
+  color: var(--text);
+  font-weight: 600;
+}
+
+// ---------------------------------------------------------------- filters: one row above what they scope
+
+.filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem 1rem;
+  align-items: flex-end;
+  margin: 0 0 1rem;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  font-size: 0.85rem;
+  color: var(--text-2);
+}
+
+select,
+input[type='search'],
+input[type='text'] {
+  font: inherit;
+  font-size: 1rem;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--field-edge);
+  border-radius: 6px;
+  box-shadow: inset 0 1px 2px var(--slot-shade);
+  padding: 0.4rem 0.6rem;
+  min-height: 2.5rem;
+}
+
+select {
+  padding-right: 1.6rem;
+}
+
+/**
+ * Two or three choices side by side (radio buttons), drawn as the game's tabs: grey tabs on a red line, the chosen
+ * one red with white letters.
+ */
+.segmented {
+  display: inline-flex;
+  gap: 3px;
+  padding: 0 0.25rem;
+  border-bottom: 3px solid var(--tab-on);
+}
+
+.segmented label {
+  position: relative;
+  padding: 0.4rem 0.9rem;
+  min-height: 2.5rem;
+  display: flex;
+  align-items: center;
+  cursor: pointer;
+  color: var(--tab-off-ink);
+  background: var(--tab-off);
+  border: 1px solid var(--tab-edge);
+  border-bottom: 0;
+  border-radius: 7px 7px 0 0;
+  font-size: 0.95rem;
+  font-weight: 600;
+}
+
+.segmented label:hover {
+  background: linear-gradient(var(--surface), var(--tab-off));
+}
+
+.segmented input {
+  position: absolute;
+  opacity: 0;
+  inset: 0;
+  margin: 0;
+  cursor: pointer;
+}
+
+.segmented label:has(input:checked) {
+  background: linear-gradient(var(--tab-on-top), var(--tab-on) 60%);
+  border-color: var(--tab-on);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35);
+  color: #fff;
+  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.35);
+}
+
+.segmented label:has(input:focus-visible) {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+/** A button in the game's pill style (blue, like ORGANIZE ITEM). */
+.pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-height: 2rem;
+  padding: 0.25rem 0.85rem;
+  font: 600 0.9rem/1.2 t.$body;
+  color: #fff;
+  background: linear-gradient(var(--pill-top), var(--pill) 55%);
+  border: 1px solid var(--pill-edge);
+  border-radius: 6px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35);
+  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.3);
+  cursor: pointer;
+  text-decoration: none;
+}
+
+.pill:hover {
+  filter: brightness(1.08);
+}
+
+// ---------------------------------------------------------------- tables
+
+.table-wrap {
+  overflow-x: auto;
+  background: var(--surface);
+  border: 1px solid var(--edge);
+  border-radius: 8px;
+}
+
+table.data {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.95rem;
+  font-variant-numeric: tabular-nums;
+}
+
+table.data caption {
+  text-align: left;
+  padding: 0.6rem 1rem;
+  color: var(--text-2);
+  font-size: 0.875rem;
+  border-bottom: 1px solid var(--edge);
+}
+
+table.data th,
+table.data td {
+  padding: 0.55rem 0.75rem;
+  border-bottom: 1px solid var(--grid);
+  vertical-align: middle;
+}
+
+table.data th {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--text-2);
+  background: var(--thead);
+  border-bottom-color: var(--edge);
+  text-align: left;
+  white-space: nowrap;
+}
+
+table.data th.num {
+  text-align: right;
+}
+
+table.data tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+table.data tbody tr:hover {
+  background: var(--hover);
+}
+
+table.data tr.thin td {
+  color: var(--text-2);
+}
+
+table.data td.name a {
+  font-weight: 550;
+}
+
+.sub {
+  display: block;
+  font-size: 0.8rem;
+  color: var(--text-2);
+  font-weight: 400;
+}
+
+/** Columns that a phone can do without; the same numbers are a click away. */
+@media (max-width: 640px) {
+  .wide-only {
+    display: none;
+  }
+
+  table.data th,
+  table.data td {
+    padding: 0.5rem 0.5rem;
+  }
+
+  h1 {
+    font-size: 1.35rem;
+  }
+
+  main > :not(router-outlet) {
+    border-width: 0 4px 4px;
+    border-radius: 10px;
+    padding: 0 0.6rem 1.25rem;
+  }
+
+  .page-head {
+    margin: 0 -0.6rem 1rem;
+  }
+
+  .page-head > :not(h1) {
+    margin-left: 0.6rem;
+    margin-right: 0.6rem;
+  }
+
+  .page-head h1 {
+    padding: 0.6rem 0.6rem 0.65rem;
+    border-radius: 9px 9px 0 0;
+  }
+
+  p.page-head {
+    margin: 0 -0.6rem;
+    padding: 2.75rem 0.6rem 0;
+  }
+}
+
+/** A line of links: "Curse Eye (83% of kills) · Cold Eye". */
+.inline-list {
+  margin: 0.5rem 0 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 0;
+}
+
+.inline-list li:not(:last-child)::after {
+  content: '·';
+  margin: 0 0.5rem;
+  color: var(--text-2);
+}
+
+/** "Show as a table": a blue pill; the table opens under it. */
+details.table-view {
+  margin-top: 0.75rem;
+}
+
+details.table-view summary {
+  @extend .pill;
+  list-style: none;
+}
+
+details.table-view summary::-webkit-details-marker {
+  display: none;
+}
+
+details.table-view summary::before {
+  content: '▸';
+  font-size: 0.8em;
+}
+
+details.table-view[open] summary::before {
+  content: '▾';
+}
+
+details.table-view .table-wrap {
+  margin-top: 0.5rem;
+}

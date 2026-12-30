@@ -295,6 +295,20 @@ public sealed class DropVocabularyTests : IDisposable
         Assert.Equal(["Fi?ewoo?"], record.Unidentified!.Keys);
     }
 
+    [Fact]
+    public void A_saved_session_says_which_game_data_build_its_names_are_from()
+    {
+        var record = SessionRecord.From(DateTimeOffset.UnixEpoch, Session(Store()).Snapshot());
+        Assert.Equal("1.2", record.GameData);
+        Assert.Contains("\"GameData\":\"1.2\"", System.Text.Json.JsonSerializer.Serialize(record, SessionLog.Json), StringComparison.OrdinalIgnoreCase);
+
+        // Without game data: null, and left out of the line, as in lines from older versions.
+        var without = SessionRecord.From(DateTimeOffset.UnixEpoch, Session(null).Snapshot());
+        Assert.Null(without.GameData);
+        Assert.DoesNotContain("gameData", System.Text.Json.JsonSerializer.Serialize(without, SessionLog.Json), StringComparison.OrdinalIgnoreCase);
+        Assert.Null(System.Text.Json.JsonSerializer.Deserialize<SessionRecord>("{\"Started\":\"2026-12-01T00:00:00Z\"}", SessionLog.Json)!.GameData);
+    }
+
     /// <summary>
     /// One Blue Jester counted as a Brown and a Pink one (2026-12-23). The map was misread, so anything the drop table has
     /// was likely, and the drop table has the Brown and the Pink Jester but no Blue one. Likely may break a tie between

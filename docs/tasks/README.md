@@ -9,7 +9,13 @@ One brief per agent. Each can be handed over on its own: "do docs/tasks/01-perce
 | [03](03-ui-size-and-filter.md) | UI Size "Ideal" and "Filter Applied": recognise and handle | **done**; screenshots of "Ideal" and "Filter Applied" still needed to confirm | |
 | [04](04-hud-item-hover.md) | Item names and prices on hover, in the HUD | **done**; to be tried on Windows | |
 | 05 | Drop rates, collected locally: **done** in pull request #39 (`DropLog`, `DropRates`) | | |
-| [06](06-drop-sharing.md) | Drop rates: sharing among players | after the owner's decisions | none |
+| [06](06-drop-sharing.md) | Drop rates: sharing among players | superseded by [SHARED-DATA-PLAN.md](../SHARED-DATA-PLAN.md) | |
+| S-A | Shared data: ingest Worker + D1 (`server/`) | **done** on localhost (`DEV_SEED` for seeding); not deployed | none |
+| S-B | Shared data: dummy data + aggregator (`tools/MapleTracker.Aggregate`) | **done**; `--from` the local Worker matches `--from-contributions` | none |
+| S-C | Shared data: website (`web/`, Angular) | **done**; served by the local Worker with dummy data and real icons | none |
+| S-D | Shared data: app opt-in, preview, queue, upload, job stamped | **done** against the local Worker (Debug); the Sharing tab not yet seen on Windows | `Core/Network`, settings window |
+| S-E | Shared data: job reader (status bar, bound to the name in the same frame) | **done**; Swordsman/Fighter seen live, other jobs drawn only | `Vision/Readers`, `CharacterBook` |
+| | Run it all locally: [shared-data/LOCAL-RUN.md](../shared-data/LOCAL-RUN.md), `tools/run-local.ps1` | | |
 | [07](07-session-picture.md) | Share a session as a picture | **done**; to be tried on Windows | |
 | [08](08-character-picture.md) | Recognise the player's character and save its picture | built; not yet seen collecting live in the game | |
 

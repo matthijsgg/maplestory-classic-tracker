@@ -77,6 +77,14 @@ public sealed record SessionRecord
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Character { get; init; }
 
+    /// <summary>
+    /// The game data build (maplestory.io's version, as <see cref="DropStretch.GameData"/>) the names were checked against when the
+    /// session was saved; null when none was loaded, and in lines from older versions. Shared data needs it for sessions with map
+    /// gains but no drop stretches.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? GameData { get; init; }
+
     /// <summary>Saved by the autosave and added after a crash or shutdown, so it may miss up to 5 minutes.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool Recovered { get; init; }
@@ -85,6 +93,7 @@ public sealed record SessionRecord
         IReadOnlyList<DropStretch>? dropData = null, PartySummary? party = null, string? character = null) => new()
     {
         Character = character,
+        GameData = s.GameData,
         Party = SessionParty.From(party),
         DropData = dropData is { Count: > 0 } ? dropData.ToList() : null,
         Started = startedAt,

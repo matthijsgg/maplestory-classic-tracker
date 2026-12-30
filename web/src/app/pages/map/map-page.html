@@ -1,0 +1,118 @@
+@if (map.value(); as m) {
+  <div class="page-head">
+    <h1>What is {{ m.name }} like?</h1>
+    <ul class="facts">
+      <li>{{ m.street }}</li>
+      <li>solo data from <b>{{ f.restsOn(m.players, m.hours) }}</b></li>
+    </ul>
+    @if (monsters().length) {
+      <ul class="inline-list monsters" aria-label="Monsters on this map">
+        @for (mo of monsters(); track mo.key) {
+          <li>
+            <app-icon kind="mob" [id]="mo.id" [size]="24" />
+            <a [routerLink]="['/monsters', mo.key]">{{ mo.name }}</a>
+            <span class="muted small">
+              @if (mo.level !== null) { <app-lv [level]="mo.level" /> }
+              {{ mo.killShare > 0 ? f.share(mo.killShare) + ' of kills' : 'none killed yet' }}
+            </span>
+          </li>
+        }
+      </ul>
+    }
+  </div>
+
+  <h2>EXP an hour by your level</h2>
+  <p class="small muted">Solo, all classes. Dot: a typical player. Light band: the middle half of players.</p>
+  @if (points().length) {
+    <div class="card chart-card">
+      <app-level-dots [points]="points()" unit="EXP/h" />
+    </div>
+    @if (anyApproximate()) {
+      <p class="small muted">≈ From level 57 the EXP bar shows only a percentage, so EXP there is worked out from it.</p>
+    }
+    <details class="table-view">
+      <summary>Show these numbers as a table</summary>
+      <div class="table-wrap">
+        <table class="data">
+          <thead>
+            <tr>
+              <th scope="col">Level</th>
+              <th scope="col" class="num">EXP an hour</th>
+              <th scope="col" class="num">Middle half</th>
+              <th scope="col" class="num">Kills an hour</th>
+              <th scope="col" class="num">Profit an hour</th>
+              <th scope="col" class="num">Players · hours</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (b of m.byLevel; track b.levelBand) {
+              <tr>
+                <td><app-lv [level]="f.levelBand(b.levelBand)" /></td>
+                @if (b.expPerHour; as e) {
+                  <td class="num">{{ f.approx(f.compact(e.median), b.expApproximate) }}</td>
+                  <td class="num">{{ f.spreadRange(e) }}</td>
+                } @else {
+                  <td class="num" colspan="2"><app-not-enough [inline]="true" /></td>
+                }
+                <td class="num">{{ f.compact(b.killsPerHour.median) }}</td>
+                <td class="num">{{ f.compact(b.profitPerHour.median) }}</td>
+                <td class="num">{{ f.restsOn(b.players, b.hours) }}</td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    </details>
+    @if (bestBand() !== null) {
+      <p class="small" style="margin-top: 0.75rem">
+        <a routerLink="/" [queryParams]="{ level: bestBand() }">Compare with other maps for level {{ f.levelBand(bestBand()!) }}</a>
+      </p>
+    }
+  } @else {
+    <app-not-enough />
+  }
+
+  <h2>What drops here</h2>
+  <p class="small muted">Pickups in an hour of solo play, all levels.</p>
+  @if (m.drops.length) {
+    <div class="table-wrap">
+      <table class="data">
+        <thead>
+          <tr>
+            <th scope="col">Item</th>
+            <th scope="col" class="num">An hour</th>
+            <th scope="col" class="num wide-only">Per kill</th>
+            <th scope="col" class="num wide-only">NPC price</th>
+            <th scope="col" class="num">Players</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (d of drops(); track d.item) {
+            <tr>
+              <td class="name">
+                <span class="item">
+                  <app-icon kind="item" [id]="d.id" [size]="24" />
+                  <a [routerLink]="['/items', d.item]">{{ d.name }}</a>
+                </span>
+              </td>
+              <td class="num">{{ f.perHour(d.perHour) }}</td>
+              <td class="num wide-only">{{ f.oneIn(1 / d.perKill) }}</td>
+              <td class="num wide-only">{{ f.mesos(d.npcPrice) }}</td>
+              <td class="num">{{ d.players }}</td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+    <app-show-all [total]="m.drops.length" what="drops" [(open)]="allDrops" />
+  } @else {
+    <app-not-enough />
+  }
+} @else if (missing()) {
+  <div class="page-head"><h1>No data for this map yet</h1></div>
+  <app-not-enough what="Fewer than 3 players have shared time on this map, or the link is wrong. Try the search box." />
+} @else if (map.error()) {
+  <p class="note">This map's data could not be loaded. Try again later.</p>
+} @else {
+  <p class="muted page-head">Loading…</p>
+}

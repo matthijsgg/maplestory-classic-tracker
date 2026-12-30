@@ -1,0 +1,31 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  // One Worker serves the upload API (/api/*), the website and its data files (/data/v1/*).
+  "name": "maple-tracker",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-01",
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "maple-tracker",
+      // Placeholder. The owner fills in the id printed by `wrangler d1 create maple-tracker` at deploy.
+      // Local development (`npm run dev`, tests) uses a local SQLite file and ignores it.
+      "database_id": "00000000-0000-0000-0000-000000000000",
+      "migrations_dir": "migrations"
+    }
+  ],
+  // Daily, just after midnight UTC: drop rate-limit counters and IP salts of other days.
+  "triggers": { "crons": ["5 0 * * *"] },
+  "assets": {
+    // The website build (web/, Angular) and the aggregator's /data/v1/ files are copied here before deploy.
+    "directory": "./public",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*"]
+  },
+  // Production values. Locally, .dev.vars overrides them (copy .dev.vars.example).
+  // ADMIN_TOKEN is a secret: `wrangler secret put ADMIN_TOKEN`, never here.
+  "vars": {
+    "ALLOW_PLAIN": "",
+    "ALLOW_DEV_BUILDS": ""
+  }
+}

@@ -1,0 +1,83 @@
+@if (item.value(); as it) {
+  <div class="page-head">
+    <h1 class="title"><app-icon kind="item" [id]="it.id" [size]="40" [collapse]="true" />Where do I get {{ it.name }}?</h1>
+    <ul class="facts">
+      <li>{{ it.category ?? 'Unknown kind' }}</li>
+      @if (it.npcPrice !== null) { <li>NPC buys it for <b>{{ f.mesos(it.npcPrice) }}</b> mesos</li> }
+    </ul>
+  </div>
+
+  <h2>Monsters that drop it</h2>
+  @if (it.monsters.length) {
+    <div class="table-wrap">
+      <table class="data">
+        <caption>Chance per kill, most often first. Range: where the true rate lies, 95% sure.</caption>
+        <thead>
+          <tr>
+            <th scope="col">Monster</th>
+            <th scope="col" class="num">Drops</th>
+            <th scope="col" class="num wide-only">Range</th>
+            <th scope="col" class="num">Kills seen</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (m of monsters(); track m.monster) {
+            <tr>
+              <td class="name">
+                <span class="who">
+                  <app-icon kind="mob" [id]="m.id" [size]="24" />
+                  <a [routerLink]="['/monsters', m.monster]">{{ m.name }}</a>
+                  @if (m.level !== null) { <app-lv [level]="m.level" /> }
+                </span>
+              </td>
+              <td class="num">{{ f.oneIn(m.oneIn) }}</td>
+              <td class="num wide-only muted">{{ f.oneInRange(m.low, m.high) }}</td>
+              <td class="num">
+                {{ f.compact(m.kills) }}
+                <span class="sub">{{ f.restsOn(m.players) }}</span>
+              </td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+    <app-show-all [total]="it.monsters.length" what="monsters" [(open)]="allMonsters" />
+  } @else {
+    <app-not-enough />
+  }
+
+  <h2>Where to farm it</h2>
+  <p class="small muted">Pickups in an hour of solo play on each map, all levels.</p>
+  @if (it.maps.length > 1) {
+    <div class="card" style="padding: 0">
+      <ul class="bars" aria-label="Maps by pickups an hour">
+        @for (m of maps(); track m.map) {
+          <li>
+            <a [routerLink]="['/maps', m.map]">{{ m.name }}</a>
+            <app-range-bar [value]="m.perHour" [max]="maxPerHour()" [label]="f.perHour(m.perHour) + ' an hour'" />
+            <span>
+              <span class="val">{{ f.perHour(m.perHour) }}</span>&nbsp;<span class="muted small">an hour</span>
+              <span class="sub">{{ f.restsOn(m.players, m.hours) }}</span>
+            </span>
+          </li>
+        }
+      </ul>
+    </div>
+    <app-show-all [total]="it.maps.length" what="maps" [(open)]="allMaps" />
+  } @else if (it.maps.length === 1) {
+    <p>
+      <a [routerLink]="['/maps', it.maps[0].map]">{{ it.maps[0].name }}</a>:
+      <b>{{ f.perHour(it.maps[0].perHour) }}</b> an hour
+      <span class="muted">({{ f.restsOn(it.maps[0].players, it.maps[0].hours) }})</span>. No other map has enough data yet.
+    </p>
+  } @else {
+    <app-not-enough what="No map has enough solo hours with this drop yet." />
+  }
+} @else if (missing()) {
+  <div class="page-head"><h1>No data for this item yet</h1></div>
+  <app-not-enough what="Fewer than 3 players have picked this item up, or the link is wrong. Try the search box." />
+} @else if (item.error()) {
+  <p class="note">This item's data could not be loaded. Try again later.</p>
+} @else {
+  <p class="muted page-head">Loading…</p>
+}

@@ -1,0 +1,6 @@
+node_modules/
+.wrangler/
+.dev.vars
+# The website build (with its data and icons) is copied into public/ by `npm run site`; never committed.
+# Without a build, scripts/site.mjs puts placeholder/index.html there.
+public/

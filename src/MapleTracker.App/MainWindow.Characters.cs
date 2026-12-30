@@ -66,6 +66,7 @@ internal sealed partial class SettingsWindow
         private readonly Border _frame;
         private readonly TextBlock _status = new() { TextWrapping = TextWrapping.Wrap, Foreground = Palette.TextDim, Margin = new Thickness(0, 6, 0, 8) };
         private readonly TextBox _name = new() { Width = 180, MaxLength = 13 };
+        private readonly TextBlock _job = new() { Margin = new Thickness(0, 6, 0, 0) };
         private readonly Button _again = new() { Content = "Take again", Margin = new Thickness(0, 0, 8, 0) };
         private string _shownName = "";
         private object? _shownImage;
@@ -98,6 +99,7 @@ internal sealed partial class SettingsWindow
             var nameRow = new StackPanel();
             nameRow.Children.Add(new TextBlock { Text = "Name", Foreground = Palette.TextDim, Margin = new Thickness(0, 0, 0, 4) });
             nameRow.Children.Add(_name);
+            nameRow.Children.Add(_job);
             var buttons = new StackPanel { Orientation = Orientation.Horizontal };
             buttons.Children.Add(_again);
             buttons.Children.Add(remove);
@@ -118,6 +120,9 @@ internal sealed partial class SettingsWindow
         {
             if (!_name.IsKeyboardFocusWithin && (_name.Text == _shownName || _name.Text.Length == 0)) _name.Text = c.Name ?? "";
             _shownName = c.Name ?? "";
+            // Read above the name in the status bar; shown once read the same twice.
+            _job.Text = JobNames.NameOf(c.Job) is { } job ? $"Job: {job}" : "Job: not read yet";
+            _job.Foreground = c.Job is null ? Palette.TextDim : Palette.Text;
             var image = _host.CharacterImage(c.Id);
             if (!ReferenceEquals(image, _shownImage))
             {

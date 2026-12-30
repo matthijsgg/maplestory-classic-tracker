@@ -410,6 +410,7 @@ public class SessionPictureTests
             "SessionKills.ExpAmountsByMap", "SessionKills.SoloAmountsByMap", "SessionKills.PartyAmountsByMap",
             "SessionPartyEpisode.Map", "SessionKillLine.Mob", "SessionKillLine.Map",
             "SessionRecord.Character", // an id (characters.json); the name only shows when the player ticks it
+            "SessionRecord.GameData", // maplestory.io's build number, "3.1"
         };
         // The stretches for drop rates aren't used (SessionPictureContent never reads DropData).
         var found = Texts(typeof(SessionRecord), [typeof(DropStretch)]).ToList();

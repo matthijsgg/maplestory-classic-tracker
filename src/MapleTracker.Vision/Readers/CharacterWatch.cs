@@ -52,6 +52,9 @@ public sealed class CharacterWatch(TextFinder ocr)
     /// <summary>Whether the app wants a picture of the character with this fingerprint (none yet, or asked to take it again).</summary>
     public Func<string, bool>? WantsPicture { get; set; }
 
+    /// <summary>The fingerprint of the name in the status bar now (<see cref="StatusName.Fingerprint"/>); null before one is seen.</summary>
+    public string? Fingerprint => _fingerprint;
+
     /// <summary>What it is doing, for the diagnostics log (never the name).</summary>
     public string State { get; private set; } = "no name seen";
 

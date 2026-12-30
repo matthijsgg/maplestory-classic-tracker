@@ -15,3 +15,9 @@ tools/make-icon.py
 
 # maplestory.io answers cached by tools/DropTable/generate.py
 tools/DropTable/.cache/
+
+# Shared data, local runs: the aggregator's output (dummy or real, with maplestory.io art), its private lists, and
+# the website build copied into the Worker (server/.gitignore). The hand-made fixture lives in web/fixture/ (npm run fixture copies it in).
+web/public/data/
+web/public/img/
+web/aggregate-private/

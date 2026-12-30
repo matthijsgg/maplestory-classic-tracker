@@ -59,6 +59,8 @@ public sealed class PriceRow
 /// <param name="ForgetCharacter">Forget the character with this id, and its picture.</param>
 /// <param name="MapScene">The scenery of the map with this name, for a session picture; null until it is here (asked for then).</param>
 /// <param name="MapSceneLoading">That scenery is being downloaded.</param>
+/// <param name="Pool">Sharing counts with other players: the switch, the queue, the preview.</param>
+/// <param name="ShareNow">Queue and send what is due, in the background (sharing was just switched on).</param>
 internal sealed record SettingsHost(
     AppActions Actions,
     PriceBook Prices,
@@ -91,7 +93,9 @@ internal sealed record SettingsHost(
     Action<string> RetakeCharacter,
     Action<string> ForgetCharacter,
     Func<string, MapScene?> MapScene,
-    Func<string, bool> MapSceneLoading);
+    Func<string, bool> MapSceneLoading,
+    Core.Sharing.Pool.PoolSharing Pool,
+    Action ShareNow);
 
 /// <summary>What changes every second: shown live on the Overview, Maps, History, Goals and Party tabs.</summary>
 internal sealed record LiveView(
@@ -243,6 +247,7 @@ internal sealed partial class SettingsWindow : Window
         _tabs.Items.Add(_partyTab);
         _tabs.Items.Add(new TabItem { Header = "Timers", Content = TimersPage() });
         _tabs.Items.Add(new TabItem { Header = "Prices", Content = PricesPage() });
+        _tabs.Items.Add(new TabItem { Header = "Sharing", Content = SharingPage() });
         _tabs.Items.Add(new TabItem { Header = "Hotkeys", Content = HotkeysPage() });
         _tabs.Items.Add(new TabItem { Header = "Settings", Content = SettingsPage() });
         // Not in the menu: opened from the footer.

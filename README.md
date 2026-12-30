@@ -7,7 +7,7 @@ Unofficial and not affiliated with Nexon. **Work in progress:** see [Status](#st
 
 - It never reads or writes game memory or files, never opens the game's process, and never injects anything.
 - It never sends keystrokes, clicks or window messages to the game. The game window is only *looked at*.
-- It never uploads anything. The only network code is `src/MapleTracker.Core/Network/GatedHttpClient.cs`.
+- It never uploads anything. The only network code in use is `src/MapleTracker.Core/Network/GatedHttpClient.cs`.
   It can only send GET requests over HTTPS to hosts in `AllowedHosts.cs`: `maplestory.io` (game data, see
   [Data sources](#data-sources); can be switched off), `cozy.markets` (Free Market prices, only with your own API
   key) and `api.github.com`, only to ask
@@ -16,7 +16,9 @@ Unofficial and not affiliated with Nexon. **Work in progress:** see [Status](#st
   `objects.githubusercontent.com`), and nothing else from GitHub.
 
 Two tests enforce this on every build:
-- `NetworkIsolationTests` fails if any other file uses networking APIs.
+- `NetworkIsolationTests` fails if any other file uses networking APIs, or if any file but `PoolClient.cs` can send
+  anything. `PoolClient.cs` is for opt-in sharing with other players, which isn't live: it has no server to send to,
+  so nothing can be sent ([docs/shared-data/APP-CLIENT.md](docs/shared-data/APP-CLIENT.md)).
 - `NoGameInteractionTests` fails if any file uses input, process, memory, hook or window-message APIs
   (`SendInput`, `PostMessage`, `OpenProcess`, `ReadProcessMemory`, `SetWindowsHookEx`, …).
 
@@ -130,6 +132,12 @@ version, the small download for installed copies. Tags must be plain versions (`
   every level-up it sees, and if the EXP needed for your level doesn't match what it saw before (you levelled while
   it wasn't running), it asks you to check it. From level 55 it also asks when the level read is neither the one it
   knew nor the next: some digits aren't confirmed yet, and there EXP depends on the level.
+- **Your job** ("Fighter") is read from the status bar, the line above your character's name, at the start and when another
+  character logs in. It counts once it is read the same twice, each time with the same name under it in the same picture, so
+  switching characters mid-session never gives one the other's job. After that the line is only compared by its picture every
+  30 seconds and read again when it changes (a job advancement), or at most every 30 minutes to be sure. Text that is no
+  job's name is never guessed. Shown per character in Settings → Display → *Your characters*, kept in `characters.json`.
+  The name under it is never read for this, only recognised by its picture.
   *Keep each map's stats per level* (on by default) gives a map a separate line for each level played there; off, one line per map per session.
 - **From about level 57** (when a level needs 1M EXP or more) the game's EXP bar shows only a percentage. EXP is then that
   percentage of what your level needs (NiaDB's EXP table), refined by the EXP messages in between, and marked "≈"
@@ -315,6 +323,7 @@ version, the small download for installed copies. Tags must be plain versions (`
 | EXP from level 57 (percentage only) | Works in tests and simulations (an hour at level 60 within 1%). Not seen on a real level 57+ screen yet: the exact text and the level it starts at come from another tracker |
 | Pickup log (mesos, EXP, items) | Reads live Classic lines at 1366×768 with its own glyph reader (Windows OCR can't read this pixel font), also over grass and hay. Knows every letter and digit: the log is Arial 12px, so the characters no screenshot showed yet are drawn in that font (`Calibrate build-pickup`). Over near-white clouds some capitals (W, N, A) break apart and show as `?`; such item lines still count. Lines with scenery right in front of them can be missed. A fixed word with one unreadable letter ("rece?ved") still counts; an unreadable amount never does. At 1920×1080: about 3 in 4 of the lines read at 1366×768 (tested on live frames stretched the way the game does) |
 | Character level (the "LV." boxes) | Works on 7 live Classic frames (levels 22 and 25, also in the 1920×1080 mode) and a level-100 screenshot. Digits 0, 1, 2, 3 and 5 are checked against screenshots; 4, 6, 7, 8 and 9 are drawn in the same style and not confirmed yet. A digit that fits no template is never guessed: the level then stays as typed or counted, and diagnostics save a screenshot (`level-unknown-digit`) |
+| Job (above the name) | Swordsman and Fighter: 306 of 338 live frames and screenshots read (1366×768 and raw 1920×1080; English and Dutch OCR), none wrong, including a job advancement between two frames. The other 32 give none: no status bar found (21), or a level-up or window covering the level boxes. Other jobs are only tested drawn |
 | Inventory meso count | Works on 3 live Classic frames (1366×768), English and Dutch OCR |
 | Map name (minimap) | Works on live Classic frames, including "Hunting Ground I/II/III". A window over the minimap is ignored (the last map is kept). With the game data, a misread name is spelled as the game data spells it ("D unoeon" → "Dungeon") |
 | Game data (maplestory.io) | Works against the live API (Classic World 1.2, checked 2026-12-04): monsters per map, EXP, NPC sell prices, item names and icons |

@@ -163,6 +163,99 @@ public sealed class GameDataClient
         return Path.Combine(dir, parts[^1] + ".json");
     }
 
+    /// <summary>The most an icon may be; maplestory.io's are a few KB.</summary>
+    public const long MaxIconBytes = 256 * 1024;
+
+    private static ReadOnlySpan<byte> PngSignature => [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A];
+
+    /// <summary>
+    /// A monster's or an item's icon as PNG bytes: <c>/api/MCW/{version}/{kind}/{id}/icon</c>, from the cache
+    /// (<c>…\{version}\{kind}\icon\{id}.png</c>), else fetched (when allowed, paced like the rest) and cached. Null when it
+    /// isn't cached and can't be fetched, there is none, or the answer isn't a PNG.
+    /// </summary>
+    /// <param name="kind">"mob" or "item".</param>
+    public async Task<byte[]?> GetIconAsync(string version, string kind, int id, CancellationToken ct = default)
+    {
+        if (!GameDataVersion.IsRelease(version)) throw new ArgumentException($"Not a release build: '{version}'", nameof(version));
+        if (kind is not ("mob" or "item") || id <= 0) throw new ArgumentException($"Unexpected icon '{kind}/{id}'", nameof(kind));
+        var file = Path.Combine(_cacheRoot, GameDataVersion.Region, version, kind, "icon", $"{id}.png");
+        if (ReadBytes(file) is { } cached) return cached;
+        var path = $"{GameDataVersion.Region}/{version}/{kind}/{id}/icon";
+        if (Status != GameDataStatus.On || _missing.ContainsKey(path)) return null;
+        return await _pacer.RunAsync<byte[]?>(async () =>
+        {
+            if (Status != GameDataStatus.On) return null;
+            var temp = file + ".tmp";
+            HttpStatusCode code;
+            try
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+                Interlocked.Increment(ref _requests);
+                (code, _) = await _http.DownloadAsync(new Uri(BaseUri, path), UserAgent, temp, MaxIconBytes, ct: ct).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is HttpRequestException or NetworkPolicyException or IOException or UnauthorizedAccessException)
+            {
+                return null;
+            }
+            catch (TaskCanceledException) when (!ct.IsCancellationRequested)
+            {
+                return null; // timeout
+            }
+            switch (code)
+            {
+                case HttpStatusCode.OK:
+                    var bytes = ReadBytes(temp);
+                    if (bytes is null || !bytes.AsSpan().StartsWith(PngSignature))
+                    {
+                        TryDelete(temp);
+                        return null;
+                    }
+                    try
+                    {
+                        File.Move(temp, file, overwrite: true);
+                    }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                    {
+                        TryDelete(temp);
+                    }
+                    return bytes;
+                case HttpStatusCode.TooManyRequests:
+                case HttpStatusCode.Forbidden:
+                    _blockedStatus = (int)code;
+                    StatusChanged?.Invoke();
+                    return null;
+                case HttpStatusCode.NotFound:
+                    _missing[path] = true;
+                    return null;
+                default:
+                    return null;
+            }
+        }, ct).ConfigureAwait(false);
+    }
+
+    private static byte[]? ReadBytes(string file)
+    {
+        try
+        {
+            return File.Exists(file) ? File.ReadAllBytes(file) : null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
+    private static void TryDelete(string file)
+    {
+        try
+        {
+            File.Delete(file);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+        }
+    }
+
     /// <summary>The cached answer for this path, without asking the network; null when it isn't cached.</summary>
     public string? Cached(string version, string path) =>
         GameDataVersion.IsRelease(version) ? Read(CacheFile(version, path)) : null;

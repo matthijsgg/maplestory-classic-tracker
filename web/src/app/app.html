@@ -1,0 +1,40 @@
+<a class="skip" href="#main">Skip to content</a>
+<header class="top">
+  <div class="inner">
+    <a class="brand" routerLink="/">
+      <svg class="leaf" viewBox="0 0 32 32" width="26" height="26" aria-hidden="true" focusable="false">
+        <path
+          d="M16 1l2.5 5 3-1.2-.9 6.2 3.9-3 1 2.5 4-1-1.5 4.5 2 1.5-6 5 1 2.5-6.5-1-1.5 1.5V31h-2v-7.5L13.5 22 7 23l1-2.5-6-5 2-1.5-1.5-4.5 4 1 1-2.5 3.9 3-.9-6.2 3 1.2z"
+        />
+        <path class="vein" d="M16 9v15M16 17l-5-4M16 17l5-4M16 21l-6-1.5M16 21l6-1.5" />
+      </svg>
+      MapleTracker <span>shared data</span>
+    </a>
+    <nav aria-label="Main">
+      <a routerLink="/" routerLinkActive="on" [routerLinkActiveOptions]="{ paths: 'exact', queryParams: 'ignored', matrixParams: 'ignored', fragment: 'ignored' }" ariaCurrentWhenActive="page">Training</a>
+      <a routerLink="/monsters" routerLinkActive="on" ariaCurrentWhenActive="page">Monsters</a>
+      <a routerLink="/items" routerLinkActive="on" ariaCurrentWhenActive="page">Items</a>
+      <a routerLink="/about" routerLinkActive="on" ariaCurrentWhenActive="page">About</a>
+    </nav>
+    <app-search class="search" />
+  </div>
+</header>
+
+<main id="main" class="inner">
+  <router-outlet />
+</main>
+
+<footer class="inner">
+  <div class="foot">
+    @if (meta.value(); as m) {
+      <p>
+        Data from {{ stamp(m.generatedAt) }} · game data {{ m.gameData }} ·
+        shared by players under <a href="https://creativecommons.org/licenses/by/4.0/">{{ m.licence }}</a> ·
+        <a routerLink="/about">what is collected</a>
+      </p>
+    } @else if (meta.error()) {
+      <p>The data files could not be loaded. Try again later.</p>
+    }
+    <p>Not made or endorsed by Nexon. MapleStory is a trademark of Nexon.</p>
+  </div>
+</footer>
