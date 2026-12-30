@@ -87,7 +87,7 @@
           </tr>
         </thead>
         <tbody>
-          @for (d of m.drops; track d.item) {
+          @for (d of drops(); track d.item) {
             <tr>
               <td class="name">
                 <span class="item">
@@ -104,6 +104,7 @@
         </tbody>
       </table>
     </div>
+    <app-show-all [total]="m.drops.length" what="drops" [(open)]="allDrops" />
   } @else {
     <app-not-enough />
   }

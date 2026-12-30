@@ -21,7 +21,7 @@
           </tr>
         </thead>
         <tbody>
-          @for (m of it.monsters; track m.monster) {
+          @for (m of monsters(); track m.monster) {
             <tr>
               <td class="name">
                 <span class="who">
@@ -41,6 +41,7 @@
         </tbody>
       </table>
     </div>
+    <app-show-all [total]="it.monsters.length" what="monsters" [(open)]="allMonsters" />
   } @else {
     <app-not-enough />
   }
@@ -50,7 +51,7 @@
   @if (it.maps.length > 1) {
     <div class="card" style="padding: 0">
       <ul class="bars" aria-label="Maps by pickups an hour">
-        @for (m of it.maps; track m.map) {
+        @for (m of maps(); track m.map) {
           <li>
             <a [routerLink]="['/maps', m.map]">{{ m.name }}</a>
             <app-range-bar [value]="m.perHour" [max]="maxPerHour()" [label]="f.perHour(m.perHour) + ' an hour'" />
@@ -62,6 +63,7 @@
         }
       </ul>
     </div>
+    <app-show-all [total]="it.maps.length" what="maps" [(open)]="allMaps" />
   } @else if (it.maps.length === 1) {
     <p>
       <a [routerLink]="['/maps', it.maps[0].map]">{{ it.maps[0].name }}</a>:

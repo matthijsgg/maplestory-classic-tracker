@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, computed, inject, input } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, input, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { loadBy } from '../../data/load';
 import { DataService, NotFoundError } from '../../data/data.service';
@@ -7,10 +7,11 @@ import { Icon } from '../../shared/icon';
 import { LevelDots, LevelPoint } from '../../shared/level-dots';
 import { NotEnough } from '../../shared/not-enough';
 import { pageTitle } from '../../shared/page-title';
+import { ShowAll, firstRows } from '../../shared/show-all';
 
 /** "/maps/:key": What is this map like? EXP an hour by level (chart), then what drops there (table). */
 @Component({
-  imports: [RouterLink, Icon, LevelDots, NotEnough],
+  imports: [RouterLink, Icon, LevelDots, NotEnough, ShowAll],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './map-page.html',
   styles: `
@@ -59,6 +60,10 @@ export default class MapPage {
     }
     return best;
   });
+
+  /** The ten drops most picked up an hour; the rare ones a click away. */
+  protected readonly allDrops = signal(false);
+  protected readonly drops = computed(() => firstRows(this.map.value()?.drops ?? [], this.allDrops()));
 
   /** Some band's EXP is mostly from the bar's percentage: the note under the chart says what "≈" means. */
   protected readonly anyApproximate = computed(() => (this.map.value()?.byLevel ?? []).some((b) => b.expPerHour && b.expApproximate));
