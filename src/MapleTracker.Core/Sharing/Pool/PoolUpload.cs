@@ -26,6 +26,13 @@ public sealed record PoolUpload(byte[] Body, DateTimeOffset Session, int Stretch
         return Encoding.UTF8.GetString(stream.ToArray());
     }
 
+    /// <summary>The body's "job" (a job key), null when it has none.</summary>
+    public static string? JobOf(byte[] body)
+    {
+        using var doc = JsonDocument.Parse(body);
+        return doc.RootElement.TryGetProperty("job", out var j) && j.ValueKind == JsonValueKind.String ? j.GetString() : null;
+    }
+
     /// <summary>Its size gzipped, as it goes over the network.</summary>
     public int GzipLength => GzipLengthOf(Body);
 

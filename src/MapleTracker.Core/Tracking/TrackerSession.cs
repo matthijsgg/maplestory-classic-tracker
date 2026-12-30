@@ -54,7 +54,8 @@ public sealed record SessionSnapshot(
     IReadOnlyList<MapLine>? ByMap = null,
     int? Level = null,
     IdleState? Idle = null,
-    IReadOnlyList<PotionLine>? Potions = null);
+    IReadOnlyList<PotionLine>? Potions = null,
+    string? GameData = null);
 
 /// <summary>
 /// Auto-pause (<see cref="ActivityMonitor"/>): whether the session is idle now (and since when), all idle time
@@ -708,7 +709,7 @@ public sealed class TrackerSession
                 Kills.Stats(Exp.PlayTime, MobsForMap),
                 Maps.Lines(_prices, ChoiceFor), Level?.Level,
                 new IdleState(Activity.IsIdle, Activity.IdleSince, Activity.IdleTime, !Activity.WasOff),
-                potions);
+                potions, _prices.GameData?.Version);
         }
     }
 }

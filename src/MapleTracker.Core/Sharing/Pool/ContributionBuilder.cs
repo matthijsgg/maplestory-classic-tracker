@@ -88,8 +88,13 @@ public static partial class ContributionBuilder
 
     /// <summary>The bodies for one session: none when nothing in it can be sent. Built once; the bytes are final.</summary>
     /// <param name="now">For the contract's day window.</param>
-    public static IReadOnlyList<PoolUpload> Build(SessionRecord session, PoolIdentity identity, DateTimeOffset now)
+    /// <param name="job">
+    /// The job of the character who played it (a <see cref="Characters.JobNames"/> key, CONTRACT section 7); null when not known.
+    /// Every body of the session carries it: a session is one character's, so sessions of other characters are other bodies.
+    /// </param>
+    public static IReadOnlyList<PoolUpload> Build(SessionRecord session, PoolIdentity identity, DateTimeOffset now, string? job = null)
     {
+        job = Characters.JobNames.Get(job)?.Key; // a key this version doesn't know goes as null, never as a guess
         if (!Hex32().IsMatch(identity.InstallId) || !Hex64().IsMatch(identity.SessionKey))
             throw new ArgumentException("Not a pool identity.", nameof(identity));
 
@@ -119,7 +124,13 @@ public static partial class ContributionBuilder
             if (Stretch(s, StretchId(s, sessionId, i), today) is { } fragment) GroupOf(s.Tracker, gameData, maps: false)!.Add(fragment);
         }
 
-        // A mapStat names a map as the game data does: it goes with the session's build, and without one it isn't sent.
+        // A mapStat names a map as the game data does: it goes with the build the session was saved with (lines from older
+        // versions don't have it: then the stretches' build), and without one it isn't sent.
+        if (session.GameData is { } saved && GameDataPattern().IsMatch(saved))
+        {
+            var tracker = sessionBuild?.Tracker ?? AppInfo.Version; // a line with GameData was written by this version or later
+            sessionBuild = TrackerOk(tracker) ? (tracker, saved) : sessionBuild;
+        }
         if (sessionBuild is { } build && session.ByMap is { } byMap)
         {
             var day = DayOf(session.Started);
@@ -130,7 +141,7 @@ public static partial class ContributionBuilder
 
         var uploads = new List<PoolUpload>();
         foreach (var g in groups)
-            uploads.AddRange(Bodies(identity.InstallId, g.Tracker, g.GameData, session.Started, g.Stretches, g.Maps));
+            uploads.AddRange(Bodies(identity.InstallId, g.Tracker, g.GameData, job, session.Started, g.Stretches, g.Maps));
         return uploads;
     }
 
@@ -257,7 +268,7 @@ public static partial class ContributionBuilder
     /// Puts records into bodies of at most <see cref="MaxStretches"/> stretches and <see cref="MaxMaps"/> maps, and the
     /// contract's sizes (<see cref="Network.PoolClient.MaxBodyBytes"/>, <see cref="Network.PoolClient.MaxGzipBytes"/>).
     /// </summary>
-    private static IEnumerable<PoolUpload> Bodies(string install, string tracker, string gameData, DateTimeOffset session,
+    private static IEnumerable<PoolUpload> Bodies(string install, string tracker, string gameData, string? job, DateTimeOffset session,
         List<byte[]> stretches, List<byte[]> maps)
     {
         var items = stretches.Select(f => (Map: false, Fragment: f)).Concat(maps.Select(f => (Map: true, Fragment: f))).ToList();
@@ -268,7 +279,7 @@ public static partial class ContributionBuilder
             var full = item.Map ? chunk.Count(c => c.Map) >= MaxMaps : chunk.Count(c => !c.Map) >= MaxStretches;
             if (chunk.Count > 0 && (full || size + item.Fragment.Length + 512 > Network.PoolClient.MaxBodyBytes))
             {
-                foreach (var u in Fit(install, tracker, gameData, session, chunk)) yield return u;
+                foreach (var u in Fit(install, tracker, gameData, job, session, chunk)) yield return u;
                 chunk = [];
                 size = 0;
             }
@@ -276,25 +287,26 @@ public static partial class ContributionBuilder
             size += item.Fragment.Length + 1;
         }
         if (chunk.Count > 0)
-            foreach (var u in Fit(install, tracker, gameData, session, chunk)) yield return u;
+            foreach (var u in Fit(install, tracker, gameData, job, session, chunk)) yield return u;
     }
 
     /// <summary>One body, or two halves (and so on) when it is too large gzipped.</summary>
-    private static IEnumerable<PoolUpload> Fit(string install, string tracker, string gameData, DateTimeOffset session,
+    private static IEnumerable<PoolUpload> Fit(string install, string tracker, string gameData, string? job, DateTimeOffset session,
         List<(bool Map, byte[] Fragment)> chunk)
     {
-        var upload = Body(install, tracker, gameData, session, chunk);
+        var upload = Body(install, tracker, gameData, job, session, chunk);
         if (chunk.Count == 1 || (upload.Body.Length <= Network.PoolClient.MaxBodyBytes && upload.GzipLength <= Network.PoolClient.MaxGzipBytes))
         {
             if (upload.Body.Length <= Network.PoolClient.MaxBodyBytes && upload.GzipLength <= Network.PoolClient.MaxGzipBytes) yield return upload;
             yield break; // a single record too large for any body (can't happen within the record checks) is left out
         }
         var half = chunk.Count / 2;
-        foreach (var u in Fit(install, tracker, gameData, session, chunk[..half])) yield return u;
-        foreach (var u in Fit(install, tracker, gameData, session, chunk[half..])) yield return u;
+        foreach (var u in Fit(install, tracker, gameData, job, session, chunk[..half])) yield return u;
+        foreach (var u in Fit(install, tracker, gameData, job, session, chunk[half..])) yield return u;
     }
 
-    private static PoolUpload Body(string install, string tracker, string gameData, DateTimeOffset session, List<(bool Map, byte[] Fragment)> chunk)
+    private static PoolUpload Body(string install, string tracker, string gameData, string? job, DateTimeOffset session,
+        List<(bool Map, byte[] Fragment)> chunk)
     {
         var bytes = Fragment(w =>
         {
@@ -303,7 +315,8 @@ public static partial class ContributionBuilder
             w.WriteString("install", install);
             w.WriteString("tracker", tracker);
             w.WriteString("gameData", gameData);
-            w.WriteNull("job"); // until the class reader exists (docs/SHARED-DATA-PLAN.md, decision 2)
+            if (job is null) w.WriteNull("job");
+            else w.WriteString("job", job);
             w.WriteStartArray("stretches");
             foreach (var c in chunk.Where(c => !c.Map)) w.WriteRawValue(c.Fragment, skipInputValidation: true);
             w.WriteEndArray();

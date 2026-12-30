@@ -35,15 +35,22 @@ public sealed class PoolSharing
     private readonly PoolClient? _client;
     private readonly TimeProvider _time;
     private readonly Action _saveSettings;
+    private readonly Func<string?, string?> _jobOf;
     private readonly SemaphoreSlim _sending = new(1, 1);
     private readonly object _lock = new();
     private CancellationTokenSource _stop = new();
 
     /// <param name="client">Null while sharing isn't live (<see cref="PoolClient.Create"/>): then nothing ever happens.</param>
     /// <param name="queueDirectory">Where bodies wait: <c>pool-queue</c> in the data folder.</param>
+    /// <param name="jobOf">
+    /// A session's character id (<see cref="SessionRecord.Character"/>) → that character's job key, as the character book knows it
+    /// when the body is built (<c>book.Get(id)?.Job</c>); null when not known. A job confirmed after the session is used if its
+    /// body isn't built yet; a body already built is never rebuilt.
+    /// </param>
     public PoolSharing(PoolSettings settings, IPoolSecret secret, PoolClient? client, string queueDirectory, TimeProvider? time = null,
-        Action? saveSettings = null)
+        Action? saveSettings = null, Func<string?, string?>? jobOf = null)
     {
+        _jobOf = jobOf ?? (_ => null);
         _settings = settings;
         _secret = secret;
         _client = client;
@@ -259,7 +266,7 @@ public sealed class PoolSharing
     private IReadOnlyList<PoolUpload> Build(SessionRecord session)
     {
         var identity = EnsureIdentity();
-        return ContributionBuilder.Build(session, identity, _time.GetUtcNow());
+        return ContributionBuilder.Build(session, identity, _time.GetUtcNow(), _jobOf(session.Character));
     }
 
     /// <summary>The random install id, its secret and session key, made the first time they're needed.</summary>

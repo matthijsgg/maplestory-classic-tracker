@@ -24,15 +24,17 @@ internal static class PoolContractCheck
         "itemsNpcValue", "potionCost",
     ];
 
-    private static readonly string[] Jobs =
+    /// <summary>CONTRACT section 7, written out here on purpose (not taken from <see cref="Characters.JobNames"/>).</summary>
+    public static readonly string[] Jobs =
     [
-        "beginner", "warrior", "fighter", "page", "spearman", "crusader", "white-knight", "dragon-knight", "magician", "fp-wizard",
-        "il-wizard", "cleric", "fp-mage", "il-mage", "priest", "bowman", "hunter", "crossbowman", "ranger", "sniper", "thief",
+        "beginner", "swordsman", "fighter", "page", "spearman", "crusader", "white-knight", "dragon-knight", "magician", "fp-wizard",
+        "il-wizard", "cleric", "fp-mage", "il-mage", "priest", "archer", "hunter", "crossbowman", "ranger", "sniper", "rogue",
         "assassin", "bandit", "hermit", "chief-bandit", "pirate", "brawler", "gunslinger", "marauder", "outlaw",
     ];
 
     /// <summary>Every rule the body breaks; empty when it follows the contract.</summary>
-    public static List<string> Problems(byte[] body, DateOnly today)
+    /// <param name="allowDevBuilds">The Worker's ALLOW_DEV_BUILDS: tracker "0.0.0" (development builds) is fine.</param>
+    public static List<string> Problems(byte[] body, DateOnly today, bool allowDevBuilds = false)
     {
         var problems = new List<string>();
         void Check(bool ok, string what)
@@ -47,7 +49,8 @@ internal static class PoolContractCheck
         Check(Keys(root).SetEquals(Envelope), "envelope fields: " + string.Join(",", Keys(root)));
         Check(Int(root, "schema") == 1, "schema");
         Check(Str(root, "install") is { } install && Regex.IsMatch(install, "^[0-9a-f]{32}$"), "install");
-        Check(Str(root, "tracker") is { Length: <= 16 } tracker && Regex.IsMatch(tracker, @"^\d+\.\d+\.\d+$"), "tracker");
+        Check(Str(root, "tracker") is { Length: <= 16 } tracker && Regex.IsMatch(tracker, @"^\d+\.\d+\.\d+$")
+              && (allowDevBuilds || tracker != "0.0.0"), "tracker");
         Check(Str(root, "gameData") is { } gameData && Regex.IsMatch(gameData, @"^\d+(\.\d+){0,3}$"), "gameData");
         var job = root.GetProperty("job");
         Check(job.ValueKind == JsonValueKind.Null || (job.ValueKind == JsonValueKind.String && Jobs.Contains(job.GetString())), "job");

@@ -8,6 +8,7 @@ using System.Windows.Controls;
 using System.Windows.Documents;
 using System.Windows.Media;
 using MapleTracker.App.Overlay;
+using MapleTracker.Core.Characters;
 using MapleTracker.Core.Sharing.Pool;
 
 namespace MapleTracker.App;
@@ -54,7 +55,19 @@ internal static class SharingText
         var raw = bodies.Sum(b => b.Length);
         var gzip = bodies.Sum(PoolUpload.GzipLengthOf);
         var count = bodies.Count == 1 ? "One upload" : $"{bodies.Count} uploads";
-        return $"{count}: {Kb(raw)} ({Kb(gzip)} as sent, compressed).";
+        return $"{count}: {Kb(raw)} ({Kb(gzip)} as sent, compressed). {Jobs(bodies)}";
+    }
+
+    /// <summary>The class the bodies go with ("job" in each), in words.</summary>
+    public static string Jobs(IReadOnlyList<byte[]> bodies)
+    {
+        var jobs = bodies.Select(PoolUpload.JobOf).Distinct().Select(j => JobNames.NameOf(j) ?? "not known yet").ToList();
+        return jobs.Count switch
+        {
+            0 => "",
+            1 => $"Class: {jobs[0]}.",
+            _ => $"Classes: {string.Join(", ", jobs)}.",
+        };
     }
 
     private static string Kb(int bytes) => bytes < 1024 ? $"{bytes} bytes" : Format.Decimal(bytes / 1024.0) + " KB";

@@ -29,7 +29,14 @@ For developers. How the tracker builds, previews, queues and sends what it share
   and a session key (64 hex, never sent). Nothing is derived from the PC or a character. "Delete what I shared" forgets all
   three; sharing again starts with new ones.
 - **What is built**: `DropData` stretches (level → band of 5, `Tracker`/`GameData` to the envelope, ids as
-  `<session>-<index>`), and `ByMap` lines as mapStats (`<session>-m<index>`), `job: null`. `party` per map comes from the
+  `<session>-<index>`, the contract's form, not `DropStretch.Id`'s), and `ByMap` lines as mapStats (`<session>-m<index>`).
+  Map lines go with `SessionRecord.GameData` (the build the session was saved with); lines from older versions have none,
+  and then the stretches' build is used, and without either they aren't sent.
+- **Job**: the envelope's `job` is the job of the character the session belongs to: `book.Get(session.Character)?.Job`,
+  looked up when the body is built (so a job confirmed after the session, by two agreeing reads, is used if the body isn't
+  built yet; a built body is never rebuilt). Null when the session has no one character or the job isn't read. A session
+  is one character's, so other characters' sessions are other bodies. The Sharing tab says which class goes with the
+  preview. `party` per map comes from the
   session's solo/party EXP amounts on that map with `DropStretch.Party`'s rule; `expMultiplier` per map is the one all the
   session's stretches on that map had, else null. The session id is the one its stretches have, or else
   HMAC-SHA256(session key, start), so it never changes. Records the contract would refuse are left out, not changed.

@@ -132,7 +132,8 @@ internal sealed class TrackerApp : Application
         // Sharing counts: no client (so nothing can be sent) until the server is live (PoolEndpoint.Host).
         _pool = new PoolSharing(_settings.Pool, new ApiKeyProtection.PoolSecret(_settings),
             PoolClient.Create($"{AppInfo.Name}/{AppInfo.Version} (+{AppInfo.ProjectUrl})"), PoolSharing.DefaultQueueDirectory,
-            saveSettings: () => Dispatcher.BeginInvoke(Save));
+            saveSettings: () => Dispatcher.BeginInvoke(Save),
+            jobOf: character => _characters?.Get(character)?.Job); // the book is safe from any thread; loaded just below
         _pool.Changed += () => Dispatcher.BeginInvoke(() => _mainWindow?.SharingChanged()); // sends finish on another thread
         RemoveOldMeowDbCache();
         _updates = new UpdateClient(_settings.Updates, _http, AppInfo.Version,

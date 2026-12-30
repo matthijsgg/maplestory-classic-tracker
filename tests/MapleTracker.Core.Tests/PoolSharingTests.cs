@@ -93,12 +93,20 @@ public sealed class PoolSharingTests : IDisposable
     private static HttpResponseMessage Answer(HttpStatusCode status, string body = "{\"accepted\":1,\"duplicates\":0,\"rejected\":[]}") =>
         new(status) { Content = new StringContent(body) };
 
-    private (PoolSharing Pool, Core.Settings.AppSettings Settings, MemorySecret Secret) Pool(FakeHandler? handler, bool live = true)
+    private (PoolSharing Pool, Core.Settings.AppSettings Settings, MemorySecret Secret) Pool(FakeHandler? handler, bool live = true,
+        Func<string?, string?>? jobOf = null)
     {
         var settings = new Core.Settings.AppSettings();
         var secret = new MemorySecret();
         var client = live ? new PoolClient(new Uri("https://pool.test/"), handler ?? new FakeHandler(), "test-agent") : null;
-        return (new PoolSharing(settings.Pool, secret, client, _dir, _time), settings, secret);
+        return (new PoolSharing(settings.Pool, secret, client, _dir, _time, jobOf: jobOf), settings, secret);
+    }
+
+    private static string? JobIn(byte[] body)
+    {
+        using var doc = JsonDocument.Parse(body);
+        var job = doc.RootElement.GetProperty("job");
+        return job.ValueKind == JsonValueKind.Null ? null : job.GetString();
     }
 
     private static byte[] Gunzip(byte[] gzip)
@@ -295,6 +303,93 @@ public sealed class PoolSharingTests : IDisposable
         // Without any stretch of a known build, the map lines can't say which build their names are from.
         Assert.Empty(ContributionBuilder.Build(Session(Now, [Stretch(0, gameData: null)]), Identity, Now));
         Assert.Empty(ContributionBuilder.Build(Session(Now, []), Identity, Now));
+    }
+
+    [Fact]
+    public void A_body_carries_the_job_of_the_sessions_character()
+    {
+        var uploads = ContributionBuilder.Build(Session(Now, [.. Enumerable.Range(0, 70).Select(i => Stretch(i))]), Identity, Now, "fighter");
+        Assert.Equal(2, uploads.Count); // split: every part says the job
+        Assert.All(uploads, u => Assert.Equal("fighter", JobIn(u.Body)));
+        Assert.All(uploads, u => Assert.Empty(PoolContractCheck.Problems(u.Body, Today)));
+    }
+
+    [Fact]
+    public void The_job_keys_sent_are_the_contracts()
+    {
+        Assert.Equal(PoolContractCheck.Jobs.Order(), Characters.JobNames.All.Select(j => j.Key).Order());
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("jedi")] // a key this version doesn't know: never sent as a guess
+    public void An_unknown_job_goes_as_null(string? job)
+    {
+        var upload = Assert.Single(ContributionBuilder.Build(Session(Now), Identity, Now, job));
+        Assert.Null(JobIn(upload.Body));
+        Assert.Contains("\"job\":null", System.Text.Encoding.UTF8.GetString(upload.Body));
+    }
+
+    [Fact]
+    public void Sessions_of_two_characters_go_in_separate_bodies_each_with_its_job()
+    {
+        var jobs = new Dictionary<string, string> { ["char-a"] = "fighter", ["char-b"] = "cleric" };
+        var asked = new List<string?>();
+        var (pool, _, _) = Pool(new FakeHandler(), jobOf: id =>
+        {
+            asked.Add(id);
+            return id is not null && jobs.TryGetValue(id, out var j) ? j : null;
+        });
+        var first = Session(Now.AddHours(-5), [Stretch(0, sid: "11111111111111111111111111111111")]) with { Character = "char-a" };
+        Assert.True(pool.Enable(new PoolPreview(first.Started.AddMinutes(-1), [])));
+        var a = first;
+        var b = Session(Now.AddHours(-3), [Stretch(0, sid: "22222222222222222222222222222222")]) with { Character = "char-b" };
+        var none = Session(Now.AddHours(-1), [Stretch(0, sid: "33333333333333333333333333333333")]) with { Character = null };
+        Assert.Equal(3, pool.Enqueue([a, b, none]));
+        var bodies = pool.Queue.Items().Select(i => pool.Queue.Body(i.Name)!).ToList();
+        string SessionOf(byte[] body) => JsonDocument.Parse(body).RootElement.GetProperty("stretches")[0].GetProperty("id").GetString()![..1];
+        Assert.Equal(new Dictionary<string, string?> { ["1"] = "fighter", ["2"] = "cleric", ["3"] = null },
+            bodies.ToDictionary(SessionOf, JobIn));
+        Assert.Equal(["char-a", "char-b", null], asked);
+        Assert.All(bodies, body => Assert.DoesNotContain("char-", System.Text.Encoding.UTF8.GetString(body))); // the id never goes
+    }
+
+    [Fact]
+    public void A_job_confirmed_later_is_used_until_the_body_is_built_and_never_after()
+    {
+        string? job = null;
+        var (pool, _, _) = Pool(new FakeHandler(), jobOf: _ => job);
+        var session = Session(Now.AddHours(-2)) with { Character = "char-a" };
+        Assert.Null(JobIn(Assert.Single(pool.Preview([session]).Uploads).Body)); // not read yet
+        job = "spearman"; // read twice since
+        var preview = pool.Preview([session]);
+        Assert.Equal("spearman", JobIn(Assert.Single(preview.Uploads).Body));
+        Assert.True(pool.Enable(preview));
+        job = "dragon-knight"; // the character moved on: the built body stays as previewed
+        Assert.Equal("spearman", JobIn(pool.Queue.Body(Assert.Single(pool.Queue.Items()).Name)!));
+        Assert.Equal(0, pool.Enqueue([session]));
+    }
+
+    [Fact]
+    public void Map_lines_go_with_the_build_the_session_was_saved_with_even_without_stretches()
+    {
+        var session = Session(Now.AddHours(-1), stretches: []) with { GameData = "3.1" };
+        var upload = Assert.Single(ContributionBuilder.Build(session, Identity, Now));
+        using var doc = JsonDocument.Parse(upload.Body);
+        Assert.Equal("3.1", doc.RootElement.GetProperty("gameData").GetString());
+        Assert.Equal(AppInfo.Version, doc.RootElement.GetProperty("tracker").GetString());
+        Assert.Equal(1, doc.RootElement.GetProperty("maps").GetArrayLength());
+        Assert.Empty(PoolContractCheck.Problems(upload.Body, Today, allowDevBuilds: true));
+
+        // A line from an older version has no build of its own: the stretches' build, as before.
+        var older = Assert.Single(ContributionBuilder.Build(Session(Now.AddHours(-1), [Stretch(0, gameData: "3.0")]), Identity, Now));
+        using var olderDoc = JsonDocument.Parse(older.Body);
+        Assert.Equal("3.0", olderDoc.RootElement.GetProperty("gameData").GetString());
+        Assert.Equal(1, olderDoc.RootElement.GetProperty("maps").GetArrayLength());
+
+        // Saved with a build and with stretches of it: one body, the stretches' tracker version.
+        var both = Assert.Single(ContributionBuilder.Build(Session(Now.AddHours(-1)) with { GameData = "3.1" }, Identity, Now));
+        Assert.Equal("0.5.0", JsonDocument.Parse(both.Body).RootElement.GetProperty("tracker").GetString());
     }
 
     [Fact]
