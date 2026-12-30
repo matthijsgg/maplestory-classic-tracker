@@ -4,12 +4,13 @@ import { loadBy } from '../../data/load';
 import { DataService, NotFoundError } from '../../data/data.service';
 import { approx, compact, mesos, oneIn, oneInRange, restsOn, share, whole } from '../../data/format';
 import { Icon } from '../../shared/icon';
+import { Lv } from '../../shared/lv';
 import { NotEnough } from '../../shared/not-enough';
 import { pageTitle } from '../../shared/page-title';
 
 /** "/monsters/:key": What does it drop, and how often? */
 @Component({
-  imports: [RouterLink, Icon, NotEnough],
+  imports: [RouterLink, Icon, Lv, NotEnough],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './monster-page.html',
   styles: `

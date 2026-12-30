@@ -1,45 +1,9 @@
-// Site-wide look. Colours are the dataviz reference palette (light and dark steps of the same ramps); the charts use
-// only series slot 1 (blue) and its wash, so no categorical palette has to be validated beyond the default.
+// Site-wide look: a MapleStory-like world. Tokens (colours, fonts) live in styles/_tokens.scss, the sky and hills in
+// styles/_scenery.scss. Content sits in game windows; numbers stay in the plain body font with tabular figures.
 
-:root {
-  color-scheme: light;
-  --page: #f9f9f9;
-  --surface: #ffffff;
-  --text: #191919;
-  --text-2: #5c5c5c; // secondary ink, a step darker than #666 for small text on the page plane
-  --grid: #e7e7e7;
-  --axis: #c2c2c2;
-  --border: rgba(11, 11, 11, 0.1);
-  --link: #1757ac;
-  --focus: #257de0;
-  --series: #257de0; // categorical slot 1
-  --band: rgba(37, 125, 224, 0.22); // the 25–75% band: the series hue as a light wash
-  --thin: #a8a8a8; // marks of rows resting on few players
-  --thin-band: rgba(120, 120, 120, 0.2);
-  --hover: rgba(37, 125, 224, 0.06);
-  --note-bg: #f1f5fb;
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    color-scheme: dark;
-    --page: #0b0b0b;
-    --surface: #191919;
-    --text: #efefef;
-    --text-2: #a3a3a3;
-    --grid: #303030;
-    --axis: #474747;
-    --border: rgba(255, 255, 255, 0.1);
-    --link: #84b9f3;
-    --focus: #338ced;
-    --series: #338ced;
-    --band: rgba(51, 140, 237, 0.3);
-    --thin: #6b6b6b;
-    --thin-band: rgba(160, 160, 160, 0.18);
-    --hover: rgba(51, 140, 237, 0.1);
-    --note-bg: #16202c;
-  }
-}
+@use 'styles/theme' as t;
+@use 'styles/tokens';
+@use 'styles/scenery';
 
 *,
 *::before,
@@ -53,9 +17,8 @@ html {
 
 body {
   margin: 0;
-  background: var(--page);
   color: var(--text);
-  font: 16px/1.5 system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  font: 16px/1.5 t.$body;
 }
 
 a {
@@ -68,18 +31,25 @@ a {
   outline-offset: 2px;
 }
 
+h1,
+h2 {
+  font-family: t.$display;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+}
+
 h1 {
   font-size: 1.6rem;
   line-height: 1.25;
   margin: 0 0 0.25rem;
-  font-weight: 650;
   text-wrap: balance;
 }
 
 h2 {
-  font-size: 1.1rem;
-  margin: 2rem 0 0.25rem;
-  font-weight: 650;
+  font-size: 1.2rem;
+  line-height: 1.3;
+  margin: 2rem 0 0.35rem;
+  color: var(--heading);
 }
 
 p {
@@ -109,10 +79,58 @@ p {
   white-space: nowrap;
 }
 
-// ---------------------------------------------------------------- page parts
+// ---------------------------------------------------------------- the game window: every page is one
 
+/**
+ * The routed page is a game window: a grey-blue rounded frame whose top strip carries the page title (white with a
+ * dark outline, like names in the game) over a light inner panel.
+ */
+main > :not(router-outlet) {
+  display: block;
+  position: relative;
+  background: var(--panel);
+  border: 6px solid var(--frame);
+  border-top-width: 0;
+  border-radius: 12px;
+  padding: 0 1.25rem 1.5rem;
+  box-shadow:
+    0 0 0 1px var(--frame-edge),
+    inset 0 0 0 1px var(--border),
+    0 8px 24px rgba(10, 30, 60, 0.18);
+}
+
+/** The title strip: the frame continues over the top, the h1 sits on it. */
 .page-head {
-  margin: 1.5rem 0 1.25rem;
+  margin: 0 -1.25rem 1.25rem;
+  padding: 0;
+}
+
+.page-head > :not(h1) {
+  margin-left: 1.25rem;
+  margin-right: 1.25rem;
+}
+
+.page-head h1 {
+  margin: 0 0 1rem;
+  padding: 0.7rem 1.25rem 0.75rem;
+  background: linear-gradient(var(--frame-top), var(--frame));
+  border-radius: 11px 11px 0 0;
+  box-shadow: inset 0 1px 0 var(--frame-light);
+  color: var(--frame-ink);
+  @include t.outlined;
+}
+
+/** A page head that is only a line of text ("Loading…") still gets its strip. */
+p.page-head {
+  margin: 0 -1.25rem;
+  padding: 2.75rem 1.25rem 0;
+  background: linear-gradient(var(--frame-top), var(--frame)) top / 100% 2.25rem no-repeat;
+  border-radius: 11px 11px 0 0;
+}
+
+/** A window with no title strip (an error line on its own). */
+main > :not(router-outlet) > .note:first-child {
+  margin-top: 1.25rem;
 }
 
 .lede {
@@ -122,13 +140,15 @@ p {
 
 .card {
   background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 10px;
+  border: 1px solid var(--edge);
+  border-radius: 8px;
   padding: 1rem;
 }
 
+/** A notice, like the game's yellow speech balloon. */
 .note {
   background: var(--note-bg);
+  border: 1px solid var(--note-edge);
   border-radius: 8px;
   padding: 0.6rem 0.85rem;
   margin: 0 0 1rem;
@@ -139,6 +159,7 @@ p {
 .facts {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 0.25rem 1.25rem;
   margin: 0.5rem 0 0;
   padding: 0;
@@ -176,8 +197,9 @@ input[type='text'] {
   font-size: 1rem;
   color: var(--text);
   background: var(--surface);
-  border: 1px solid var(--axis);
+  border: 1px solid var(--field-edge);
   border-radius: 6px;
+  box-shadow: inset 0 1px 2px var(--slot-shade);
   padding: 0.4rem 0.6rem;
   min-height: 2.5rem;
 }
@@ -186,28 +208,35 @@ select {
   padding-right: 1.6rem;
 }
 
-/** Two or three choices side by side (radio buttons that look like a switch). */
+/**
+ * Two or three choices side by side (radio buttons), drawn as the game's tabs: grey tabs on a red line, the chosen
+ * one red with white letters.
+ */
 .segmented {
   display: inline-flex;
-  border: 1px solid var(--axis);
-  border-radius: 6px;
-  overflow: hidden;
-  background: var(--surface);
+  gap: 3px;
+  padding: 0 0.25rem;
+  border-bottom: 3px solid var(--tab-on);
 }
 
 .segmented label {
   position: relative;
-  padding: 0.4rem 0.8rem;
+  padding: 0.4rem 0.9rem;
   min-height: 2.5rem;
   display: flex;
   align-items: center;
   cursor: pointer;
-  color: var(--text);
+  color: var(--tab-off-ink);
+  background: var(--tab-off);
+  border: 1px solid var(--tab-edge);
+  border-bottom: 0;
+  border-radius: 7px 7px 0 0;
   font-size: 0.95rem;
+  font-weight: 600;
 }
 
-.segmented label + label {
-  border-left: 1px solid var(--axis);
+.segmented label:hover {
+  background: linear-gradient(var(--surface), var(--tab-off));
 }
 
 .segmented input {
@@ -219,14 +248,38 @@ select {
 }
 
 .segmented label:has(input:checked) {
-  background: var(--text);
-  color: var(--surface);
-  font-weight: 600;
+  background: linear-gradient(var(--tab-on-top), var(--tab-on) 60%);
+  border-color: var(--tab-on);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35);
+  color: #fff;
+  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.35);
 }
 
 .segmented label:has(input:focus-visible) {
   outline: 2px solid var(--focus);
-  outline-offset: -2px;
+  outline-offset: 2px;
+}
+
+/** A button in the game's pill style (blue, like ORGANIZE ITEM). */
+.pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-height: 2rem;
+  padding: 0.25rem 0.85rem;
+  font: 600 0.9rem/1.2 t.$body;
+  color: #fff;
+  background: linear-gradient(var(--pill-top), var(--pill) 55%);
+  border: 1px solid var(--pill-edge);
+  border-radius: 6px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35);
+  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.3);
+  cursor: pointer;
+  text-decoration: none;
+}
+
+.pill:hover {
+  filter: brightness(1.08);
 }
 
 // ---------------------------------------------------------------- tables
@@ -234,21 +287,23 @@ select {
 .table-wrap {
   overflow-x: auto;
   background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 10px;
+  border: 1px solid var(--edge);
+  border-radius: 8px;
 }
 
 table.data {
   width: 100%;
   border-collapse: collapse;
   font-size: 0.95rem;
+  font-variant-numeric: tabular-nums;
 }
 
 table.data caption {
   text-align: left;
-  padding: 0.75rem 1rem 0.25rem;
+  padding: 0.6rem 1rem;
   color: var(--text-2);
   font-size: 0.875rem;
+  border-bottom: 1px solid var(--edge);
 }
 
 table.data th,
@@ -262,6 +317,8 @@ table.data th {
   font-size: 0.8rem;
   font-weight: 600;
   color: var(--text-2);
+  background: var(--thead);
+  border-bottom-color: var(--edge);
   text-align: left;
   white-space: nowrap;
 }
@@ -307,6 +364,31 @@ table.data td.name a {
   h1 {
     font-size: 1.35rem;
   }
+
+  main > :not(router-outlet) {
+    border-width: 0 4px 4px;
+    border-radius: 10px;
+    padding: 0 0.6rem 1.25rem;
+  }
+
+  .page-head {
+    margin: 0 -0.6rem 1rem;
+  }
+
+  .page-head > :not(h1) {
+    margin-left: 0.6rem;
+    margin-right: 0.6rem;
+  }
+
+  .page-head h1 {
+    padding: 0.6rem 0.6rem 0.65rem;
+    border-radius: 9px 9px 0 0;
+  }
+
+  p.page-head {
+    margin: 0 -0.6rem;
+    padding: 2.75rem 0.6rem 0;
+  }
 }
 
 /** A line of links: "Curse Eye (83% of kills) · Cold Eye". */
@@ -325,14 +407,27 @@ table.data td.name a {
   color: var(--text-2);
 }
 
+/** "Show as a table": a blue pill; the table opens under it. */
 details.table-view {
   margin-top: 0.75rem;
 }
 
 details.table-view summary {
-  cursor: pointer;
-  color: var(--link);
-  font-size: 0.9rem;
+  @extend .pill;
+  list-style: none;
+}
+
+details.table-view summary::-webkit-details-marker {
+  display: none;
+}
+
+details.table-view summary::before {
+  content: '▸';
+  font-size: 0.8em;
+}
+
+details.table-view[open] summary::before {
+  content: '▾';
 }
 
 details.table-view .table-wrap {

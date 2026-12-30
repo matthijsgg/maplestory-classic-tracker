@@ -3,7 +3,8 @@ import { ChangeDetectionStrategy, Component, computed, input, signal } from '@an
 /**
  * A monster or item picture, served by our own site (/img/mob/{id}.png, /img/item/{id}.png). Decorative: the name
  * always stands next to it, so the alt text is empty. Invisible until loaded, and gone when the file is missing or the
- * id unknown, so a missing picture never shows a broken-image box. Keeps its slot, so names stay aligned in a list.
+ * id unknown, so a missing picture never shows a broken-image box. Keeps its slot (an empty inventory slot), so names
+ * stay aligned in a list.
  */
 @Component({
   selector: 'app-icon',
@@ -26,12 +27,19 @@ import { ChangeDetectionStrategy, Component, computed, input, signal } from '@an
     }
   `,
   styles: `
+    /* An inventory slot, like the game's: a light square with a soft inner shade. Empty when there is no picture. */
     :host {
       display: inline-flex;
       flex: none;
       align-items: center;
       justify-content: center;
       vertical-align: middle;
+      box-sizing: content-box;
+      padding: 2px;
+      background: var(--slot);
+      border: 1px solid var(--slot-edge);
+      border-radius: 5px;
+      box-shadow: inset 1px 1px 0 var(--slot-shade);
     }
     :host(.gone) {
       display: none;

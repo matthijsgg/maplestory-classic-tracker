@@ -1,0 +1,152 @@
+// Design tokens: a MapleStory-like world (sky by day, stars by night) with the game's UI pieces, kept readable.
+// Every text and mark pair here passes WCAG AA in both modes; the pairs and their ratios are listed in
+// README.md (Design rules). Charts still use one series colour: the dataviz palette's slot 1 (the game's MP blue),
+// with its own dark step.
+
+@font-face {
+  font-family: 'Fredoka';
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url('/fonts/fredoka-600-latin.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+20AC, U+2122,
+    U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+:root {
+  color-scheme: light;
+
+  // Ink and surfaces
+  --text: #1a2230;
+  --text-2: #4f5a6a; // secondary ink: 6.5:1 on the window panel
+  --heading: #22324d;
+  --panel: #f4f7fb; // inside of a game window
+  --surface: #ffffff; // tables and charts inside the window
+  --thead: #e8edf4;
+  --edge: #c3cddb; // hairline around tables and slots
+  --border: rgba(20, 40, 70, 0.14);
+  --grid: #e3e8ef;
+  --axis: #a9b4c3;
+  --link: #1757ac;
+  --focus: #257de0;
+
+  // Chart marks (dataviz slot 1 and its wash)
+  --series: #257de0;
+  --band: rgba(37, 125, 224, 0.22);
+  --thin: #858f9c; // marks of rows resting on few players: grey, still 3:1
+  --thin-band: rgba(120, 130, 145, 0.22);
+  --hover: rgba(37, 125, 224, 0.07);
+
+  // Game window frame (grey-blue, rounded, title strip)
+  --frame: #5f7290;
+  --frame-top: #63768f;
+  --frame-edge: #3d4b60;
+  --frame-light: rgba(255, 255, 255, 0.45); // the thin highlight inside the frame
+  --frame-ink: #ffffff;
+  --title-outline: #2b3648;
+
+  // Status bar (header) and the quest-helper panel (footer)
+  --bar: #2e3746;
+  --bar-top: #3f4a5c;
+  --bar-edge: #6a7a92;
+  --bar-ink: #f3f6fa;
+  --bar-ink-2: #c9d3df;
+  --foot: rgba(30, 38, 50, 0.86);
+  --foot-ink: #e6ecf3;
+  --foot-link: #a8d1fa;
+
+  // Tabs, pills, LV boxes, inventory slots, tooltips
+  --tab-on: #cc3550;
+  --tab-on-top: #cf3f58;
+  --tab-off: #dde3eb;
+  --tab-off-ink: #2b3442;
+  --tab-edge: #a3afbf;
+  --pill: #1a6fb0;
+  --pill-top: #2677ba;
+  --pill-edge: #0f4f80;
+  --lv: #f5a02a;
+  --lv-top: #ffc15a;
+  --lv-ink: #2a1700;
+  --lv-label: #2e3746;
+  --slot: #e9edf2;
+  --slot-edge: #b4bfcd;
+  --slot-shade: rgba(20, 40, 70, 0.12);
+  --tip: #1d2735;
+  --tip-ink: #ffffff;
+  --tip-ink-2: #c3cedb;
+  --note-bg: #fff6d8;
+  --note-edge: #e6c977;
+  --field-edge: #8c9bb0;
+
+  // Sky
+  --sky-1: #86c9f0;
+  --sky-2: #b6e0f8;
+  --sky-3: #e9f6fd;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+
+    --text: #eef2f7;
+    --text-2: #a9b4c4;
+    --heading: #e3eaf4;
+    --panel: #161e2c;
+    --surface: #111826;
+    --thead: #1c2638;
+    --edge: #2f3b50;
+    --border: rgba(255, 255, 255, 0.1);
+    --grid: #263043;
+    --axis: #4b586c;
+    --link: #8cc0f5;
+    --focus: #4a9cf2;
+
+    --series: #338ced;
+    --band: rgba(51, 140, 237, 0.32);
+    --thin: #6b7789;
+    --thin-band: rgba(150, 165, 185, 0.2);
+    --hover: rgba(61, 147, 239, 0.12);
+
+    --frame: #3e4c63;
+    --frame-top: #4c5b74;
+    --frame-edge: #1f2735;
+    --frame-light: rgba(255, 255, 255, 0.12);
+    --frame-ink: #ffffff;
+    --title-outline: #101722;
+
+    --bar: #1b222d;
+    --bar-top: #252e3c;
+    --bar-edge: #3b475a;
+    --bar-ink: #eef2f7;
+    --bar-ink-2: #b3bfcd;
+    --foot: rgba(8, 12, 22, 0.8);
+    --foot-ink: #dfe6ef;
+    --foot-link: #8cc0f5;
+
+    --tab-on: #c3304a;
+    --tab-on-top: #cf3f58;
+    --tab-off: #263144;
+    --tab-off-ink: #dbe2ec;
+    --tab-edge: #3c4a61;
+    --pill: #1a6fb0;
+    --pill-top: #2677ba;
+    --pill-edge: #0c3a5e;
+    --lv: #f0992a;
+    --lv-top: #f7b14d;
+    --lv-ink: #2a1700;
+    --lv-label: #3a4659;
+    --slot: #1e2737;
+    --slot-edge: #36435a;
+    --slot-shade: rgba(0, 0, 0, 0.35);
+    --tip: #05080f;
+    --tip-ink: #ffffff;
+    --tip-ink-2: #b8c4d3;
+    --note-bg: #2a2614;
+    --note-edge: #5c4f22;
+    --field-edge: #4d5b72;
+
+    --sky-1: #060b1c;
+    --sky-2: #0d1a3a;
+    --sky-3: #15284f;
+  }
+}

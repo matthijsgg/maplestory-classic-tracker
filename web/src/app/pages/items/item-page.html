@@ -26,7 +26,7 @@
               <td class="name">
                 <span class="who">
                   <a [routerLink]="['/monsters', m.monster]">{{ m.name }}</a>
-                  @if (m.level !== null) { <span class="muted small">lv {{ m.level }}</span> }
+                  @if (m.level !== null) { <app-lv [level]="m.level" /> }
                 </span>
               </td>
               <td class="num">{{ f.oneIn(m.oneIn) }}</td>

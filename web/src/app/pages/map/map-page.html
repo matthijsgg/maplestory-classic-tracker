@@ -12,7 +12,7 @@
             <app-icon kind="mob" [id]="mo.id" [size]="24" />
             <a [routerLink]="['/monsters', mo.key]">{{ mo.name }}</a>
             <span class="muted small">
-              @if (mo.level !== null) { lv {{ mo.level }}, }
+              @if (mo.level !== null) { <app-lv [level]="mo.level" /> }
               {{ mo.killShare > 0 ? f.share(mo.killShare) + ' of kills' : 'none killed yet' }}
             </span>
           </li>
@@ -44,7 +44,7 @@
           <tbody>
             @for (b of m.byLevel; track b.levelBand) {
               <tr>
-                <td>{{ f.levelBand(b.levelBand) }}</td>
+                <td><app-lv [level]="f.levelBand(b.levelBand)" /></td>
                 @if (b.expPerHour; as e) {
                   <td class="num">{{ f.compact(e.median) }}</td>
                   <td class="num">{{ f.spreadRange(e) }}</td>

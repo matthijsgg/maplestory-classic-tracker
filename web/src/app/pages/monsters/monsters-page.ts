@@ -5,11 +5,12 @@ import { DataService } from '../../data/data.service';
 import { compact, oneIn, restsOn, whole } from '../../data/format';
 import { urlQuery } from '../../data/url-state';
 import { Icon } from '../../shared/icon';
+import { Lv } from '../../shared/lv';
 import { NotEnough } from '../../shared/not-enough';
 
 /** "/monsters": Which monster are you after? A searchable list, lowest level first. */
 @Component({
-  imports: [RouterLink, Icon, NotEnough],
+  imports: [RouterLink, Icon, Lv, NotEnough],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="page-head">
@@ -42,7 +43,7 @@ import { NotEnough } from '../../shared/not-enough';
                       <span>
                         <a [routerLink]="['/monsters', m.key]">{{ m.name }}</a>
                         <span class="sub">
-                          @if (m.level !== null) { Level {{ m.level }} }
+                          @if (m.level !== null) { <app-lv [level]="m.level" /> }
                           @if (m.hp !== null) { · {{ whole(m.hp) }} HP }
                         </span>
                       </span>
