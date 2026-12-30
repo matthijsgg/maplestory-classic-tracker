@@ -118,11 +118,11 @@ public sealed class Fixture : IDisposable
 
     public static ExportLine Stat(string install, string map, int band, double minutes, long exp, string day = "2026-12-20",
         string party = "solo", double? mult = 1, string? job = null, long kills = 0, long mesos = 0, int installDays = 5,
-        bool approximate = false, string status = "ok") =>
+        bool approximate = false, string status = "ok", long potionCost = 0) =>
         Line(install, new MapStatRecord
         {
             Id = $"{Hex32(Interlocked.Increment(ref _next))}-m0", Day = day, Map = map, LevelBand = band, ExpMultiplier = mult, Party = party,
-            PlayMinutes = minutes, Exp = exp, ExpApproximate = approximate, Kills = kills, Mesos = mesos,
+            PlayMinutes = minutes, Exp = exp, ExpApproximate = approximate, Kills = kills, Mesos = mesos, PotionCost = potionCost,
         }, ExportLine.MapStat, job, installDays, status);
 
     public static ExportLine Stretch(string install, string map, Dictionary<string, long> kills, List<DropEntry> drops,
