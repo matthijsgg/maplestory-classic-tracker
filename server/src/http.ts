@@ -8,6 +8,12 @@ export interface Env {
   ALLOW_PLAIN?: string;
   /** "1": accept tracker "0.0.0" (development builds). */
   ALLOW_DEV_BUILDS?: string;
+  /**
+   * "1": local seeding of dummy data. The IP limit is lifted and the header X-Dev-Received-Day (a date) is taken as the
+   * day the upload arrived (limits, installs' days, records' received_day). Only ever in .dev.vars; without it the header
+   * is ignored.
+   */
+  DEV_SEED?: string;
 }
 
 export function flag(value: string | undefined): boolean {

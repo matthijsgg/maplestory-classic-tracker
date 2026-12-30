@@ -6,7 +6,7 @@
 // round trip once per isolate per day.
 
 import { BodyError, readJsonBody } from "./body";
-import { EnvelopeError, validateUpload } from "./validate";
+import { EnvelopeError, isValidDay, validateUpload } from "./validate";
 import { type Env, error, flag, json, randomHex, sameSecret, secondsToNextUtcDay, sha256Hex, utcDay } from "./http";
 
 export const INSTALL_DAILY_LIMIT = 24;
@@ -50,6 +50,17 @@ export async function handleUpload(request: Request, env: Env, now: Date): Promi
   if (type !== "application/json") return error(400, "Content-Type must be application/json");
 
   const today = utcDay(now);
+  // DEV_SEED (local development only, never in wrangler.jsonc): the seeder says which day each upload "arrived", so
+  // dummy installs get their real number of upload days, and one PC may send more than an IP's daily limit.
+  const devSeed = flag(env.DEV_SEED);
+  let received = today;
+  if (devSeed) {
+    const header = request.headers.get("X-Dev-Received-Day");
+    if (header !== null) {
+      if (!isValidDay(header)) return error(400, "bad X-Dev-Received-Day");
+      received = header;
+    }
+  }
   let upload;
   try {
     const body = await readJsonBody(request, flag(env.ALLOW_PLAIN));
@@ -61,8 +72,11 @@ export async function handleUpload(request: Request, env: Env, now: Date): Promi
   }
 
   const db = env.DB;
-  const [secretHash, ipKey] = await Promise.all([sha256Hex(secret), ipLimitKey(db, request, today)]);
-  const installKey = `i:${upload.install}:${today}`;
+  const [secretHash, ipKey] = await Promise.all([
+    sha256Hex(secret),
+    devSeed ? Promise.resolve(`ip:dev-seed:${received}`) : ipLimitKey(db, request, received),
+  ]);
+  const installKey = `i:${upload.install}:${received}`;
   const [installRead, limitRead] = await db.batch<Record<string, unknown>>([
     db.prepare("SELECT secret_hash, status FROM installs WHERE id = ?1").bind(upload.install),
     db.prepare("SELECT key, count FROM limits WHERE key IN (?1, ?2)").bind(installKey, ipKey),
@@ -75,7 +89,7 @@ export async function handleUpload(request: Request, env: Env, now: Date): Promi
     if (install.status === "deleted") return error(403, "install was deleted");
   }
   const counts = new Map((limitRead!.results as { key: string; count: number }[]).map((r) => [r.key, r.count]));
-  if ((counts.get(installKey) ?? 0) >= INSTALL_DAILY_LIMIT || (counts.get(ipKey) ?? 0) >= IP_DAILY_LIMIT)
+  if ((counts.get(installKey) ?? 0) >= INSTALL_DAILY_LIMIT || (!devSeed && (counts.get(ipKey) ?? 0) >= IP_DAILY_LIMIT))
     return new Response(null, { status: 429, headers: { "Retry-After": String(secondsToNextUtcDay(now)) } });
 
   if (upload.records.length === 0) return json(200, { accepted: 0, duplicates: 0, rejected: upload.rejected });
@@ -89,10 +103,11 @@ export async function handleUpload(request: Request, env: Env, now: Date): Promi
          ON CONFLICT (id) DO UPDATE SET
            uploads = uploads + 1,
            days = days + (last_day < excluded.last_day),
+           first_day = min(first_day, excluded.first_day),
            last_day = max(last_day, excluded.last_day)
          WHERE installs.secret_hash = excluded.secret_hash AND installs.status IN ('ok', 'held')`,
       )
-      .bind(upload.install, secretHash, today),
+      .bind(upload.install, secretHash, received),
     db
       .prepare(
         `INSERT OR IGNORE INTO records
@@ -100,7 +115,7 @@ export async function handleUpload(request: Request, env: Env, now: Date): Promi
          SELECT value ->> 0, value ->> 1, ?1, ?2, ?3, ?4, ?5, value ->> 2, value ->> 3, value ->> 4, value ->> 5, value ->> 6
          FROM json_each(?6) ORDER BY key`,
       )
-      .bind(upload.install, today, upload.gameData, upload.tracker, upload.job, rows),
+      .bind(upload.install, received, upload.gameData, upload.tracker, upload.job, rows),
     db
       .prepare("INSERT INTO limits (key, count) VALUES (?1, 1), (?2, 1) ON CONFLICT (key) DO UPDATE SET count = count + 1")
       .bind(installKey, ipKey),

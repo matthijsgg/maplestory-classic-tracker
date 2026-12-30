@@ -17,6 +17,7 @@ export default defineConfig(async () => {
                   ADMIN_TOKEN: "test-admin-token",
                   ALLOW_PLAIN: "1",
                   ALLOW_DEV_BUILDS: "",
+                  DEV_SEED: "",
                 },
               },
             }),

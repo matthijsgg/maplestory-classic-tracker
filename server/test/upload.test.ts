@@ -242,6 +242,61 @@ describe("rows written per upload (free plan: 100,000 a day)", () => {
   });
 });
 
+describe("DEV_SEED (local seeding only)", () => {
+  const seed = { DEV_SEED: "1" };
+  const dayHeader = (day: string) => ({ "X-Dev-Received-Day": day });
+
+  it("ignores X-Dev-Received-Day without DEV_SEED", async () => {
+    const r = await post(upload(), { headers: dayHeader(addDays(TODAY, -5)) });
+    expect(r.status).toBe(200);
+    const row = await env.DB.prepare("SELECT received_day FROM records LIMIT 1").first();
+    expect(row).toEqual({ received_day: TODAY });
+    const install = await env.DB.prepare("SELECT first_day, last_day, days FROM installs").first();
+    expect(install).toEqual({ first_day: TODAY, last_day: TODAY, days: 1 });
+  });
+
+  it("keeps the IP limit without DEV_SEED, even with the header", async () => {
+    for (let i = 0; i < IP_DAILY_LIMIT; i++) await post(bigUpload(i + 1, 1, 0, { install: hexId(1000 + i) }), { secret: secretFor(i + 1) });
+    const r = await post(bigUpload(999, 1, 0, { install: hexId(5000) }), { secret: secretFor(5000), headers: dayHeader(addDays(TODAY, -3)) });
+    expect(r.status).toBe(429);
+  });
+
+  it("with DEV_SEED, takes the header as the received day for records, install days and limits", async () => {
+    const d1 = addDays(TODAY, -6), d2 = addDays(TODAY, -4);
+    await post(bigUpload(1, 1, 0), { env: seed, headers: dayHeader(d2) });
+    await post(bigUpload(2, 1, 0), { env: seed, headers: dayHeader(d2) });
+    await post(bigUpload(3, 1, 0), { env: seed, headers: dayHeader(d1) }); // older day, sent later: first_day moves back
+    const install = await env.DB.prepare("SELECT first_day, last_day, days, uploads FROM installs").first();
+    expect(install).toEqual({ first_day: d1, last_day: d2, days: 1, uploads: 3 });
+    const days = (await env.DB.prepare("SELECT DISTINCT received_day AS d FROM records ORDER BY d").all()).results;
+    expect(days).toEqual([{ d: d1 }, { d: d2 }]);
+    expect(await count("limits", `key = 'i:${INSTALL}:${d2}'`)).toBe(1);
+    expect(await count("limits", "key LIKE 'ip:%' AND key NOT LIKE 'ip:dev-seed:%'")).toBe(0);
+  });
+
+  it("with DEV_SEED, counts a later day as a new upload day", async () => {
+    await post(bigUpload(1, 1, 0), { env: seed, headers: dayHeader(addDays(TODAY, -6)) });
+    await post(bigUpload(2, 1, 0), { env: seed, headers: dayHeader(addDays(TODAY, -2)) });
+    const install = await env.DB.prepare("SELECT days FROM installs").first();
+    expect(install).toEqual({ days: 2 });
+  });
+
+  it("with DEV_SEED, lifts the IP limit but keeps the install's", async () => {
+    for (let i = 0; i < IP_DAILY_LIMIT + 5; i++) {
+      const r = await post(bigUpload(i + 1, 1, 0, { install: hexId(1000 + i) }), { secret: secretFor(i + 1), env: seed });
+      expect(r.status).toBe(200);
+    }
+    for (let i = 0; i < INSTALL_DAILY_LIMIT; i++) await post(bigUpload(3000 + i, 1, 0), { env: seed });
+    expect((await post(bigUpload(4000, 1, 0), { env: seed })).status).toBe(429);
+  });
+
+  it("with DEV_SEED, refuses a malformed day header", async () => {
+    const r = await post(upload(), { env: seed, headers: dayHeader("2026-02-30") });
+    expect(r.status).toBe(400);
+    expect(await count("records")).toBe(0);
+  });
+});
+
 describe("delete", () => {
   it("removes the install's records, keeps others, and blocks the id", async () => {
     await post(upload());

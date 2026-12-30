@@ -6,8 +6,9 @@ them and turns them into the website's totals. Shapes, checks and SQL: [../docs/
 sections 1–3. Why: [../docs/SHARED-DATA-PLAN.md](../docs/SHARED-DATA-PLAN.md).
 
 The same Worker serves the website: everything outside `/api/*` comes from `public/` (static assets, single-page-app
-fallback), where the website build and the aggregator's `/data/v1/` files are copied before deploy. Only `public/index.html`
-(a placeholder) is in git.
+fallback). `npm run site` fills it with the website build (`../web/dist/web/browser`, which holds the aggregator's
+`/data/v1/` files and icons copied in by the web build). `public/` is never committed; without a build, `npm run dev`
+puts `placeholder/index.html` there.
 
 | Endpoint | What |
 |---|---|
@@ -27,7 +28,13 @@ cd server
 npm install
 cp .dev.vars.example .dev.vars   # ADMIN_TOKEN=dev-admin-token, plain JSON and 0.0.0 builds allowed
 npm run dev                      # applies migrations to the local D1, then wrangler dev on http://127.0.0.1:8787
+npm run site                     # after `npm run build` in ../web: copy the website into public/ (restart dev to serve it)
 ```
+
+To seed dummy data (`MapleTracker.Aggregate seed`), add `DEV_SEED=1` to `.dev.vars`: the per-IP limit is lifted and the
+seeder's `X-Dev-Received-Day` header is taken as the day each upload arrived, so dummy installs get their real number of
+upload days (an install counts from its second day). Without `DEV_SEED` the header is ignored. Never in production.
+The whole local chain: [../docs/shared-data/LOCAL-RUN.md](../docs/shared-data/LOCAL-RUN.md).
 
 Try it:
 
@@ -61,7 +68,7 @@ npx wrangler d1 migrations apply DB --remote
 npx wrangler deploy                             # copy the website build into public/ first
 ```
 
-`ALLOW_PLAIN` and `ALLOW_DEV_BUILDS` stay empty in production (`vars` in `wrangler.jsonc`); `.dev.vars` is only read
+`ALLOW_PLAIN`, `ALLOW_DEV_BUILDS` and `DEV_SEED` stay empty in production (`vars` in `wrangler.jsonc`); `.dev.vars` is only read
 locally. The cron (`5 0 * * *`, 00:05 UTC) deletes rate-limit counters and IP salts of other days.
 
 ## Free-plan budget
