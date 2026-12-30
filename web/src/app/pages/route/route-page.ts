@@ -133,9 +133,8 @@ export default class RoutePage {
   }
 
   protected players(s: RouteStep): string {
-    return s.playersLow === s.playersHigh
-      ? `${s.playersLow} players`
-      : `${s.playersLow}–${s.playersHigh} players`;
+    if (s.playersLow !== s.playersHigh) return `${s.playersLow}–${s.playersHigh} players`;
+    return s.playersLow === 1 ? 'one player' : `${s.playersLow} players`;
   }
 
   protected set(change: Partial<RouteQuery>): void {

@@ -120,5 +120,6 @@ describe('RoutePage', () => {
     const small = await open('/route?from=35&to=50');
     expect(small.el.querySelector('tbody tr.gap')?.textContent).toContain('Nobody has shared these levels yet');
     expect(small.el.querySelector('.after')?.textContent).toContain('Grey: one player only.');
+    expect(small.el.textContent).not.toContain('1 players');
   });
 });

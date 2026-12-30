@@ -160,7 +160,10 @@ public sealed class DummyGenerator
 
         var cases = new JsonObject();
         var lines = uploads.OrderBy(u => u.Day).ThenBy(u => u.Order).Select(u => u.Upload).ToList();
-        AddSpecialCases(lines, installs, maps, table, start, cases);
+        // The planted cases (two cheaters, a one-day install, duplicates, refused records) need installs 3, 7 and 11 and
+        // enough uploads around them; a small pool (a few friends) is made without them.
+        if (installs.Any(i => i.Role == "oneDay")) AddSpecialCases(lines, installs, maps, table, start, cases);
+        else Console.Error.WriteLine($"{installs.Count} installs: too few for the planted special cases (needs 12), made without them.");
         cases["party"] = new JsonObject { ["records"] = partyRecords };
         cases["event"] = new JsonObject
         {
