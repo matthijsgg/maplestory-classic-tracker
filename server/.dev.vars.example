@@ -1,0 +1,4 @@
+# Copy to .dev.vars for `npm run dev`. Never use these values in production.
+ADMIN_TOKEN=dev-admin-token
+ALLOW_PLAIN=1
+ALLOW_DEV_BUILDS=1
