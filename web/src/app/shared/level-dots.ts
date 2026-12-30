@@ -124,13 +124,15 @@ export interface LevelPoint {
       stroke: var(--surface);
       stroke-width: 2;
     }
+    /* Dark see-through box with white letters, like the game's item tooltips. */
     .tip {
       position: absolute;
       transform: translate(-50%, calc(-100% - 10px));
-      background: var(--surface);
-      border: 1px solid var(--border);
-      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.12);
-      border-radius: 8px;
+      background: var(--tip);
+      color: var(--tip-ink);
+      border: 1px solid rgba(255, 255, 255, 0.25);
+      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.25);
+      border-radius: 6px;
       padding: 0.4rem 0.6rem;
       font-size: 0.8rem;
       line-height: 1.35;
@@ -142,6 +144,9 @@ export interface LevelPoint {
     }
     .tip strong {
       font-size: 0.95rem;
+    }
+    .tip .muted {
+      color: var(--tip-ink-2);
     }
   `,
 })

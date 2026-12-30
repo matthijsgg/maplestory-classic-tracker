@@ -4,6 +4,7 @@ import { loadBy } from '../../data/load';
 import { DataService, NotFoundError } from '../../data/data.service';
 import { compact, mesos, oneIn, oneInRange, perHour, restsOn, whole } from '../../data/format';
 import { Icon } from '../../shared/icon';
+import { Lv } from '../../shared/lv';
 import { NotEnough } from '../../shared/not-enough';
 import { pageTitle } from '../../shared/page-title';
 import { RangeBar } from '../../shared/range-bar';
@@ -11,7 +12,7 @@ import { ShowAll, firstRows } from '../../shared/show-all';
 
 /** "/items/:key": Where do I get this? Monsters by chance (table), then maps by drops an hour (bars). */
 @Component({
-  imports: [RouterLink, Icon, NotEnough, RangeBar, ShowAll],
+  imports: [RouterLink, Icon, Lv, NotEnough, RangeBar, ShowAll],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './item-page.html',
   styles: `

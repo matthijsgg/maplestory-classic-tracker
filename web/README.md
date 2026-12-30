@@ -24,7 +24,8 @@ Worker's static assets folder (`server/public/`); see [LOCAL-RUN.md](../docs/sha
 `index.html` (single-page app), and serve `/data/v1/*.json` as `application/json`: a missing data file that comes back
 as HTML is treated as "not enough data yet".
 
-Budget: the initial download is checked by `ng build` (error above 300 kB raw; about 73 kB gzipped today). Every page
+Budget: the initial download is checked by `ng build` (error above 300 kB raw; 277 kB raw, about 75 kB gzipped
+today; the title font is a separate 16 kB file). Every page
 is its own lazy chunk of 1–5 kB gzipped.
 
 ## Data
@@ -69,5 +70,16 @@ From [SHARED-DATA-PLAN.md §8](../docs/SHARED-DATA-PLAN.md), in order of importa
    optional range band), and dots with ranges over level bands. One series colour (the dataviz palette's slot 1, with
    its own dark-mode step), recessive hairline grid, hover and keyboard tooltips, a table view for every chart.
 7. **Light and dark** follow the system setting; **phones** get the same pages with fewer columns.
-8. **Accessible**: native `<select>` and radio inputs with labels, a combobox search with arrow keys, visible focus,
+8. **A MapleStory-like world that never costs readability.** Tokens in `src/styles/_tokens.scss` (CSS custom
+   properties, light and night), SCSS-only values in `_theme.scss`, the sky, clouds, stars and hills (drawn here, no
+   game art) in `_scenery.scss`. Each page is one game window: grey-blue frame, title strip with the page question in
+   white outlined letters, light panel inside. Header: the dark status bar with our own maple leaf; nav and two-way
+   choices are the game's tabs (chosen = red); "show as a table" is a blue pill; levels are `<app-lv>` (LV. + orange
+   box); pictures sit in inventory slots; chart tooltips are the game's dark item tooltip; the footer is a
+   quest-helper panel. Titles use Fredoka 600 (SIL OFL 1.1, `public/fonts/`, latin woff2, `font-display: swap`);
+   body and numbers stay in the system font with tabular figures. Nothing moves. Every text pair is at least 4.5:1
+   and every chart mark 3:1 in both modes, at the lightest stop of any gradient (title on frame 4.6 / 6.9 dark;
+   white on red tab 4.7; table numbers 16 / 15.8; secondary text 6.5 / 8.0; series mark 4.1 / 5.2; grey mark
+   3.3 / 3.9).
+9. **Accessible**: native `<select>` and radio inputs with labels, a combobox search with arrow keys, visible focus,
    skip link, captions on tables.

@@ -42,3 +42,7 @@ __screenshots__/
 # System files
 .DS_Store
 Thumbs.db
+
+# Aggregator output copied in for local runs and screenshots (the committed fixture stays tracked)
+/public/data/
+/public/img/

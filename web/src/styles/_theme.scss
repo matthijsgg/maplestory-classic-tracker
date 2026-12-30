@@ -1,0 +1,14 @@
+// SCSS-only values and mixins (no CSS output), safe to @use from component styles.
+
+$display: 'Fredoka', 'Segoe UI Rounded', 'Arial Rounded MT Bold', system-ui, sans-serif;
+$body: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+
+/** The game's white-with-dark-outline lettering, for titles on the frame. */
+@mixin outlined($c: var(--title-outline)) {
+  text-shadow:
+    -1px 0 0 $c,
+    1px 0 0 $c,
+    0 -1px 0 $c,
+    0 1px 0 $c,
+    0 2px 0 $c;
+}

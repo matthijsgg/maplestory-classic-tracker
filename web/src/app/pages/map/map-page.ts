@@ -4,6 +4,7 @@ import { loadBy } from '../../data/load';
 import { DataService, NotFoundError } from '../../data/data.service';
 import { approx, compact, hours, levelBand, mesos, oneIn, perHour, restsOn, share, spreadRange } from '../../data/format';
 import { Icon } from '../../shared/icon';
+import { Lv } from '../../shared/lv';
 import { LevelDots, LevelPoint } from '../../shared/level-dots';
 import { NotEnough } from '../../shared/not-enough';
 import { pageTitle } from '../../shared/page-title';
@@ -11,7 +12,7 @@ import { ShowAll, firstRows } from '../../shared/show-all';
 
 /** "/maps/:key": What is this map like? EXP an hour by level (chart), then what drops there (table). */
 @Component({
-  imports: [RouterLink, Icon, LevelDots, NotEnough, ShowAll],
+  imports: [RouterLink, Icon, Lv, LevelDots, NotEnough, ShowAll],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './map-page.html',
   styles: `

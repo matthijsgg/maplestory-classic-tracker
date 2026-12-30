@@ -2,7 +2,7 @@
   <div class="page-head">
     <h1 class="title"><app-icon kind="mob" [id]="m.id" [size]="40" [collapse]="true" />What does {{ m.name }} drop?</h1>
     <ul class="facts">
-      @if (m.level !== null) { <li>Level <b>{{ m.level }}</b></li> }
+      @if (m.level !== null) { <li><app-lv [level]="m.level" /></li> }
       @if (m.hp !== null) { <li><b>{{ f.whole(m.hp) }}</b> HP</li> }
       @if (m.exp !== null) { <li><b>{{ m.exp }}</b> EXP a kill</li> }
       <li><b>{{ f.whole(m.kills) }}</b> kills by {{ f.restsOn(m.players) }}</li>
