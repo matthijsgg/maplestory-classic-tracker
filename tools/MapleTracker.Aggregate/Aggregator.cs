@@ -74,7 +74,8 @@ public sealed class Aggregator(GameIndex game, AggregateOptions? options = null)
     private sealed record Range3(double Median, double Low, double High);
 
     /// <summary>A cell's numbers (training row, byLevel, byJob).</summary>
-    private sealed record Cell(int Players, int Days, double Hours, Range3? Exp, Range3 Kills, Range3 Mesos, Range3 Profit, Range3 Potions);
+    /// <param name="ExpApproximate">More than half of the hours behind <paramref name="Exp"/> had EXP worked out from the bar's percentage.</param>
+    private sealed record Cell(int Players, int Days, double Hours, Range3? Exp, bool ExpApproximate, Range3 Kills, Range3 Mesos, Range3 Profit, Range3 Potions);
 
     public AggregateOutput Run(IEnumerable<ExportLine> lines)
     {
@@ -307,16 +308,18 @@ public sealed class Aggregator(GameIndex game, AggregateOptions? options = null)
         {
             var hours = g.Sum(r => w[r] * r.Hours);
             double Rate(Func<MapStatRecord, double> f) => g.Sum(r => w[r] * f(r.R)) / hours;
-            var exact = g.Where(r => !r.R.ExpApproximate).ToList();
-            var exactHours = exact.Sum(r => w[r] * r.Hours);
-            return (Install: g.Key, Hours: hours,
-                Exp: exactHours > 0 ? exact.Sum(r => w[r] * r.R.Exp) / exactHours : (double?)null,
+            // EXP from the bar's percentage (levels 57+, where the bar shows no number) counts too: without it those
+            // levels would have no EXP/h at all. The cell says so when it is most of the hours.
+            return (Install: g.Key, Hours: hours, ApproximateHours: g.Where(r => r.R.ExpApproximate).Sum(r => w[r] * r.Hours),
+                Exp: (double?)Rate(r => r.Exp),
                 Kills: Rate(r => r.Kills), Mesos: Rate(r => r.Mesos),
                 Profit: Rate(r => r.Mesos + r.ItemsNpcValue - r.PotionCost), Potions: Rate(r => r.PotionCost));
         }).Where(p => p.Hours > 0).ToList();
         var exps = per.Where(p => p.Exp is not null).Select(p => p.Exp!.Value).ToList();
+        var expHours = per.Where(p => p.Exp is not null).ToList();
         return new Cell(players, days, Stats.Round(per.Sum(p => p.Hours), 1),
             exps.Count >= _o.MinPlayers ? Range(exps) : null,
+            exps.Count >= _o.MinPlayers && expHours.Sum(p => p.ApproximateHours) * 2 > expHours.Sum(p => p.Hours),
             Range(per.Select(p => p.Kills).ToList()), Range(per.Select(p => p.Mesos).ToList()),
             Range(per.Select(p => p.Profit).ToList()), Range(per.Select(p => p.Potions).ToList()));
     }
@@ -413,7 +416,7 @@ public sealed class Aggregator(GameIndex game, AggregateOptions? options = null)
                 .Select(r => new
                 {
                     levelBand = r.Band, players = r.Cell.Players, hours = r.Cell.Hours, expPerHour = R3(r.Cell.Exp),
-                    killsPerHour = R3(r.Cell.Kills), profitPerHour = R3(r.Cell.Profit),
+                    expApproximate = r.Cell.ExpApproximate, killsPerHour = R3(r.Cell.Kills), profitPerHour = R3(r.Cell.Profit),
                 }).ToList();
             var byJob = solo.Where(m => m.Job is not null).GroupBy(m => m.Job!, StringComparer.Ordinal).OrderBy(g => g.Key, StringComparer.Ordinal)
                 .Select(g => (Job: g.Key, Cell: CellOf(g.ToList()))).Where(x => x.Cell is not null)
@@ -452,7 +455,8 @@ public sealed class Aggregator(GameIndex game, AggregateOptions? options = null)
                 .Select(r => new
                 {
                     map = mapKeys[r.Map], levelBand = r.Band, job = r.Job, party = r.Party, players = r.Cell.Players, days = r.Cell.Days,
-                    hours = r.Cell.Hours, expPerHour = R3(r.Cell.Exp), killsPerHour = R3(r.Cell.Kills), mesosPerHour = R3(r.Cell.Mesos),
+                    hours = r.Cell.Hours, expPerHour = R3(r.Cell.Exp), expApproximate = r.Cell.ExpApproximate,
+                    killsPerHour = R3(r.Cell.Kills), mesosPerHour = R3(r.Cell.Mesos),
                     profitPerHour = R3(r.Cell.Profit), potionCostPerHour = R3(r.Cell.Potions),
                 }).ToList(),
         };
@@ -461,6 +465,7 @@ public sealed class Aggregator(GameIndex game, AggregateOptions? options = null)
         var monsterList = new List<object>();
         var appRates = new Dictionary<string, object>(StringComparer.Ordinal);
         var itemMonsters = new Dictionary<string, List<(string Mob, DropRate Rate, int Players, double Kills)>>(StringComparer.OrdinalIgnoreCase);
+        var mobIdOf = new Dictionary<string, int?>(StringComparer.Ordinal);
         foreach (var m in monsters.OrderBy(m => mobKeys[m.Name], StringComparer.Ordinal))
         {
             var key = mobKeys[m.Name];
@@ -468,6 +473,7 @@ public sealed class Aggregator(GameIndex game, AggregateOptions? options = null)
             var killedOn = m.Basis.Where(s => s.R.Kills.ContainsKey(m.Name)).Select(s => s.R.Map).Distinct(StringComparer.Ordinal)
                 .SelectMany(map => mapIdsOf.GetValueOrDefault(map) ?? game.MapsNamed(map).Select(i => i.Id).ToList()).ToList();
             var st = MobStats(m.Name, killedOn, out var id);
+            mobIdOf[m.Name] = id;
             var mesoRate = m.Rates.Drops.FirstOrDefault(d => d.Item == DropRates.Mesos);
             var mesoAverage = MesoAverage(m);
             var mesoPerKill = mesoRate is null ? 0 : mesoRate.Rate * mesoAverage;
@@ -535,8 +541,8 @@ public sealed class Aggregator(GameIndex game, AggregateOptions? options = null)
                 monsters = from.Select(x =>
                 {
                     var (oneIn, low, high) = OneIn(x.Rate);
-                    var st = MobStats(x.Mob, null, out _);
-                    return new { monster = mobKeys[x.Mob], name = x.Mob, level = st.Level, oneIn, low, high, kills = (long)Math.Round(x.Kills), players = x.Players };
+                    var st = MobStats(x.Mob, null, out var any);
+                    return new { monster = mobKeys[x.Mob], name = x.Mob, id = mobIdOf.GetValueOrDefault(x.Mob, any), level = st.Level, oneIn, low, high, kills = (long)Math.Round(x.Kills), players = x.Players };
                 }).ToList(),
                 maps = onMaps.Select(x => new { map = mapKeys[x.Map], name = x.Map, perHour = Stats.Sig(x.Drop.PerHour, 3), players = x.Drop.Players, hours = Stats.Round(x.Drop.Hours, 1) }).ToList(),
             };

@@ -72,6 +72,29 @@ public sealed class IngestTests
     }
 
     [Fact]
+    public void Jobs_are_the_ones_the_app_reads_with_the_same_names_groups_and_tiers()
+    {
+        // The app stamps uploads with MapleTracker.Core's JobNames keys (the class reader); the totals must use the same.
+        Assert.Equal(
+            MapleTracker.Core.Characters.JobNames.All.Select(j => (j.Key, j.Name, j.Group, j.Tier)),
+            Jobs.All.Select(j => (j.Key, j.Name, j.Group, j.Tier)));
+        Assert.Equal(MapleTracker.Core.Characters.JobNames.Groups.Select(g => (g.Key, g.Name)), Jobs.Groups.Select(g => (g.Key, g.Name)));
+    }
+
+    [Fact]
+    public void Seeding_says_the_newest_record_day_and_private_lists_stay_out_of_public()
+    {
+        var body = """{"stretches":[{"day":"2026-12-20"},{"day":"2026-12-22"}],"maps":[{"day":"2026-12-21"},{"day":"bad"}]}""";
+        Assert.Equal("2026-12-22", Cli.ReceivedDay(body));
+        Assert.Null(Cli.ReceivedDay("""{"stretches":[],"maps":[]}"""));
+        var web = Path.Combine(Path.GetTempPath(), "w", "web");
+        Assert.Equal(Path.Combine(web, "public"), Cli.DefaultBeside(Path.Combine(web, "public", "data", "v1")));
+        Assert.Equal(Path.Combine(web, "aggregate-private"), Cli.DefaultPrivate(Path.Combine(web, "public", "data", "v1")));
+        var other = Path.Combine(Path.GetTempPath(), "w", "out");
+        Assert.Equal(other, Cli.DefaultPrivate(Path.Combine(other, "data", "v1")));
+    }
+
+    [Fact]
     public void Seeding_refuses_other_hosts_than_this_pc()
     {
         Assert.True(Cli.IsLocal(new Uri("http://localhost:8787")));

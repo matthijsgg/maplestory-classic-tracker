@@ -98,6 +98,9 @@ namespace MapleTracker.Aggregate
                 var (body, secret) = SplitSecret(line);
                 using var request = new HttpRequestMessage(HttpMethod.Post, endpoint) { Content = Gzip(body) };
                 request.Headers.TryAddWithoutValidation("X-Install-Secret", secret);
+                // Read only by a Worker with DEV_SEED set (local): the upload "arrives" on its newest record day, as the
+                // dummy player uploads right after the session, so installs get their real number of upload days.
+                if (ReceivedDay(body) is { } day) request.Headers.TryAddWithoutValidation("X-Dev-Received-Day", day);
                 using var response = await http.SendAsync(request);
                 posted++;
                 var status = (int)response.StatusCode;
@@ -114,6 +117,23 @@ namespace MapleTracker.Aggregate
             Console.WriteLine($"Posted {posted} uploads to {endpoint}: records accepted {accepted}, duplicates {duplicates}, rejected {rejected}; " +
                               $"uploads refused {refused} ({string.Join(", ", statuses.OrderBy(s => s.Key).Select(s => $"{s.Key}: {s.Value}"))}).");
             return 0;
+        }
+
+        /// <summary>The newest valid record day in an upload body (what <see cref="Ingest"/> takes as the server's day); null without one.</summary>
+        public static string? ReceivedDay(string body)
+        {
+            try
+            {
+                using var doc = JsonDocument.Parse(body);
+                return new[] { "stretches", "maps" }
+                    .SelectMany(k => doc.RootElement.TryGetProperty(k, out var a) && a.ValueKind == JsonValueKind.Array ? a.EnumerateArray() : [])
+                    .Select(r => r.ValueKind == JsonValueKind.Object && r.TryGetProperty("day", out var d) && d.ValueKind == JsonValueKind.String ? d.GetString() : null)
+                    .Where(d => Days.TryParse(d, out _)).Max(StringComparer.Ordinal);
+            }
+            catch (JsonException)
+            {
+                return null;
+            }
         }
 
         public static bool IsLocal(Uri uri) => uri.IsLoopback && uri.Host is "localhost" or "127.0.0.1" or "[::1]";
@@ -174,7 +194,7 @@ namespace MapleTracker.Aggregate
             if (game is null) return 1;
             var output = new Aggregator(game).Run(lines);
 
-            var privateDir = o.Get("private") ?? DefaultBeside(outDir);
+            var privateDir = o.Get("private") ?? DefaultPrivate(outDir);
             Write(outDir, output, privateDir);
             var size = output.Files.Keys.Sum(k => new FileInfo(Path.Combine(outDir, k)).Length);
             var largest = output.Files.Keys.MaxBy(k => new FileInfo(Path.Combine(outDir, k)).Length)!;
@@ -203,9 +223,25 @@ namespace MapleTracker.Aggregate
             return Path.GetFileName(parent) == "data" ? Path.GetDirectoryName(parent)! : parent;
         }
 
+        /// <summary>
+        /// Where held.json and report.json go by default: beside the data folder, but never in a website's <c>public</c>
+        /// folder (everything there is served): for "web/public/data/v1" that is "web/aggregate-private".
+        /// </summary>
+        public static string DefaultPrivate(string outDir)
+        {
+            var beside = DefaultBeside(outDir);
+            return string.Equals(Path.GetFileName(beside), "public", StringComparison.OrdinalIgnoreCase)
+                ? Path.Combine(Path.GetDirectoryName(beside)!, "aggregate-private")
+                : beside;
+        }
+
+        /// <summary>The website's hand-made fixture leaves this file in the folders it fills (web/scripts/make-fixture.mjs).</summary>
+        public const string FixtureMarker = ".fixture";
+
         public static void Write(string outDir, AggregateOutput output, string privateDir)
         {
-            // Old files of keys that are gone must not linger.
+            // The website's fixture is replaced whole; old files of keys that are gone must not linger.
+            if (File.Exists(Path.Combine(outDir, FixtureMarker))) Directory.Delete(outDir, recursive: true);
             foreach (var sub in new[] { "maps", "monsters", "items" })
             {
                 var dir = Path.Combine(outDir, sub);
@@ -235,6 +271,8 @@ namespace MapleTracker.Aggregate
         private static async Task<(int Written, int Missing)> IconsAsync(GameIndex game, AggregateOutput output, string imgDir)
         {
             int written = 0, missing = 0;
+            // The fixture's placeholder discs would stand in for the real icons (which are only fetched when missing).
+            if (File.Exists(Path.Combine(imgDir, FixtureMarker))) Directory.Delete(imgDir, recursive: true);
             foreach (var (kind, ids) in new[] { ("mob", output.MobIds), ("item", output.ItemIds) })
             {
                 Directory.CreateDirectory(Path.Combine(imgDir, kind));

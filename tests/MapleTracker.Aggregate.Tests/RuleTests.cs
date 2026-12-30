@@ -119,15 +119,33 @@ public sealed class AggregatorTests : IDisposable
     }
 
     [Fact]
-    public void Approximate_exp_alone_gives_no_exp_per_hour()
+    public void Approximate_exp_counts_and_marks_the_row_when_it_is_most_of_the_hours()
     {
+        // Levels 57+: the bar shows only a percentage, so all EXP there is approximate. It still gives EXP/h.
         var o = Run([
-            Stat(P(1), "Pig Beach", 5, 60, 10000, day: "2026-12-20"), Stat(P(2), "Pig Beach", 5, 60, 10000),
-            Stat(P(3), "Pig Beach", 5, 60, 10000, day: "2026-12-21", approximate: true, kills: 100),
+            Stat(P(1), "Pig Beach", 5, 60, 10000, day: "2026-12-20", approximate: true),
+            Stat(P(2), "Pig Beach", 5, 60, 20000, approximate: true),
+            Stat(P(3), "Pig Beach", 5, 60, 30000, day: "2026-12-21", kills: 100),
         ]);
         var row = Row(o, "pig-beach", 5)!;
-        Assert.Null(row["expPerHour"]);
-        Assert.NotNull(row["killsPerHour"]);
+        Assert.Equal(20000, (double)row["expPerHour"]!["median"]!);
+        Assert.True((bool)row["expApproximate"]!); // 2 of 3 hours approximate
+        var byLevel = File(o, "maps/pig-beach.json")["byLevel"]![0]!;
+        Assert.True((bool)byLevel["expApproximate"]!);
+        Assert.Equal(20000, (double)byLevel["expPerHour"]!["median"]!);
+    }
+
+    [Fact]
+    public void Approximate_exp_on_half_the_hours_or_less_is_not_marked()
+    {
+        var o = Run([
+            Stat(P(1), "Pig Beach", 5, 60, 10000, day: "2026-12-20", approximate: true),
+            Stat(P(2), "Pig Beach", 5, 60, 20000),
+            Stat(P(3), "Pig Beach", 5, 60, 30000, day: "2026-12-21"),
+        ]);
+        var row = Row(o, "pig-beach", 5)!;
+        Assert.Equal(20000, (double)row["expPerHour"]!["median"]!);
+        Assert.False((bool)row["expApproximate"]!);
     }
 
     [Fact]
@@ -276,6 +294,9 @@ public sealed class AggregatorTests : IDisposable
         Assert.Equal(1.0, (double)pig["maps"]![0]!["killShare"]!);
         Assert.True(o.Files.ContainsKey("items/pig-s-head.json"));
         Assert.False(o.Files.ContainsKey("items/leather-cap.json"));
+        var from = Assert.Single(File(o, "items/pig-s-head.json")["monsters"]!.AsArray())!;
+        Assert.Equal("pig", (string)from["monster"]!);
+        Assert.Equal(5, (int)from["id"]!); // the maplestory.io mob id, as on the monster page
         var map = File(o, "maps/pig-beach.json");
         Assert.Equal(100, (double)map["drops"]![0]!["perHour"]!); // 0.25 a kill × 400 kills an hour
         Assert.Equal([102], map["ids"]!.AsArray().Select(x => (int)x!).ToArray());

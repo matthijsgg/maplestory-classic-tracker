@@ -39,9 +39,10 @@ Writes `contributions.ndjson` (one upload body per line, with `_secret`) and `tr
 
 ### `seed --to <url> --file <contributions.ndjson> [--allow-remote]`
 
-Posts every line gzipped to `/api/v1/contributions`, the `_secret` moved to `X-Install-Secret`. Refuses any host but
-`localhost`/`127.0.0.1` unless `--allow-remote`. Prints records accepted, duplicates and rejected, and uploads refused by
-status.
+Posts every line gzipped to `/api/v1/contributions`, the `_secret` moved to `X-Install-Secret`, and the upload's newest
+record day as `X-Dev-Received-Day` (read only by a Worker with `DEV_SEED=1` in `.dev.vars`: then the IP limit is lifted
+and installs get their real upload days, as `--from-contributions` assumes). Refuses any host but `localhost`/`127.0.0.1`
+unless `--allow-remote`. Prints records accepted, duplicates and rejected, and uploads refused by status.
 
 ### `run --out <dir> (--from <url> --token <t> [--page 5000] | --from-file <export.ndjson> | --from-contributions <file>) [--private <dir>] [--img <dir>] [--no-icons] [--offline] [--max-requests 1000]`
 
@@ -51,7 +52,9 @@ in the records.
 - `--from` pages through `/api/v1/admin/export`; `--from-file` reads export lines; `--from-contributions` applies the
   server's rules locally (below), so it runs without a server.
 - `held.json` (held installs and why) and `report.json` (records used and left out, unknown names) go to `--private`:
-  by default beside the data folder (for `…/data/v1` that is `…`), never inside it.
+  by default beside the data folder (for `…/data/v1` that is `…`), never inside it, and never in a `public` folder
+  (for `web/public/data/v1` they go to `web/aggregate-private/`, which git ignores).
+- A `--out` or `--img` folder holding the website fixture's `.fixture` marker is replaced whole.
 - Icons: each monster's and item's icon in the output is written to `--img` (default `…/img`, beside `data/`, so
   `/img/mob/{id}.png` and `/img/item/{id}.png` on the site), unless already there. An item's comes with its details
   (fetched anyway for its NPC price); a monster's from `/api/MCW/{build}/mob/{id}/icon`. `--no-icons` skips them.
@@ -69,7 +72,7 @@ in the records.
 | Held | Left out of everything, listed in `held.json`. |
 | 25% cap | An install counts for at most 25% of a cell's hours and of a monster's kills, of the total before the cap, but never less than an equal share (below 4 players 25% can't be reached). Hours: its records oldest first, the one crossing the cap in part. Kills: its stretches oldest first, kept while no monster in them goes over. |
 | Drop rates | `DropRates.Build` (expectation–maximisation where monsters share a map) over solo stretches with `expMultiplier` 1, no drop table (rates come from the data alone). Per monster: from full-loot stretches when those have 3 players and 2 days, else from all (`fullLoot: false`). A drop is shown with 3 players who picked it up on 2 days, and only when its 95% range doesn't reach 0 (on mixed maps the others may explain every one). |
-| EXP/h and the rest | Per cell (map × band × all/group/job × solo/party): each player's own rate (EXP ÷ hours under the cap), then median and 25th/75th percentiles across players, 3 figures. Records with `expMultiplier` ≠ 1 or null are left out of the rows; `expPerHour` uses records with `expApproximate: false` and is null with fewer than 3 such players. Party `unknown` is in no row. |
+| EXP/h and the rest | Per cell (map × band × all/group/job × solo/party): each player's own rate (EXP ÷ hours under the cap), then median and 25th/75th percentiles across players, 3 figures. Records with `expMultiplier` ≠ 1 or null are left out of the rows. `expPerHour` includes approximate EXP (levels 57+); a row or `byLevel` entry gets `expApproximate: true` when more than half of its hours (after the cap) are approximate. Null with fewer than 3 players. Party `unknown` is in no row. |
 | Threshold | Rows, maps, monsters, drops and items need 3 players and 2 days. |
 | Map drops | Pickups per kill over the map's solo no-event stretches × the map's solo kills an hour; items picked up by 3 players on 2 days. |
 | Joins | Level, HP, EXP, ids from the monster spawning on the map (else the lowest id of that name); NPC price, category from the item; street and every id of the map name; monsters the map spawns but nobody killed have `killShare` 0. |
@@ -84,15 +87,15 @@ of those days. The limit per IP isn't simulated.
 ## Tests
 
 `dotnet test tests/MapleTracker.Aggregate.Tests`: keys and collisions, medians and quartiles, rounding, the Poisson
-tail, "1 in N" and its order, thresholds, the cap, the EXP hold, event/party/approximate records out of EXP/h, jobs and
+tail, "1 in N" and its order, thresholds, the cap, the EXP hold, event/party records out of EXP/h, approximate EXP in it and marked, jobs (the same as Core's `JobNames`) and
 groups, unknown names, the monster and map pages, the server rules, and end to end on made-up game data: dummy → server
 rules → aggregator, where ≥ 90% of the 95% ranges (of drops expected ≥ 20 times) cover the true rate, both cheaters are
 held, and the EXP/h medians are within 15% of the truth.
 
 ## Not tested
 
-- `run --from` and `seed` against the real Worker: tried by hand against `server/` on localhost (2026-12-30): seeding
-  stops at the Worker's 100 uploads per IP a day, and every install then has one upload day, so the totals are empty
-  (see the report of this layer). No automated test talks HTTP.
+- `run --from` and `seed` against the Worker: run by hand on localhost with `DEV_SEED=1` (2026-12-30, see
+  [LOCAL-RUN.md](../../docs/shared-data/LOCAL-RUN.md)); the totals matched `--from-contributions`. No automated test talks
+  HTTP.
 - Icons: fetched once by hand (148 of them); the tests don't fetch.
 - Real players' data, the class reader's job names, and maplestory.io builds other than 3.1.
