@@ -149,6 +149,66 @@ public sealed class AggregatorTests : IDisposable
     }
 
     [Fact]
+    public void Map_pages_give_potion_cost_an_hour_per_level_band()
+    {
+        var o = Run([
+            Stat(P(1), "Pig Beach", 5, 60, 10_000, day: "2026-12-20", potionCost: 1_000),
+            Stat(P(2), "Pig Beach", 5, 30, 5_000, day: "2026-12-20", potionCost: 1_000), // 2,000 an hour
+            Stat(P(3), "Pig Beach", 5, 60, 10_000, day: "2026-12-21", potionCost: 3_000),
+        ]);
+        var pots = File(o, "maps/pig-beach.json")["byLevel"]![0]!["potionCostPerHour"]!;
+        Assert.Equal(2_000, (double)pots["median"]!);
+        Assert.Equal(1_500, (double)pots["low"]!);
+        Assert.Equal(2_500, (double)pots["high"]!);
+    }
+
+    [Fact]
+    public void The_party_summary_compares_party_with_solo_per_band_weighted_by_party_hours()
+    {
+        ExportLine[] Cell(int first, int band, string party, long expPerHour, double minutes) =>
+        [
+            Stat(P(first), "Pig Beach", band, minutes, (long)(expPerHour * minutes / 60), day: "2026-12-20", party: party),
+            Stat(P(first + 1), "Pig Beach", band, minutes, (long)(expPerHour * minutes / 60), day: "2026-12-20", party: party),
+            Stat(P(first + 2), "Pig Beach", band, minutes, (long)(expPerHour * minutes / 60), day: "2026-12-21", party: party),
+        ];
+        var o = Run([
+            .. Cell(1, 5, "solo", 100_000, 60), .. Cell(4, 5, "party", 150_000, 60), // 1.5×, 3 party hours
+            .. Cell(7, 10, "solo", 200_000, 60), .. Cell(10, 10, "party", 200_000, 20), // 1.0×, 1 party hour
+            .. Cell(13, 15, "party", 300_000, 60), // no solo to compare with: left out
+        ]);
+        var party = File(o, "maps/pig-beach.json")["party"]!;
+        Assert.Equal(1.4, (double)party["ratio"]!, 3); // (3 × 1.5 + 1 × 1.0) / 4 = 1.375 → 1.4
+        Assert.Equal(6, (int)party["players"]!);
+        Assert.Equal(4, (double)party["hours"]!);
+        Assert.Equal([5, 10], party["levelBands"]!.AsArray().Select(b => (int)b!));
+    }
+
+    [Fact]
+    public void A_map_without_party_and_solo_in_one_band_has_no_party_summary()
+    {
+        var o = Run([
+            Stat(P(1), "Pig Beach", 5, 60, 10_000, day: "2026-12-20"), Stat(P(2), "Pig Beach", 5, 60, 10_000, day: "2026-12-20"),
+            Stat(P(3), "Pig Beach", 5, 60, 10_000, day: "2026-12-21"),
+            Stat(P(4), "Pig Beach", 10, 60, 10_000, day: "2026-12-20", party: "party"),
+            Stat(P(5), "Pig Beach", 10, 60, 10_000, day: "2026-12-20", party: "party"),
+            Stat(P(6), "Pig Beach", 10, 60, 10_000, day: "2026-12-21", party: "party"),
+        ]);
+        var map = File(o, "maps/pig-beach.json").AsObject();
+        Assert.True(map.ContainsKey("party"));
+        Assert.Null(map["party"]);
+    }
+
+    [Fact]
+    public void Meta_carries_the_exp_table_from_level_1()
+    {
+        var table = File(Run([Stat(P(1), "Pig Beach", 5, 60, 10_000)]), "meta.json")["expTable"]!.AsArray();
+        Assert.Equal(ExpTable.MaxLevel - 1, table.Count);
+        Assert.Equal(15, (long)table[0]!);
+        Assert.Equal(ExpTable.ToNext(35), (long)table[34]!);
+        Assert.Equal(ExpTable.ToReach(70) - ExpTable.ToReach(35), table.Skip(34).Take(35).Sum(n => (long)n!));
+    }
+
+    [Fact]
     public void Event_and_party_records_are_kept_out_of_solo_exp_per_hour()
     {
         var o = Run([
@@ -264,6 +324,9 @@ public sealed class AggregatorTests : IDisposable
         var rates = File(o, "drop-rates.json")["monsters"]!["Pig"]!;
         Assert.Equal(400, (long)rates["kills"]!);
         Assert.Equal(0.4, (double)rates["drops"]![0]![1]!);
+        // Added for the app: how many players, and whether only full-loot play was used (CONTRACT §4.8).
+        Assert.Equal((int)File(o, "monsters/pig.json")["players"]!, (int)rates["players"]!);
+        Assert.Equal((bool)File(o, "monsters/pig.json")["fullLoot"]!, (bool)rates["fullLoot"]!);
         Assert.False(o.Files.ContainsKey("monsters/pgi.json"));
     }
 

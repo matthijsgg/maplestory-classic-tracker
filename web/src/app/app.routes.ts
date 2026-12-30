@@ -4,6 +4,7 @@ import { Routes } from '@angular/router';
 export const routes: Routes = [
   { path: '', title: 'Where should I train? · MapleTracker', loadComponent: () => import('./pages/training/training-page') },
   { path: 'training', redirectTo: '' },
+  { path: 'route', title: 'How do I level fastest? · MapleTracker', loadComponent: () => import('./pages/route/route-page') },
   { path: 'maps/:key', loadComponent: () => import('./pages/map/map-page') },
   { path: 'monsters', title: 'Monsters · MapleTracker', loadComponent: () => import('./pages/monsters/monsters-page') },
   { path: 'monsters/:key', loadComponent: () => import('./pages/monsters/monster-page') },

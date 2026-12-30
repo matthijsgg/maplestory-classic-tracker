@@ -17,6 +17,7 @@ public sealed class GameIndex
     private readonly Dictionary<string, List<GameMobInfo>> _mobsByName = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, GameItem> _itemByName = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, List<GameMapInfo>> _mapsByName = new(StringComparer.OrdinalIgnoreCase);
+    private readonly GameMapNames _mapNames;
     private readonly HashSet<int> _bosses = [];
     private readonly Dictionary<int, int> _requiredLevel = new();
     private int _fetched;
@@ -43,6 +44,7 @@ public sealed class GameIndex
             if (!_mapsByName.TryGetValue(m.Name, out var list)) _mapsByName[m.Name] = list = [];
             list.Add(m);
         }
+        _mapNames = new GameMapNames(version, maps);
         Vocabulary = new DropVocabulary(mobs.Select(m => m.Name), items, new DropTable(new Dictionary<string, IReadOnlyList<string>>()));
     }
 
@@ -122,6 +124,14 @@ public sealed class GameIndex
     public GameItem? Item(string name) => _itemByName.GetValueOrDefault(name.Trim());
 
     public bool IsMap(string name) => _mapsByName.ContainsKey(name.Trim());
+
+    /// <summary>
+    /// The build's name for an upload's map (CONTRACT section 1): the name itself, or "Street: Name" and names equal but for
+    /// spaces, case and l/I/1, as older or other clients may send them (<see cref="GameMapNames.Exact"/>). No OCR guessing: that
+    /// is the app's (<see cref="GameMapNames.Canonical"/>). Null when not a map of this build: counted as unknown.
+    /// </summary>
+    public string? CanonicalMap(string name) =>
+        _mapsByName.TryGetValue(name.Trim(), out var maps) ? maps[0].Name : _mapNames.Exact(name);
 
     public IReadOnlyList<GameMapInfo> MapsNamed(string name) => _mapsByName.GetValueOrDefault(name.Trim()) ?? [];
 

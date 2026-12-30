@@ -1,5 +1,6 @@
 using System.Net;
 using System.Security.Cryptography;
+using MapleTracker.Core.GameData;
 using MapleTracker.Core.Network;
 using MapleTracker.Core.Tracking;
 
@@ -7,7 +8,17 @@ namespace MapleTracker.Core.Sharing.Pool;
 
 /// <summary>What switching sharing on now would send: the newest saved session's bodies, exactly as they would go.</summary>
 /// <param name="Through">That session's start: sessions up to it are then done. Null when there is no session yet.</param>
-public sealed record PoolPreview(DateTimeOffset? Through, IReadOnlyList<PoolUpload> Uploads);
+public sealed record PoolPreview(DateTimeOffset? Through, IReadOnlyList<PoolUpload> Uploads)
+{
+    /// <summary>Records of that session not in <see cref="Uploads"/> because their map couldn't be named for sure.</summary>
+    public int StretchesLeftOut { get; init; }
+
+    /// <inheritdoc cref="StretchesLeftOut"/>
+    public int MapsLeftOut { get; init; }
+
+    /// <summary>The game data isn't loaded yet, so maps can't be named: nothing to show until it is.</summary>
+    public bool WaitingForGameData { get; init; }
+}
 
 /// <summary>What the Sharing page says about it.</summary>
 public enum PoolStatus
@@ -36,6 +47,7 @@ public sealed class PoolSharing
     private readonly TimeProvider _time;
     private readonly Action _saveSettings;
     private readonly Func<string?, string?> _jobOf;
+    private readonly Func<GameMapNames?> _mapNames;
     private readonly SemaphoreSlim _sending = new(1, 1);
     private readonly object _lock = new();
     private CancellationTokenSource _stop = new();
@@ -47,10 +59,16 @@ public sealed class PoolSharing
     /// when the body is built (<c>book.Get(id)?.Job</c>); null when not known. A job confirmed after the session is used if its
     /// body isn't built yet; a body already built is never rebuilt.
     /// </param>
-    public PoolSharing(PoolSettings settings, IPoolSecret secret, PoolClient? client, string queueDirectory, TimeProvider? time = null,
-        Action? saveSettings = null, Func<string?, string?>? jobOf = null)
+    /// <param name="mapNames">
+    /// The loaded game data build's map names (<see cref="GameDataStore.MapNameIndex"/>); null until it is loaded. Maps are sent by
+    /// that build's names (CONTRACT section 0), so until then nothing is built: sessions wait, and the preview says so. Records of
+    /// another build are left out (their maps can't be named).
+    /// </param>
+    public PoolSharing(PoolSettings settings, IPoolSecret secret, PoolClient? client, string queueDirectory, Func<GameMapNames?> mapNames,
+        TimeProvider? time = null, Action? saveSettings = null, Func<string?, string?>? jobOf = null)
     {
         _jobOf = jobOf ?? (_ => null);
+        _mapNames = mapNames;
         _settings = settings;
         _secret = secret;
         _client = client;
@@ -87,7 +105,9 @@ public sealed class PoolSharing
         if (_client is null || history.Count == 0) return new PoolPreview(null, []);
         var latest = history.MaxBy(s => s.Started)!;
         if (_settings.SentThrough is { } through && latest.Started <= through) return new PoolPreview(latest.Started, []);
-        return new PoolPreview(latest.Started, Build(latest));
+        if (_mapNames() is not { } names) return new PoolPreview(latest.Started, []) { WaitingForGameData = true };
+        var built = Build(latest, names);
+        return new PoolPreview(latest.Started, built.Uploads) { StretchesLeftOut = built.StretchesLeftOut, MapsLeftOut = built.MapsLeftOut };
     }
 
     /// <summary>
@@ -110,7 +130,8 @@ public sealed class PoolSharing
 
     /// <summary>
     /// Switches sharing on, queueing exactly <paramref name="previewed"/>'s bodies (what the player saw). Sessions up to its
-    /// session are done; every later one is sent once saved. False when not live.
+    /// session are done; every later one is sent once saved. A preview made while the game data was loading has no bodies: its
+    /// session is then built once the game data is there (<see cref="Enqueue"/>). False when not live.
     /// </summary>
     public bool Enable(PoolPreview previewed)
     {
@@ -123,6 +144,7 @@ public sealed class PoolSharing
             _settings.Asked = true;
             foreach (var upload in previewed.Uploads) Queue.Add(upload);
             var through = previewed.Through ?? DateTimeOffset.MinValue;
+            if (previewed.WaitingForGameData && through > DateTimeOffset.MinValue) through = through.AddTicks(-1); // its session still to build
             if (_settings.SentThrough is not { } done || done < through) _settings.SentThrough = through;
             Problem = null;
         }
@@ -146,12 +168,13 @@ public sealed class PoolSharing
     }
 
     /// <summary>
-    /// Builds and queues the sessions saved since the last time (at start-up, after a reset, at exit). Only while on.
-    /// Sessions older than the server takes are skipped. Returns how many bodies were queued.
+    /// Builds and queues the sessions saved since the last time (at start-up, after a reset, at exit). Only while on, and once
+    /// the game data is loaded (maps are sent by its names): until then they wait. Sessions older than the server takes are
+    /// skipped. Returns how many bodies were queued.
     /// </summary>
     public int Enqueue(IReadOnlyList<SessionRecord> sessions)
     {
-        if (!IsOn) return 0;
+        if (!IsOn || _mapNames() is not { } names) return 0;
         var queued = 0;
         lock (_lock)
         {
@@ -168,11 +191,16 @@ public sealed class PoolSharing
             foreach (var s in sessions.Where(s => s.Started > through).OrderBy(s => s.Started))
             {
                 if (s.Ended >= oldest)
-                    foreach (var upload in Build(s))
+                {
+                    var built = Build(s, names);
+                    foreach (var upload in built.Uploads)
                     {
                         Queue.Add(upload);
                         queued++;
                     }
+                    if (built.StretchesLeftOut + built.MapsLeftOut > 0)
+                        Queue.Log(LeftOut(built.StretchesLeftOut, built.MapsLeftOut));
+                }
                 _settings.SentThrough = s.Started;
             }
         }
@@ -263,10 +291,21 @@ public sealed class PoolSharing
         return done;
     }
 
-    private IReadOnlyList<PoolUpload> Build(SessionRecord session)
+    private PoolContribution Build(SessionRecord session, GameMapNames names)
     {
         var identity = EnsureIdentity();
-        return ContributionBuilder.Build(session, identity, _time.GetUtcNow(), _jobOf(session.Character));
+        return ContributionBuilder.Contribute(session, identity, _time.GetUtcNow(), _jobOf(session.Character),
+            build => build == names.Build ? names : null);
+    }
+
+    /// <summary>"2 stretches and 1 map line left out: map not recognised"; empty when none.</summary>
+    public static string LeftOut(int stretches, int maps)
+    {
+        static string Count(int n, string one) => n == 1 ? $"1 {one}" : $"{n:N0} {one}s";
+        var parts = new List<string>();
+        if (stretches > 0) parts.Add(Count(stretches, "stretch").Replace("stretchs", "stretches", StringComparison.Ordinal));
+        if (maps > 0) parts.Add(Count(maps, "map line"));
+        return parts.Count == 0 ? "" : string.Join(" and ", parts) + " left out: map not recognised";
     }
 
     /// <summary>The random install id, its secret and session key, made the first time they're needed.</summary>

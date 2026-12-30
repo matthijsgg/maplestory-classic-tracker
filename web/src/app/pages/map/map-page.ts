@@ -23,6 +23,7 @@ import { ShowAll, firstRows } from '../../shared/show-all';
     .monsters li::after { content: none !important; }
     .item { display: inline-flex; align-items: center; gap: 0.5rem; }
     h2 + p.small { margin-top: 0; }
+    .party { margin: 0.6rem 0 0; }
   `,
 })
 export default class MapPage {
@@ -60,6 +61,27 @@ export default class MapPage {
       }
     }
     return best;
+  });
+
+  /**
+   * Potion cost an hour for the facts line: one typical figure, or the lowest to highest over the level bands (it grows
+   * with level). Null when no band has it.
+   */
+  protected readonly potions = computed(() => {
+    const costs = (this.map.value()?.byLevel ?? []).map((b) => b.potionCostPerHour?.median).filter((c): c is number => c !== undefined);
+    if (!costs.length) return null;
+    const lo = mesos(Math.min(...costs));
+    const hi = mesos(Math.max(...costs));
+    return lo === hi ? lo : `${lo}–${hi}`;
+  });
+
+  /** "In a party: 1.4× …": the party summary with its levels as text. */
+  protected readonly party = computed(() => {
+    const p = this.map.value()?.party;
+    if (!p || !p.levelBands.length) return null;
+    const first = p.levelBands[0];
+    const last = p.levelBands[p.levelBands.length - 1];
+    return { ratio: p.ratio, players: p.players, levels: `${first === 0 ? 1 : first}–${last + 4}` };
   });
 
   /** The ten drops most picked up an hour; the rare ones a click away. */
