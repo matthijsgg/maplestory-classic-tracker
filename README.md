@@ -231,13 +231,16 @@ version, the small download for installed copies. Tags must be plain versions (`
 - **History**: EXP, EXP/h, mesos, mesos/h, profit, play time or levels per day or per session, over 7/30/90 days or
   all. The running session is the last, lighter bar. Click a session's bar for its maps, party figures, drops and deaths.
 - **Share picture** (a session's details in *History*, or the Overview for the running one) makes one image to paste in Discord or
-  Reddit: the map, level, time played, EXP/h, profit, mesos, kills, the best drops with their icons, your character and, after a
-  party, its size and what it gave. Behind it is the scenery of the map you played longest (its sky, clouds and hills from the
-  game files, as the game draws them, darkened behind the text); it comes with *Map*, and the first time for a map it takes a minute
-  or two to download. You see it first and choose what is on it; then *Copy* or *Save as PNG*. MapleTracker draws it
-  from its own numbers, so it is no screenshot: no party names or levels of others, no chat, no clock time, and nothing hidden in
-  the file. Your character's name is only on it if you tick *Name*. The date is only on it if you tick it. What isn't known is left out, and "≈" stays. For a saved session,
-  what the drops are worth is at today's prices; profit is as counted when it was saved. A small line credits maplestory.io and Cozy Markets when their data is on it. Nothing is uploaded.
+  Reddit. Largest are the time played and your level with the % of a level gained; then the top 3 maps by EXP, EXP/h, profit, mesos,
+  kills, the best drops as their icons with a count (as on the HUD), your character standing on a ledge of the map's own ground and,
+  after a party, its size and what it gave. Behind it is the scenery of the map that gave the most EXP (its sky, clouds and hills
+  from the game files, as the game draws them, darkened behind the text); when that map's background is a narrow band, the
+  background of the nearest map through its portals that fills the picture is used instead. It comes with *Map*, and the first time
+  for a map it takes a minute or two to download. You see it first and choose what is on it; then *Copy* or *Save as PNG*.
+  MapleTracker draws it from its own numbers, so it is no screenshot: no party names or levels of others, no chat, no clock time, and
+  nothing hidden in the file. Your character's name is only on it if you tick *Name*. The date is only on it if you tick it. What
+  isn't known is left out, and "≈" stays. For a saved session, what the drops are worth is at today's prices; profit is as counted
+  when it was saved. Nothing is uploaded.
 - **Your character's picture**: MapleTracker reads your character's name in the status bar, finds the name tag under your
   character, and cuts the character out of the map behind it. **Stand still for a moment in a few different places (five or
   more) with your name tag in view**; walking, fighting and ropes don't count, and a pet standing on you only takes longer. The

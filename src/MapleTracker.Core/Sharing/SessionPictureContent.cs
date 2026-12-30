@@ -1,5 +1,4 @@
 using System.Globalization;
-using MapleTracker.Core.CozyMarkets;
 using MapleTracker.Core.Display;
 using MapleTracker.Core.GameData;
 using MapleTracker.Core.Parsing;
@@ -13,14 +12,13 @@ namespace MapleTracker.Core.Sharing;
 /// <summary>The session a picture is made of.</summary>
 /// <param name="Running">Still being played: its figures use the prices of now, as the drops do.</param>
 /// <param name="ExpUnknown">The game's bar shows only a percentage and the level isn't sure, so the EXP isn't known (<see cref="ExpStats.NeedsLevel"/>).</param>
-/// <param name="UnpricedPotions">Potions used without a known buy price; null: work it out from <see cref="SessionRecord.PotionsUsed"/>.</param>
-public sealed record PictureSession(SessionRecord Record, bool Running = false, bool ExpUnknown = false, int? UnpricedPotions = null)
+public sealed record PictureSession(SessionRecord Record, bool Running = false, bool ExpUnknown = false)
 {
     /// <summary>The running session as it is now. Party figures only while the app shows them (<see cref="PartySummary.ShowsFigures"/>).</summary>
     /// <param name="character">The character playing it (<see cref="SessionRecord.Character"/>).</param>
     public static PictureSession Now(DateTimeOffset startedAt, SessionSnapshot s, PartySummary? party, string? character = null) =>
         new(SessionRecord.From(startedAt, s, party: party is { ShowsFigures: true } ? party : null, character: character), Running: true,
-            ExpUnknown: s.Exp.NeedsLevel, UnpricedPotions: s.Profit.UnpricedPotions);
+            ExpUnknown: s.Exp.NeedsLevel);
 }
 
 /// <summary>The character a session was played with, as far as the picture needs it.</summary>
@@ -40,12 +38,20 @@ public sealed record PictureItems(PriceBook Prices, ProfitSettings Profit, Func<
 
 public sealed record PictureFigure(string Id, string Label, string Value, IReadOnlyList<string> Notes);
 
-public sealed record PictureDrop(string Item, string Detail, IconSize? Icon);
+/// <summary>A drop as the HUD shows it: its icon, and how many in its corner ("412x"; null for one).</summary>
+public sealed record PictureDrop(string Item, string? Count, IconSize Icon);
 
 /// <param name="Title">"Best drops", or "Drops" when no price is known to rank them by.</param>
-/// <param name="Note">Which prices the values use, for a saved session; else null.</param>
-/// <param name="More">"+ 12 more items · 3 unidentified", or null.</param>
-public sealed record PictureDrops(string Title, string? Note, IReadOnlyList<PictureDrop> Items, string? More);
+/// <param name="More">"+ 12 more items", or null.</param>
+public sealed record PictureDrops(string Title, IReadOnlyList<PictureDrop> Items, string? More);
+
+/// <summary>One of the maps the most EXP came from, without its region.</summary>
+/// <param name="Exp">"1.73M EXP"; null when not known or none.</param>
+public sealed record PictureMap(string Name, string? Exp);
+
+/// <summary>One of the largest figures at the top: "Played 1h 24m", "Level 31 → 32 +118%".</summary>
+/// <param name="Side">Smaller, next to the value: the share of a level gained.</param>
+public sealed record PictureHero(string Id, string Label, string Value, string? Side = null);
 
 /// <summary>
 /// What a session picture says, as text: worked out from a <see cref="SessionRecord"/>, which holds no name, no party member and nothing
@@ -55,21 +61,21 @@ public sealed record PictureDrops(string Title, string? Note, IReadOnlyList<Pict
 /// </summary>
 public sealed record SessionPictureContent
 {
-    public const int MaxDrops = 5;
+    public const int MaxDrops = 14;
 
-    /// <summary>A map walked through for less than this isn't one of the "+ 2 more maps", as on the Overview.</summary>
+    /// <summary>At most this many maps; the others aren't mentioned.</summary>
+    public const int MaxMaps = 3;
+
+    /// <summary>A map walked through for less than this, without EXP, isn't on the list, as on the Overview.</summary>
     private const double MinMapMinutes = 1;
 
-    /// <summary>The main map's name, without its region; null when not known or left out.</summary>
-    public string? Map { get; init; }
+    /// <summary>The maps the most EXP came from, the most first; empty when not known or left out.</summary>
+    public IReadOnlyList<PictureMap> Maps { get; init; } = [];
 
-    /// <summary>The small line over the map: its region, and "Last map" when that is all an old session kept.</summary>
-    public string? Region { get; init; }
+    /// <summary>The time played and the level: the largest text on it.</summary>
+    public IReadOnlyList<PictureHero> Heroes { get; init; } = [];
 
-    /// <summary>"+ 2 more maps", or null.</summary>
-    public string? MoreMaps { get; init; }
-
-    /// <summary>"Level 31 → 32", "1h 24m played", and the date if asked for.</summary>
+    /// <summary>The small line at the top: the character's name and the date, if asked for.</summary>
     public IReadOnlyList<string> Facts { get; init; } = [];
 
     /// <summary>The most telling first.</summary>
@@ -80,10 +86,7 @@ public sealed record SessionPictureContent
     /// <summary>The party in <see cref="PartyText"/>'s words; null without figures.</summary>
     public IReadOnlyList<string>? Party { get; init; }
 
-    /// <summary>Whose data is on it: "Game data: maplestory.io · Prices from Cozy Markets"; null when neither is.</summary>
-    public string? Credit { get; init; }
-
-    /// <summary>The character's picture (by its id), top right; null without one or when left out.</summary>
+    /// <summary>The character's picture (by its id), on the left under the maps; null without one or when left out.</summary>
     public PictureCharacter? Character { get; init; }
 
     /// <summary>The main map's scenery behind everything, with the map (<see cref="SessionPictureSettings.Map"/>); null without it.</summary>
@@ -94,43 +97,22 @@ public sealed record SessionPictureContent
     {
         var r = session.Record;
         var character = r.Character is { } id ? items.Character?.Invoke(id) : null;
-        var (map, lastMapOnly, more) = MainMap(r);
-        var split = map is null ? default : DisplayText.SplitMap(map);
-        var region = string.Join(" · ", new[] { lastMapOnly ? "Last map" : null, split.Region }.OfType<string>());
-        var figures = FiguresOf(session, items, show);
+        var maps = show.Map ? MapsOf(session) : [];
+        var figures = FiguresOf(session, show);
         var drops = show.Drops ? DropsOf(session, items) : null;
-        var scene = show.Map && map is not null ? items.Scene?.Invoke(map) : null;
-        if (scene is { Layers.Count: 0 }) scene = null;
+        var scene = maps.Count > 0 ? items.Scene?.Invoke(maps[0].Reading) : null;
+        if (scene is { Layers.Count: 0, Ground: null }) scene = null;
         return new SessionPictureContent
         {
-            Map = show.Map ? split.Name : null,
-            Region = show.Map && map is not null && region.Length > 0 ? region : null,
-            MoreMaps = show.Map && more > 0 ? $"+ {more} more map{(more == 1 ? "" : "s")}" : null,
-            Facts = (show.CharacterName && character?.Name is { } name ? [name] : Array.Empty<string>()).Concat(FactsOf(r, show, zone)).ToList(),
+            Maps = maps.Select(m => m.Map).ToList(),
+            Heroes = HeroesOf(session),
+            Facts = new[] { show.CharacterName ? character?.Name : null, DateOf(r, show, zone) }.OfType<string>().ToList(),
             Character = show.Character && character is { Picture: not null } ? character : null,
             Figures = figures,
             Drops = drops,
             Scene = scene,
-            Credit = CreditFor(r, items, figures.Any(f => f.Id == "profit"), drops, scene is not null),
             Party = show.Party && r.Party is { } party ? PartyText.Picture(party) : null,
         };
-    }
-
-    /// <summary>
-    /// Both sources are credited wherever their data shows, and a picture leaves the app. Prices count when they are in the profit or in a
-    /// drop's value; for a saved session that is by today's prices, since it doesn't keep where they came from.
-    /// </summary>
-    /// <param name="scenery">The map's scenery is on it: maplestory.io's too.</param>
-    private static string? CreditFor(SessionRecord r, PictureItems items, bool profit, PictureDrops? drops, bool scenery)
-    {
-        var valued = Named(r).Where(d => profit || drops?.Items.Any(i => i.Item == d.Key) == true).ToList();
-        var gameData = scenery || drops?.Items.Any(d => d.Icon is not null) == true ||
-                       valued.Any(d => items.Prices.Get(d.Key)?.Source == PriceSource.GameData);
-        var market = valued.Any(d => items.Prices.OnlineFmSource(d.Key)?.StartsWith("Cozy Markets", StringComparison.Ordinal) == true &&
-            Worth(d.Key, d.Value, items) is { Counted: true, Value: { AtNpcForLackOfFm: false, Amount: { } amount } } &&
-            amount == items.Prices.Get(d.Key)!.FreeMarketPrice * d.Value);
-        var credit = string.Join(" · ", new[] { gameData ? "Game data: maplestory.io" : null, market ? CozyMarketsClient.Attribution : null }.OfType<string>());
-        return credit.Length > 0 ? credit : null;
     }
 
     /// <summary>Which of the check boxes change anything for this session. The date always does.</summary>
@@ -141,46 +123,86 @@ public sealed record SessionPictureContent
         var character = session.Record.Character is { } id ? items.Character?.Invoke(id) : null;
         return new SessionPictureSettings
         {
-            Map = all.Map is not null, Mesos = Has("mesos"), Profit = Has("profit"), Drops = all.Drops is not null,
+            Map = all.Maps.Count > 0, Mesos = Has("mesos"), Profit = Has("profit"), Drops = all.Drops is not null,
             Party = all.Party is not null || Has("party"), Date = true,
             Character = character?.Picture is not null, CharacterName = character?.Name is not null,
         };
     }
 
-    /// <summary>The map played longest, and how many others.</summary>
-    private static (string? Map, bool LastMapOnly, int More) MainMap(SessionRecord r)
+    /// <summary>
+    /// The maps the most EXP came from, the most first, at most <see cref="MaxMaps"/>; a map without EXP comes after those with, by the time played
+    /// on it. <c>Reading</c> is the name as the session kept it, for the scenery.
+    /// </summary>
+    private static List<(PictureMap Map, string Reading)> MapsOf(PictureSession session)
     {
+        var r = session.Record;
+        var expKnown = !session.ExpUnknown;
         var maps = (r.ByMap ?? [])
             .Where(m => m.Map != KillTracker.UnknownMap && !string.IsNullOrWhiteSpace(m.Map))
             .GroupBy(m => m.Map, MapNames.Comparer)
-            .Select(g => (Name: g.Key, Minutes: g.Sum(m => m.PlayMinutes), Approximate: g.Any(m => m.Approximate)))
-            .OrderByDescending(m => m.Minutes).ToList();
-        if (maps.Count > 0) return (maps[0].Name, maps[0].Approximate, maps.Skip(1).Count(m => m.Minutes >= MinMapMinutes));
-        return r.ByMap is null && !string.IsNullOrWhiteSpace(r.Map) && r.Map != KillTracker.UnknownMap ? (r.Map, true, 0) : (null, false, 0);
+            // An old line's whole session counted as its last map (Approximate): where its EXP came from isn't known.
+            .Select(g => (Reading: g.Key, Exp: expKnown && !g.Any(m => m.Approximate) ? g.Sum(m => m.ExpGained) : 0, Minutes: g.Sum(m => m.PlayMinutes),
+                Approximate: g.Any(m => m.ExpApproximate)))
+            .Where(m => m.Exp > 0 || m.Minutes >= MinMapMinutes)
+            .OrderByDescending(m => m.Exp).ThenByDescending(m => m.Minutes)
+            .Take(MaxMaps).ToList();
+        if (maps.Count == 0 && r.ByMap is null && !string.IsNullOrWhiteSpace(r.Map) && r.Map != KillTracker.UnknownMap)
+            maps.Add((r.Map, 0, r.PlayMinutes, false));
+        return maps.Select(m => (new PictureMap(DisplayText.SplitMap(m.Reading).Name, m.Exp > 0 ? DisplayText.Exp(m.Exp, m.Approximate) + " EXP" : null),
+            m.Reading)).ToList();
     }
 
-    private static List<string> FactsOf(SessionRecord r, SessionPictureSettings show, TimeZoneInfo zone)
+    /// <summary>The time played, and the level with the share of a level gained.</summary>
+    private static List<PictureHero> HeroesOf(PictureSession session)
     {
-        var facts = new List<string>();
+        var r = session.Record;
+        var heroes = new List<PictureHero>();
+        if (r.PlayMinutes > 0) heroes.Add(new("played", "Played", DisplayText.Duration(TimeSpan.FromMinutes(r.PlayMinutes))));
+        var progress = Progress(session) is { } p ? "+" + DisplayText.Percent(p) : null;
         var ups = r.LevelUps == 1 ? "1 level-up" : $"{r.LevelUps} level-ups";
         if (r.Level is { } level)
         {
             // The level before is only worked out: not when a map was played at a level that contradicts it (a level corrected halfway).
             var from = level - r.LevelUps;
             var fits = from >= 1 && (r.ByMap ?? []).All(m => m.Level is not { } l || (l >= from && l <= level));
-            facts.Add(r.LevelUps <= 0 ? $"Level {level}" : fits ? $"Level {from} → {level}" : $"Level {level} ({ups})");
+            heroes.Add(r.LevelUps <= 0 ? new("level", "Level", $"{level}", progress)
+                : fits ? new("level", "Level", $"{from} → {level}", progress)
+                : new("level", "Level", $"{level}", progress ?? ups));
         }
         else if (r.LevelUps > 0)
         {
-            facts.Add(ups);
+            heroes.Add(new("level", "Level", ups, progress));
         }
-        if (r.PlayMinutes > 0) facts.Add(DisplayText.Duration(TimeSpan.FromMinutes(r.PlayMinutes)) + " played");
-        if (show.Date && r.Started != default)
-            facts.Add(TimeZoneInfo.ConvertTime(r.Started, zone).ToString("d MMMM yyyy", CultureInfo.InvariantCulture));
-        return facts;
+        else if (progress is not null)
+        {
+            heroes.Add(new("level", "Level", progress));
+        }
+        return heroes;
     }
 
-    private static List<PictureFigure> FiguresOf(PictureSession session, PictureItems items, SessionPictureSettings show)
+    /// <summary>
+    /// How much of a level was gained, in percent (118: a level and 18% of the next): each map's EXP against what its level needs. Null
+    /// when the EXP isn't known, or what a level needs isn't for any part of it.
+    /// </summary>
+    internal static double? Progress(PictureSession session)
+    {
+        if (session.ExpUnknown || session.Record.ByMap is not { } maps) return null;
+        var gained = maps.Where(m => m.ExpGained > 0).ToList();
+        if (gained.Count == 0) return null;
+        var percent = 0.0;
+        foreach (var m in gained)
+        {
+            var need = m.ExpRequirement ?? (m.Level is { } l ? ExpTable.ToNext(l) : null);
+            if (need is not > 0) return null;
+            percent += 100.0 * m.ExpGained / need.Value;
+        }
+        return percent;
+    }
+
+    private static string? DateOf(SessionRecord r, SessionPictureSettings show, TimeZoneInfo zone) =>
+        show.Date && r.Started != default ? TimeZoneInfo.ConvertTime(r.Started, zone).ToString("d MMMM yyyy", CultureInfo.InvariantCulture) : null;
+
+    private static List<PictureFigure> FiguresOf(PictureSession session, SessionPictureSettings show)
     {
         var r = session.Record;
         var figures = new List<PictureFigure>();
@@ -193,7 +215,7 @@ public sealed record SessionPictureContent
         else if (exp)
             Add("exp", "EXP", DisplayText.Exp(r.ExpGained, r.ExpApproximate));
         if (show.Profit && r.Profit != 0)
-            Add("profit", "Profit", DisplayText.Compact(r.Profit).Replace('-', '−'), ProfitNotes(session, items));
+            Add("profit", "Profit", DisplayText.Compact(r.Profit).Replace('-', '−'));
         if (exp && figures[0].Label != "EXP") Add("exp", "EXP", DisplayText.Exp(r.ExpGained, r.ExpApproximate));
         if (show.Mesos && r.MesosPickedUp > 0) Add("mesos", "Mesos picked up", DisplayText.Compact(r.MesosPickedUp));
         if (r.Kills is { Own: > 0 } kills)
@@ -202,51 +224,23 @@ public sealed record SessionPictureContent
         return figures;
     }
 
-    /// <summary>What profit doesn't count, as the stats window says it.</summary>
-    private static string[] ProfitNotes(PictureSession session, PictureItems items)
-    {
-        var worth = Named(session.Record).Select(d => Worth(d.Key, d.Value, items)).Where(w => w.Counted).ToList();
-        var unpriced = worth.Count(w => w.Value.Amount is null);
-        var atNpc = worth.Count(w => w.Value.AtNpcForLackOfFm);
-        var potions = session.UnpricedPotions ??
-                      (session.Record.PotionsUsed ?? []).Keys.Count(p => items.Prices.Get(p)?.NpcBuyPrice is null);
-        var without = string.Join(" and ", new[]
-        {
-            unpriced > 0 ? $"{unpriced} item{(unpriced == 1 ? "" : "s")}" : null,
-            potions > 0 ? $"{potions} potion{(potions == 1 ? "" : "s")}" : null,
-        }.OfType<string>());
-        return new[]
-        {
-            without.Length > 0 ? $"{without} without a price" : null,
-            atNpc > 0 ? $"{atNpc} at NPC (no FM price)" : null,
-        }.OfType<string>().ToArray();
-    }
-
     private static PictureDrops? DropsOf(PictureSession session, PictureItems items)
     {
-        // In the order of the Drops panel; what doesn't count towards profit (potions, when left out) is no best drop.
+        // In the order of the Drops panel; what doesn't count towards profit (potions, when left out) is no best drop. Only those
+        // with an icon: the picture shows no names.
         var drops = Named(session.Record)
-            .Select(d => (Item: d.Key, Count: d.Value, Worth: Worth(d.Key, d.Value, items)))
-            .Where(d => d.Worth.Counted)
+            .Select(d => (Item: d.Key, Count: d.Value, Worth: Worth(d.Key, d.Value, items), Icon: items.Icon(d.Key)))
+            .Where(d => d.Worth.Counted && d.Icon is not null)
             .OrderByDescending(d => d.Worth.Value.Amount ?? -1).ThenByDescending(d => d.Count).ThenBy(d => d.Item, StringComparer.OrdinalIgnoreCase)
             .ToList();
         if (drops.Count == 0) return null;
         var shown = drops.Take(MaxDrops).ToList();
         var priced = shown.Any(d => d.Worth.Value.Amount is not null);
         var more = drops.Count - shown.Count;
-        var unidentified = Unidentified(session.Record);
-        var rest = string.Join(" · ", new[]
-        {
-            more > 0 ? $"+ {more} more item{(more == 1 ? "" : "s")}" : null,
-            unidentified > 0 ? $"{DisplayText.Number(unidentified)} unidentified" : null,
-        }.OfType<string>());
-        return new PictureDrops(priced ? "Best drops" : "Drops", priced && !session.Running ? "at today's prices" : null,
-            shown.Select(d => new PictureDrop(d.Item, Detail(d.Count, d.Worth.Value), items.Icon(d.Item))).ToList(),
-            rest.Length > 0 ? rest : null);
+        return new PictureDrops(priced ? "Best drops" : "Drops",
+            shown.Select(d => new PictureDrop(d.Item, d.Count > 1 ? DisplayText.ItemCount(d.Count) + "x" : null, d.Icon!.Value)).ToList(),
+            more > 0 ? $"+ {more} more item{(more == 1 ? "" : "s")}" : null);
     }
-
-    private static string Detail(long count, ItemValue value) =>
-        $"{DisplayText.Number(count)}×" + (value.Amount is { } v ? $" · worth {DisplayText.Compact(v)}" + (value.AtNpcForLackOfFm ? " at NPC" : "") : "");
 
     private static (ItemValue Value, bool Counted) Worth(string item, long count, PictureItems items)
     {
@@ -259,7 +253,4 @@ public sealed record SessionPictureContent
     /// <summary>Drops with a real name. Older sessions listed what couldn't be read among them ("Ho?ny Mush").</summary>
     private static IEnumerable<KeyValuePair<string, long>> Named(SessionRecord r) =>
         (r.Drops ?? []).Where(d => d.Value > 0 && !d.Key.Contains('?') && !string.IsNullOrWhiteSpace(d.Key));
-
-    private static long Unidentified(SessionRecord r) =>
-        (r.Unidentified?.Values.Sum() ?? 0) + (r.Drops ?? []).Where(d => d.Key.Contains('?')).Sum(d => d.Value);
 }

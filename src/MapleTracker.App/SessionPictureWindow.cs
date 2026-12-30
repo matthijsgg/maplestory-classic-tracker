@@ -102,7 +102,7 @@ internal sealed class SessionPictureWindow : Window
         var has = SessionPictureContent.Available(session, _items);
         Choice("Character", has.Character, show.Character, v => show.Character = v);
         Choice("Name", has.CharacterName, show.CharacterName, v => show.CharacterName = v);
-        Choice("Map", has.Map, show.Map, v => show.Map = v);
+        Choice("Maps", has.Map, show.Map, v => show.Map = v);
         Choice("Profit", has.Profit, show.Profit, v => show.Profit = v);
         Choice("Mesos", has.Mesos, show.Mesos, v => show.Mesos = v);
         Choice("Drops", has.Drops, show.Drops, v => show.Drops = v);

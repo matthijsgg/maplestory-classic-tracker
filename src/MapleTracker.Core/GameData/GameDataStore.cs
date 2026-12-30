@@ -245,7 +245,9 @@ public sealed class GameDataStore
     /// <summary>
     /// The scenery behind the map a reading is of (<see cref="MapSceneLoader"/>); when it fits several maps of one name, the first's.
     /// Null for a map not in the data, and until it has loaded (asked for now: a minute or two the first time, as the requests are
-    /// paced; from the cache after that). Only asked for when a session picture shows the map.
+    /// paced; from the cache after that). Only asked for when a session picture shows the map. When the map's own background doesn't
+    /// fill a wide picture (<see cref="MapScene.WideView"/>), it is shown first and then swapped for the background of the nearest
+    /// map that does (<see cref="BackdropAsync"/>), under the map's own ground.
     /// </summary>
     public MapScene? SceneFor(string reading)
     {
@@ -262,6 +264,11 @@ public sealed class GameDataStore
                     _scenes[map.Id] = loaded;
                     _sceneFailedAt.TryRemove(map.Id, out _);
                     Updated?.Invoke();
+                    if (loaded.FilledWidth() < MapScene.WideView && await BackdropAsync(map.Id).ConfigureAwait(false) is { } backdrop)
+                    {
+                        _scenes[map.Id] = loaded with { Layers = backdrop.Layers, Ground = loaded.Ground ?? backdrop.Ground, LayersFrom = backdrop.MapId };
+                        Updated?.Invoke();
+                    }
                 }
                 else _sceneFailedAt[map.Id] = _time.GetUtcNow();
             }
@@ -274,6 +281,40 @@ public sealed class GameDataStore
                 _sceneLoading.TryRemove(map.Id, out _);
             }
         });
+        return null;
+    }
+
+    /// <summary>How many portals away a background is looked for (<see cref="BackdropAsync"/>).</summary>
+    public const int MaxBackdropSteps = 2;
+
+    /// <summary>How many maps' scenery is read at most looking for one (each can take a minute or so the first time).</summary>
+    public const int MaxBackdropMaps = 6;
+
+    /// <summary>
+    /// The scenery of the nearest map whose background fills a wide picture: the maps the map's portals lead to, in the order it
+    /// lists them, then theirs, up to <see cref="MaxBackdropSteps"/> portals away and <see cref="MaxBackdropMaps"/> maps. A dungeon's
+    /// narrow rooms mostly lead back to the open map they are reached from, which looks the same and is wide. Null when none does,
+    /// or the data can't be had now (asked again when the app runs next).
+    /// </summary>
+    private async Task<MapScene?> BackdropAsync(int mapId)
+    {
+        var seen = new HashSet<int> { mapId };
+        var ring = new List<int> { mapId };
+        var read = 0;
+        for (var step = 0; step < MaxBackdropSteps && ring.Count > 0; step++)
+        {
+            var next = new List<int>();
+            foreach (var from in ring)
+                if (await _client.GetAsync(Version, $"map/{from}").ConfigureAwait(false) is { } json)
+                    next.AddRange(GameDataJson.MapExits(json).Where(seen.Add));
+            foreach (var id in next)
+            {
+                if (++read > MaxBackdropMaps) return null;
+                if (await MapSceneLoader.LoadAsync(_client, Version, id).ConfigureAwait(false) is not { } scene) return null;
+                if (scene.FilledWidth() >= MapScene.WideView) return scene;
+            }
+            ring = next;
+        }
         return null;
     }
 
