@@ -23,7 +23,8 @@ internal static class SharingText
     [
         "per map and 10 minutes of play: kills per monster, the items and mesos picked up, solo or in a party, an EXP event",
         "per map you played: minutes, EXP, kills, mesos, the items' NPC value and what potions cost",
-        "your level as a band of 5 (35 means 35–39), the day (never the time), and the MapleTracker and game data versions",
+        "your class (Fighter, say) and your level as a band of 5 (35 means 35–39)",
+        "the day (never the time), and the MapleTracker and game data versions",
         "a random id made for this, and a secret only this PC has, so only you can add to it or delete it",
     ];
 
@@ -36,9 +37,9 @@ internal static class SharingText
     public const string Use =
         "Everyone's counts are added up into drop rates per monster and the best maps to train at by level, for everyone to see.";
 
-    /// <summary>" 2 stretches left out: map not recognised." (with a leading space), or empty.</summary>
+    /// <summary>"2 stretches left out: map not recognised." on a line of its own (a line break first), or empty.</summary>
     public static string LeftOut(PoolPreview preview) =>
-        PoolSharing.LeftOut(preview.StretchesLeftOut, preview.MapsLeftOut) is { Length: > 0 } text ? $" {text}." : "";
+        PoolSharing.LeftOut(preview.StretchesLeftOut, preview.MapsLeftOut) is { Length: > 0 } text ? $"\n{text}." : "";
 
     /// <summary>The bodies, indented, one after the other: what the preview box shows.</summary>
     public static string Preview(IReadOnlyList<byte[]> bodies)
@@ -54,12 +55,13 @@ internal static class SharingText
         return text.ToString();
     }
 
+    /// <summary>"Class: Fighter. One upload, 3.1 KB (624 bytes compressed, as sent)."</summary>
     public static string Size(IReadOnlyList<byte[]> bodies)
     {
         var raw = bodies.Sum(b => b.Length);
         var gzip = bodies.Sum(PoolUpload.GzipLengthOf);
         var count = bodies.Count == 1 ? "One upload" : $"{bodies.Count} uploads";
-        return $"{count}: {Kb(raw)} ({Kb(gzip)} as sent, compressed). {Jobs(bodies)}";
+        return $"{Jobs(bodies)} {count}, {Kb(raw)} ({Kb(gzip)} compressed, as sent).".TrimStart();
     }
 
     /// <summary>The class the bodies go with ("job" in each), in words.</summary>
@@ -231,7 +233,7 @@ internal sealed partial class SettingsWindow
                 ? "The game data is still loading; what your last session would send shows once it has. Switched on, it is sent then."
                 : bodies.Count == 0
                 ? "Your last session has nothing to send (or was already sent). Switched on, your next session is sent after it's saved."
-                : "Switching on sends your last session, as below. " + SharingText.Size(bodies)) + SharingText.LeftOut(_poolPreview);
+                : "Switching on sends your last session, as below.\n" + SharingText.Size(bodies)) + SharingText.LeftOut(_poolPreview);
         }
         var text = bodies.Count == 0 ? "" : SharingText.Preview(bodies);
         if (_poolPreviewBox.Text != text) _poolPreviewBox.Text = text;

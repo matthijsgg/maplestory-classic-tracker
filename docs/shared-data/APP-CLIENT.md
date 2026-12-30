@@ -122,7 +122,15 @@ The download, checked on 2026-12-30 (a console over `SharedTotals`, Debug, the W
 both files 200 on the first run (35 monsters, 305 training rows), nothing sent on a second run the same day, both 304 a
 pretended day later; `Compare("Dangerous Croko I", 42, "fighter")` gave the warriors' 142K, "Swamp: Dangerous Croko I" at 47
 as a magician fell back to all classes; the vocabulary for that map's four monsters grew from 66 to 76 names. The same
-console built Release sent nothing and read no cache. The app's windows were not seen.
+console built Release sent nothing and read no cache.
+
+## Seeing the windows
+
+`tools/MapleTracker.UiShots` draws the Sharing tab (not live, off, on), the one-time question, the Maps tab's "You vs
+everyone" line and drop rates with the Everyone column, and the characters' jobs, with made-up data, as PNG files:
+`dotnet run --project tools/MapleTracker.UiShots -- <folder>`. See its README. Looked at on 2026-12-30: the drop rates'
+Everyone column was cut off at the window's first width (now "You" and "Everyone" side by side, both "1 in 3.6"), and
+"What is sent" didn't mention the class.
 
 ## Known gaps
 

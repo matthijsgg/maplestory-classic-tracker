@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Builds MapleTracker's windows with fake data and saves them as PNG files: README.md. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <!-- The app uses WinForms too (the tray icon); its types must resolve here. -->
+    <UseWindowsForms>true</UseWindowsForms>
+    <!-- WPF and WinForms both define Application, MessageBox, etc.: usings are explicit, as in the app. -->
+    <ImplicitUsings>disable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <NoWarn>$(NoWarn);WFO0003</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\MapleTracker.App\MapleTracker.App.csproj" />
+    <ProjectReference Include="..\..\src\MapleTracker.Core\MapleTracker.Core.csproj" />
+    <ProjectReference Include="..\..\src\MapleTracker.Vision\MapleTracker.Vision.csproj" />
+  </ItemGroup>
+
+</Project>

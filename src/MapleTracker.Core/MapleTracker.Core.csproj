@@ -18,6 +18,8 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="MapleTracker.Core.Tests" />
+    <!-- The UI render harness: a fake PoolClient (its internal constructor takes a handler). -->
+    <InternalsVisibleTo Include="MapleTracker.UiShots" />
   </ItemGroup>
 
 </Project>

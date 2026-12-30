@@ -13,5 +13,6 @@
     <Project Path="tools/FakeGame/FakeGame.csproj" />
     <Project Path="tools/MapleTracker.Aggregate/MapleTracker.Aggregate.csproj" />
     <Project Path="tools/MapleTracker.Calibrate/MapleTracker.Calibrate.csproj" />
+    <Project Path="tools/MapleTracker.UiShots/MapleTracker.UiShots.csproj" />
   </Folder>
 </Solution>

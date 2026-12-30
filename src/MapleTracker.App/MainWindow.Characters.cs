@@ -65,7 +65,7 @@ internal sealed partial class SettingsWindow
         private readonly Image _picture = new() { Stretch = Stretch.Fill, VerticalAlignment = VerticalAlignment.Bottom };
         private readonly Border _frame;
         private readonly TextBlock _status = new() { TextWrapping = TextWrapping.Wrap, Foreground = Palette.TextDim, Margin = new Thickness(0, 6, 0, 8) };
-        private readonly TextBox _name = new() { Width = 180, MaxLength = 13 };
+        private readonly TextBox _name = new() { Width = 180, MaxLength = 13, HorizontalAlignment = HorizontalAlignment.Left };
         private readonly TextBlock _job = new() { Margin = new Thickness(0, 6, 0, 0) };
         private readonly Button _again = new() { Content = "Take again", Margin = new Thickness(0, 0, 8, 0) };
         private string _shownName = "";

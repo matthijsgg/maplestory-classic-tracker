@@ -32,8 +32,10 @@ internal sealed partial class SettingsWindow
 
     private UIElement DropRatesCard()
     {
+        // Item, Drops, Rate, Likely range, 1 in (yours), Everyone: they fit the card at the window's first width (860). Everyone's
+        // column takes no room without everyone's totals (ShowDropRates).
         _dropTable.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star), MinWidth = 140 });
-        foreach (var w in new[] { 70, 70, 70, 120, 110 })
+        foreach (var w in new[] { 56, 52, 104, 76, EveryoneWidth })
             _dropTable.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(w) });
         _dropMonster.SelectionChanged += (_, _) =>
         {
@@ -132,8 +134,10 @@ internal sealed partial class SettingsWindow
                 notes.Add("No drops of this monster picked up yet.");
             else
             {
-                AddRow(_dropTable, Header("Item"), Header("Drops", right: true), Header("Rate", right: true), Header("1 in", right: true),
-                    Header("Likely range", right: true), Header(everyone is null ? "" : "Everyone", right: true));
+                // With everyone's column, yours is "You" and both read "1 in 3.6", as the website writes rates, side by side.
+                _dropTable.ColumnDefinitions[^1].Width = new GridLength(everyone is null ? 0 : EveryoneWidth);
+                AddRow(_dropTable, Header("Item"), Header("Drops", right: true), Header("Rate", right: true), Header("Likely range", right: true),
+                    Header(everyone is null ? "1 in" : "You", right: true), Header(everyone is null ? "" : "Everyone", right: true));
                 foreach (var d in monster.Drops)
                 {
                     var name = new TextBlock
@@ -142,8 +146,9 @@ internal sealed partial class SettingsWindow
                         VerticalAlignment = VerticalAlignment.Center, ToolTip = d.Item,
                     };
                     AddRow(_dropTable, name, Cell(Count(d.Drops)), Cell(Percent(d.Rate), bold: true),
-                        Cell(d.Rate > 0 ? OneIn(d.Rate) : "–"),
-                        Cell($"{Percent(d.Low)} – {Percent(d.High)}"), EveryoneCell(everyone, everyone?.Drop(d.Item)));
+                        Cell($"{Percent(d.Low)} – {Percent(d.High)}"),
+                        Cell(d.Rate <= 0 ? "–" : everyone is null ? OneIn(d.Rate) : "1 in " + OneIn(d.Rate)),
+                        EveryoneCell(everyone, everyone?.Drop(d.Item)));
                 }
                 foreach (var e in others)
                     AddRow(_dropTable, new TextBlock
@@ -151,7 +156,7 @@ internal sealed partial class SettingsWindow
                             Text = e.Item, Foreground = Palette.TextDim, TextTrimming = TextTrimming.CharacterEllipsis,
                             VerticalAlignment = VerticalAlignment.Center, ToolTip = $"{e.Item}: you haven't picked it up from this monster yet",
                         },
-                        Cell("–"), Cell("–"), Cell("–"), Cell(""), EveryoneCell(everyone, e));
+                        Cell("–"), Cell("–"), Cell(""), Cell("–"), EveryoneCell(everyone, e));
             }
             if (monster.Drops.Any(d => d.Shared))
                 notes.Add("≈ other monsters killed there may drop it too. The drops are divided by how the mix of kills differed " +
@@ -168,6 +173,8 @@ internal sealed partial class SettingsWindow
         _dropNotes.Text = string.Join("\n", notes);
         _dropNotes.Visibility = notes.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
     }
+
+    private const int EveryoneWidth = 84;
 
     private static string OneIn(double rate) => (1 / rate).ToString(rate > 0.1 ? "0.0" : "#,0", CultureInfo.InvariantCulture);
 
