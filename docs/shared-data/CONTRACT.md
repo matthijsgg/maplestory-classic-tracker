@@ -394,41 +394,44 @@ Until the aggregator writes real files, `web/public/data/v1/` holds a hand-made 
 
 ## 7. Jobs
 
-Keys and display names. **To be confirmed against the stat window** (the class reader's screenshots); unknown names from
-the reader map to `null`, never to a guess.
+Keys and the names as the status bar writes them (the line above the character's name, right of the level boxes). The class
+reader matches what it reads against **Name** and the **Also read as** spellings; text that matches none gives `null`, never
+a guess. Seen on real frames (2026-12-30): **Swordsman**, **Fighter**. The rest follow Classic-era naming and are to be
+confirmed as players reach them; the first-job names in particular (Archer/Bowman, Rogue/Thief) are uncertain, which is why
+both spellings are accepted.
 
-| Key | Name | Group | Tier |
-|---|---|---|---|
-| `beginner` | Beginner | — | 0 |
-| `warrior` | Warrior | warriors | 1 |
-| `fighter` | Fighter | warriors | 2 |
-| `page` | Page | warriors | 2 |
-| `spearman` | Spearman | warriors | 2 |
-| `crusader` | Crusader | warriors | 3 |
-| `white-knight` | White Knight | warriors | 3 |
-| `dragon-knight` | Dragon Knight | warriors | 3 |
-| `magician` | Magician | magicians | 1 |
-| `fp-wizard` | Wizard (Fire, Poison) | magicians | 2 |
-| `il-wizard` | Wizard (Ice, Lightning) | magicians | 2 |
-| `cleric` | Cleric | magicians | 2 |
-| `fp-mage` | Mage (Fire, Poison) | magicians | 3 |
-| `il-mage` | Mage (Ice, Lightning) | magicians | 3 |
-| `priest` | Priest | magicians | 3 |
-| `bowman` | Bowman | bowmen | 1 |
-| `hunter` | Hunter | bowmen | 2 |
-| `crossbowman` | Crossbowman | bowmen | 2 |
-| `ranger` | Ranger | bowmen | 3 |
-| `sniper` | Sniper | bowmen | 3 |
-| `thief` | Thief | thieves | 1 |
-| `assassin` | Assassin | thieves | 2 |
-| `bandit` | Bandit | thieves | 2 |
-| `hermit` | Hermit | thieves | 3 |
-| `chief-bandit` | Chief Bandit | thieves | 3 |
-| `pirate` | Pirate | pirates | 1 |
-| `brawler` | Brawler | pirates | 2 |
-| `gunslinger` | Gunslinger | pirates | 2 |
-| `marauder` | Marauder | pirates | 3 |
-| `outlaw` | Outlaw | pirates | 3 |
+| Key | Name | Also read as | Group | Tier |
+|---|---|---|---|---|
+| `beginner` | Beginner | | — | 0 |
+| `swordsman` | Swordsman | Swordman, Warrior | warriors | 1 |
+| `fighter` | Fighter | | warriors | 2 |
+| `page` | Page | | warriors | 2 |
+| `spearman` | Spearman | | warriors | 2 |
+| `crusader` | Crusader | | warriors | 3 |
+| `white-knight` | White Knight | | warriors | 3 |
+| `dragon-knight` | Dragon Knight | | warriors | 3 |
+| `magician` | Magician | | magicians | 1 |
+| `fp-wizard` | Wizard (Fire,Poison) | Wizard (F/P) | magicians | 2 |
+| `il-wizard` | Wizard (Ice,Lightning) | Wizard (I/L) | magicians | 2 |
+| `cleric` | Cleric | | magicians | 2 |
+| `fp-mage` | Mage (Fire,Poison) | Mage (F/P) | magicians | 3 |
+| `il-mage` | Mage (Ice,Lightning) | Mage (I/L) | magicians | 3 |
+| `priest` | Priest | | magicians | 3 |
+| `archer` | Archer | Bowman | bowmen | 1 |
+| `hunter` | Hunter | | bowmen | 2 |
+| `crossbowman` | Crossbowman | | bowmen | 2 |
+| `ranger` | Ranger | | bowmen | 3 |
+| `sniper` | Sniper | | bowmen | 3 |
+| `rogue` | Rogue | Thief | thieves | 1 |
+| `assassin` | Assassin | | thieves | 2 |
+| `bandit` | Bandit | | thieves | 2 |
+| `hermit` | Hermit | | thieves | 3 |
+| `chief-bandit` | Chief Bandit | | thieves | 3 |
+| `pirate` | Pirate | | pirates | 1 |
+| `brawler` | Brawler | | pirates | 2 |
+| `gunslinger` | Gunslinger | | pirates | 2 |
+| `marauder` | Marauder | | pirates | 3 |
+| `outlaw` | Outlaw | | pirates | 3 |
 
 Groups: `warriors` Warriors, `magicians` Magicians, `bowmen` Bowmen, `thieves` Thieves, `pirates` Pirates. Pirates only if
 Classic World has them; the dummy data leaves them out.
