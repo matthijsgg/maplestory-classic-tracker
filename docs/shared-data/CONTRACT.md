@@ -428,7 +428,7 @@ the server's and the aggregator's tests can check them.
 ## 6. Website fixture
 
 A hand-made set following section 4 lives in `web/fixture/` (`data/v1/` and placeholder `img/`): ~8 maps, ~8 monsters,
-~20 items, levels 10–55 (55 with approximate EXP), 9 jobs. `npm run fixture` in `web/` writes it and copies it into
+~20 items, levels 10–55 (55 with approximate EXP), 9 jobs, with `expTable`, map `party` summaries and potion costs. `npm run fixture` in `web/` writes it and copies it into
 `web/public/`, which the site serves and git ignores: the aggregator's output (dummy or real, with maplestory.io art) goes
 there too and is never committed. A `.fixture` file marks the copied folders; the aggregator replaces such a folder whole.
 

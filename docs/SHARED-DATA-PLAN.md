@@ -57,15 +57,15 @@ data (monster level, HP and EXP, map spawns, NPC sell prices); "app" means only 
 
 ### Phase 2: needs more data or a second reader
 
-| Feature | Question | Data |
-|---|---|---|
-| **Leveling route** | "Which maps, in which order, from my level to 70, and how long?" Best map per level band, hours per level from the EXP table. | ours + EXP table |
-| **Meso farming** | "Where do I make the most mesos an hour (net of potions)?" Same table as training, sorted by profit. | ours + io (NPC prices) |
-| **Potion cost** | "How much do I burn on potions here?" Potion cost per hour by map and class. | ours |
-| **Party vs solo** | "Is it worth partying here?" EXP/h solo vs in a party, per map. | ours |
-| **Potion value** | "Which potion heals the most per meso?" HP/MP per meso at NPC prices. | io only |
-| **EXP per HP** | "Which monster at my level gives the most EXP for its HP?" Explains the training table; useful where we have little data. | io only |
-| **Event check** | "Is an EXP event on right now?" Share of today's uploads with a multiplier above 1. | ours |
+| Feature | Question | Data | Status |
+|---|---|---|---|
+| **Leveling route** | "Which maps, in which order, from my level to 70, and how long?" Best map per level band, hours per level from the EXP table. | ours + EXP table | **Built** 2026-12-30: `/route`, computed in the browser from `training.json` and `meta.expTable`. |
+| **Meso farming** | "Where do I make the most mesos an hour (net of potions)?" Same table as training, sorted by profit. | ours + io (NPC prices) | Built in phase 1 as the training table's "Rank by: Profit". |
+| **Potion cost** | "How much do I burn on potions here?" Potion cost per hour by map and class. | ours | **Built** 2026-12-30, small: on each map's facts line (lowest–highest over its levels) and in its table view; by class not shown. |
+| **Party vs solo** | "Is it worth partying here?" EXP/h solo vs in a party, per map. | ours | **Built** 2026-12-30, small: one line on the map page ("In a party: 1.4× the EXP an hour of solo here"). |
+| **Potion value** | "Which potion heals the most per meso?" HP/MP per meso at NPC prices. | io only | Not yet. |
+| **EXP per HP** | "Which monster at my level gives the most EXP for its HP?" Explains the training table; useful where we have little data. | io only | **Built** 2026-12-30: sort "EXP for its HP" and "Near my level (±5)" on `/monsters`. |
+| **Event check** | "Is an EXP event on right now?" Share of today's uploads with a multiplier above 1. | ours | Not yet. |
 
 ### In the app (uses the shared totals, adds what only the player has)
 
@@ -253,8 +253,8 @@ Readable first, then few things on a page.
    No pies, no 3-D, no dual axes. Colours follow the dataviz skill's palette and work in light and dark mode.
 8. **Fast**: initial download under 300 KB; works on a phone.
 
-Page list and layouts: section 2, Phase 1. Navigation: Training · Monsters · Items · About, with a search box for monsters,
-items and maps.
+Page list and layouts: section 2, Phase 1. Navigation: Training · Route · Monsters · Items · About, with a search box for
+monsters, items and maps.
 
 ---
 
@@ -284,7 +284,7 @@ once the local pipeline runs end to end.
 | 0 | This plan and the contract | done |
 | 1 | Layers A–E against the local stack and dummy data; end-to-end run | **done** 2026-12-30 (localhost) |
 | 2 | Deploy: Cloudflare account, Worker + D1 + site live, daily GitHub Action, `AllowedHosts` + README promise updated, release with opt-in | owner's Cloudflare account, decision on icons |
-| 3 | App downloads shared drop rates; leveling route, meso farming, potion pages | data volume |
+| 3 | App downloads shared drop rates; leveling route, meso farming, potion pages (route, party line, potion cost and EXP per HP built on localhost 2026-12-30) | data volume |
 | 4 | Archive to R2 and incremental export; review list for held installs; offer totals to leafline | data volume |
 
 ## 11. Risks
