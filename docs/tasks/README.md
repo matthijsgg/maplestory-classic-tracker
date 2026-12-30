@@ -15,6 +15,7 @@ One brief per agent. Each can be handed over on its own: "do docs/tasks/01-perce
 | S-C | Shared data: website (`web/`, Angular) | **done**; served by the local Worker with dummy data and real icons | none |
 | S-D | Shared data: app opt-in, preview, queue, upload, job stamped | **done** against the local Worker (Debug); the Sharing tab not yet seen on Windows | `Core/Network`, settings window |
 | S-E | Shared data: job reader (status bar, bound to the name in the same frame) | **done**; Swordsman/Fighter seen live, other jobs drawn only | `Vision/Readers`, `CharacterBook` |
+| S-F | Shared data: the app downloads the totals (drop names, rates beside yours, "You vs everyone") | **done** against the local Worker (Debug); the tabs not yet seen on Windows | `Core/Network`, `DropVocabulary`, Maps tab |
 | | Run it all locally: [shared-data/LOCAL-RUN.md](../shared-data/LOCAL-RUN.md), `tools/run-local.ps1` | | |
 | [07](07-session-picture.md) | Share a session as a picture | **done**; to be tried on Windows | |
 | [08](08-character-picture.md) | Recognise the player's character and save its picture | built; not yet seen collecting live in the game | |

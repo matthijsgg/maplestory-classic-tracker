@@ -33,7 +33,7 @@ internal sealed partial class SettingsWindow
     private UIElement DropRatesCard()
     {
         _dropTable.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star), MinWidth = 140 });
-        foreach (var w in new[] { 80, 80, 90, 130 })
+        foreach (var w in new[] { 70, 70, 70, 120, 110 })
             _dropTable.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(w) });
         _dropMonster.SelectionChanged += (_, _) =>
         {
@@ -44,7 +44,8 @@ internal sealed partial class SettingsWindow
         _dropFullLootOnly.Changed += _ => RefreshDropRates(force: true);
         return Card("Drop rates",
             "How often you picked up each item per kill. What you leave lying counts as not dropped, so true rates come only from " +
-            "play marked as picking up everything. Only kills outside a party count.",
+            "play marked as picking up everything. Only kills outside a party count. Everyone: the same from all players who share, " +
+            "once there is enough of it.",
             _fullLoot, Row("Count", _dropFullLootOnly), Row("Monster", _dropMonster), _dropTable, _dropNotes);
     }
 
@@ -121,33 +122,65 @@ internal sealed partial class SettingsWindow
                 ? "Nothing yet. Tick \"I'm picking up everything\" while you loot every drop."
                 : "Nothing yet. Rates start with the first kills made from this version on, once the game data names the monsters.");
         }
-        else if (monster.Drops.Count == 0)
-        {
-            notes.Add("No drops of this monster picked up yet.");
-        }
         else
         {
-            AddRow(_dropTable, Header("Item"), Header("Drops", right: true), Header("Rate", right: true), Header("1 in", right: true),
-                Header("Likely range", right: true));
-            foreach (var d in monster.Drops)
+            // Everyone's rate beside yours, when the shared totals have this monster (and items only others got, below yours).
+            var everyone = _host.Shared.DropRates?.Get(monster.Mob);
+            var others = everyone?.Drops.Where(e => e.Item != DropRates.Mesos && monster.Drops.All(d => !string.Equals(d.Item, e.Item, StringComparison.OrdinalIgnoreCase)))
+                .ToList() ?? [];
+            if (monster.Drops.Count == 0 && others.Count == 0)
+                notes.Add("No drops of this monster picked up yet.");
+            else
             {
-                var name = new TextBlock
+                AddRow(_dropTable, Header("Item"), Header("Drops", right: true), Header("Rate", right: true), Header("1 in", right: true),
+                    Header("Likely range", right: true), Header(everyone is null ? "" : "Everyone", right: true));
+                foreach (var d in monster.Drops)
                 {
-                    Text = d.Item + (d.Shared ? "  ≈" : ""), TextTrimming = TextTrimming.CharacterEllipsis,
-                    VerticalAlignment = VerticalAlignment.Center, ToolTip = d.Item,
-                };
-                AddRow(_dropTable, name, Cell(Count(d.Drops)), Cell(Percent(d.Rate), bold: true),
-                    Cell(d.Rate > 0 ? (1 / d.Rate).ToString(d.Rate > 0.1 ? "0.0" : "#,0", CultureInfo.InvariantCulture) : "–"),
-                    Cell($"{Percent(d.Low)} – {Percent(d.High)}"));
+                    var name = new TextBlock
+                    {
+                        Text = d.Item + (d.Shared ? "  ≈" : ""), TextTrimming = TextTrimming.CharacterEllipsis,
+                        VerticalAlignment = VerticalAlignment.Center, ToolTip = d.Item,
+                    };
+                    AddRow(_dropTable, name, Cell(Count(d.Drops)), Cell(Percent(d.Rate), bold: true),
+                        Cell(d.Rate > 0 ? OneIn(d.Rate) : "–"),
+                        Cell($"{Percent(d.Low)} – {Percent(d.High)}"), EveryoneCell(everyone, everyone?.Drop(d.Item)));
+                }
+                foreach (var e in others)
+                    AddRow(_dropTable, new TextBlock
+                        {
+                            Text = e.Item, Foreground = Palette.TextDim, TextTrimming = TextTrimming.CharacterEllipsis,
+                            VerticalAlignment = VerticalAlignment.Center, ToolTip = $"{e.Item}: you haven't picked it up from this monster yet",
+                        },
+                        Cell("–"), Cell("–"), Cell("–"), Cell(""), EveryoneCell(everyone, e));
             }
             if (monster.Drops.Any(d => d.Shared))
                 notes.Add("≈ other monsters killed there may drop it too. The drops are divided by how the mix of kills differed " +
                           "over time; a map where only one of them lives makes it sure.");
+            if (everyone is not null)
+            {
+                var who = everyone.Players is { } p ? $" by {p} players" : "";
+                notes.Add($"Everyone: {Count(everyone.Kills)} kills{who}, totals of {_host.Shared.DropRates!.GeneratedAt.ToLocalTime().ToString("d MMM", CultureInfo.InvariantCulture)}." +
+                          (everyone.FullLoot == false ? " ≈ these are of what was picked up: not enough play picking up everything yet." : ""));
+            }
         }
         if (result.PartyKills > 0) notes.Add($"{result.PartyKills:N0} kills made in a party (or where that couldn't be told) are left out.");
         if (result.UnclearKills > 0) notes.Add($"{result.UnclearKills:N0} kills are left out because too many around them couldn't be named.");
         _dropNotes.Text = string.Join("\n", notes);
         _dropNotes.Visibility = notes.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private static string OneIn(double rate) => (1 / rate).ToString(rate > 0.1 ? "0.0" : "#,0", CultureInfo.InvariantCulture);
+
+    /// <summary>"1 in 3.6", "≈" when the shared rates aren't from full-loot play only; the range on hover.</summary>
+    private static TextBlock EveryoneCell(Core.Sharing.Totals.SharedMonster? monster, Core.Sharing.Totals.SharedDrop? drop)
+    {
+        if (monster is null) return Cell("");
+        if (drop is null) return Cell("–");
+        var cell = Cell((monster.FullLoot == false ? "≈ " : "") + "1 in " + OneIn(drop.Rate));
+        cell.ToolTip = $"Everyone: most likely {Percent(drop.Low)} – {Percent(drop.High)}" +
+                       (drop.Low > 0 ? $" (1 in {OneIn(drop.High)} to 1 in {OneIn(drop.Low)})" : "") +
+                       (monster.Players is { } p ? $", {p} players" : "");
+        return cell;
     }
 
     private static string Count(double n) => n.ToString("#,0", CultureInfo.InvariantCulture);

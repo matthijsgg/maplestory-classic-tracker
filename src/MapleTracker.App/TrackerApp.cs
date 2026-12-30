@@ -45,6 +45,7 @@ internal sealed class TrackerApp : Application
     private DispatcherTimer? _fmTimer;
     private GatedHttpClient _http = null!;
     private PoolSharing _pool = null!;
+    private Core.Sharing.Totals.SharedTotals _shared = null!;
     private SharingQuestionWindow? _sharingQuestion;
     private UpdateClient _updates = null!;
     private DispatcherTimer? _updateTimer;
@@ -135,6 +136,10 @@ internal sealed class TrackerApp : Application
             saveSettings: () => Dispatcher.BeginInvoke(Save),
             jobOf: character => _characters?.Get(character)?.Job); // the book is safe from any thread; loaded just below
         _pool.Changed += () => Dispatcher.BeginInvoke(() => _mainWindow?.SharingChanged()); // sends finish on another thread
+        // Everyone's totals: needs no opt-in, but no host means no client, so nothing is asked or read (every Release build until live).
+        _shared = new Core.Sharing.Totals.SharedTotals(PoolClient.Create($"{AppInfo.Name}/{AppInfo.Version} (+{AppInfo.ProjectUrl})"),
+            Core.Sharing.Totals.SharedTotals.DefaultCacheDirectory);
+        _shared.Changed += () => Dispatcher.BeginInvoke(() => _mainWindow?.SharedTotalsChanged()); // downloads finish on another thread
         RemoveOldMeowDbCache();
         _updates = new UpdateClient(_settings.Updates, _http, AppInfo.Version,
             saveSettings: () => Dispatcher.BeginInvoke(Save));
@@ -252,7 +257,8 @@ internal sealed class TrackerApp : Application
             MapScene: map => _gameData?.SceneFor(map),
             MapSceneLoading: map => _gameData?.SceneLoading(map) == true,
             Pool: _pool,
-            ShareNow: () => _ = ShareSessionsAsync()));
+            ShareNow: () => _ = ShareSessionsAsync(),
+            Shared: _shared));
         _mainWindow.Closed += (_, _) =>
         {
             _mainWindowClosed = true;
@@ -415,7 +421,7 @@ internal sealed class TrackerApp : Application
         {
             if (_gameData is not { } data) return true;
             var map = _session?.MapName;
-            return data.Vocabulary.Expected(item, map, map is null ? null : data.MobsOnMap(map), _learned);
+            return data.Vocabulary.Expected(item, map, map is null ? null : data.MobsOnMap(map), _learned, _shared.DropRates);
         };
         engine.PickupRecordingStopped += r => Dispatcher.BeginInvoke(() => RecordingStopped(r));
         SetDiagnostics(_diagnostics);
@@ -435,8 +441,13 @@ internal sealed class TrackerApp : Application
         _ = LoadGameDataAsync();
         // Free Market prices: asks only when a new file is due (every 6 hours), so checking often costs nothing.
         _ = RefreshFreeMarketAsync(force: false);
-        _fmTimer = new DispatcherTimer(TimeSpan.FromMinutes(5), DispatcherPriority.Background,
-            (_, _) => _ = RefreshFreeMarketAsync(force: false), Dispatcher);
+        _ = RefreshSharedTotalsAsync();
+        // Both ask only when a file is due (prices every 6 hours, everyone's totals once a day), so checking often costs nothing.
+        _fmTimer = new DispatcherTimer(TimeSpan.FromMinutes(5), DispatcherPriority.Background, (_, _) =>
+        {
+            _ = RefreshFreeMarketAsync(force: false);
+            _ = RefreshSharedTotalsAsync();
+        }, Dispatcher);
         _fmTimer.Start();
     }
 
@@ -461,6 +472,29 @@ internal sealed class TrackerApp : Application
                     items = _cozy.Prices?.Items.Count,
                     updated = _cozy.Prices?.UpdatedAt,
                 });
+        }
+        catch (OperationCanceledException)
+        {
+        }
+    }
+
+    /// <summary>
+    /// Everyone's totals (drop-rates.json, training.json) when a day has passed since they were last checked; nothing without a
+    /// host. Shown through the totals' Changed event.
+    /// </summary>
+    private async Task RefreshSharedTotalsAsync()
+    {
+        if (!_shared.Available) return;
+        try
+        {
+            var result = await Task.Run(() => _shared.RefreshAsync(_cts.Token));
+            if (_diagnostics && result != Core.Sharing.Totals.SharedRefresh.NotNeeded)
+                AppendDiag(new
+                {
+                    at = DateTimeOffset.Now, sharedTotals = result.ToString(), problem = _shared.Problem,
+                    dropRates = _shared.DropRates?.GeneratedAt, training = _shared.Training?.GeneratedAt,
+                });
+            if (result != Core.Sharing.Totals.SharedRefresh.NotNeeded) _mainWindow?.SharedTotalsChanged();
         }
         catch (OperationCanceledException)
         {
@@ -746,6 +780,7 @@ internal sealed class TrackerApp : Application
             MobsForMap = map => _gameData?.MobsOnMap(map),
             CorrectMapName = map => _gameData?.CorrectMapName(map),
             Learned = _learned,
+            SharedDrops = () => _shared.DropRates,
         };
         // A stack sold or dropped (a big fall in a quick slot count) isn't use: say so in diag.log.
         session.PotionNotUsed += (item, gone) =>

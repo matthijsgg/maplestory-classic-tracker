@@ -47,7 +47,7 @@ public sealed class GameDataStore
         _mapsByKey = maps.GroupBy(m => MapNames.Key(m.Name)).ToDictionary(g => g.Key, g => g.ToList());
         DropNames = items.Where(i => i.CanDrop).Select(i => i.Name).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         DropNamesByTab = DropNamesByTabOf(items);
-        Vocabulary = new DropVocabulary(mobs.Select(m => m.Name), items);
+        Vocabulary = new DropVocabulary(mobs.Select(m => m.Name), items, build: version);
     }
 
     /// <summary>The names of the items that can drop, by the inventory tab they go to ("Equip", "Use", "Etc", "Setup").</summary>

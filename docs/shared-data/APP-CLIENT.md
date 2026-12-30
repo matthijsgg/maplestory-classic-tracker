@@ -1,23 +1,28 @@
 # Shared data: the app's side
 
-For developers. How the tracker builds, previews, queues and sends what it shares
-([../SHARED-DATA-PLAN.md](../SHARED-DATA-PLAN.md), sections 4 and 7; the shapes are in [CONTRACT.md](CONTRACT.md), section 1).
+For developers. How the tracker builds, previews, queues and sends what it shares, and downloads everyone's totals back
+([../SHARED-DATA-PLAN.md](../SHARED-DATA-PLAN.md), sections 4 and 7; the shapes are in [CONTRACT.md](CONTRACT.md), sections 1,
+4.2 and 4.8).
 
 **Status: not live.** `PoolEndpoint.Host` is `null`, so there is no client, the switch on the Sharing tab is disabled
-("Sharing isn't live yet") and nothing is built, queued or sent. The README's "It never uploads anything" still holds.
+("Sharing isn't live yet") and nothing is built, queued, sent or downloaded. The README's "It never uploads anything" still
+holds. In Debug builds `MAPLETRACKER_POOL_DEV` points both at a local Worker.
 
 ## Files
 
 | File | What |
 |---|---|
 | `Core/Network/PoolEndpoint.cs` | `Host` (the one host; `null` = not live). Debug builds only: `MAPLETRACKER_POOL_DEV` |
-| `Core/Network/PoolClient.cs` | The only code that can POST or DELETE: `POST /api/v1/contributions`, `DELETE /api/v1/installs/{id}`. HTTPS, gzip, 256 KB / 64 KB caps, 20 s timeout, no redirects, no cookies |
+| `Core/Network/PoolClient.cs` | The only code that can POST or DELETE: `POST /api/v1/contributions`, `DELETE /api/v1/installs/{id}`. HTTPS, gzip, 256 KB / 64 KB caps, 20 s timeout, no redirects, no cookies. Also the one GET of everyone's totals: `GET /data/v1/{drop-rates.json,training.json}` (`GetDataAsync`, nothing else), 8 MB cap, no secret |
 | `Core/Sharing/Pool/ContributionBuilder.cs` | `SessionRecord` → upload bodies, from an explicit field list |
 | `Core/Sharing/Pool/PoolUpload.cs` | One body: its bytes, serialized once; `Pretty()` for the preview |
 | `Core/Sharing/Pool/PoolQueue.cs` | Bodies waiting in `<data folder>/pool-queue/`, retries, `log.txt` |
 | `Core/Sharing/Pool/PoolSharing.cs` | Opt-in, preview, the one-time question, enqueue, send, delete |
 | `Core/Sharing/Pool/PoolSettings.cs` | `settings.json` → `Pool`: `Enabled`, `Asked`, `InstallId`, `ProtectedSecret`, `SessionKey`, `SentThrough` |
-| `App/MainWindow.Sharing.cs` | The Sharing tab |
+| `Core/Sharing/Totals/SharedTotals.cs` | Downloads and keeps everyone's totals: daily, ETag, cache, nothing without a host |
+| `Core/Sharing/Totals/SharedDropRates.cs` | `drop-rates.json`: per monster, its kills, players, `fullLoot` and drops; `StrongDropsOf` for the vocabulary |
+| `Core/Sharing/Totals/SharedTraining.cs` | `training.json`: `Compare(map, level, job)` for "You vs everyone" |
+| `App/MainWindow.Sharing.cs` | The Sharing tab (and its "Everyone's totals" card) |
 | `App/SharingQuestionWindow.cs` | The one-time question |
 | `App/ApiKeyProtection.cs` | `PoolSecret`: the install secret, DPAPI-encrypted like the Cozy Markets key |
 
@@ -53,6 +58,39 @@ For developers. How the tracker builds, previews, queues and sends what it share
   body at once; anything waiting 30 days is dropped. Why goes to `pool-queue/log.txt` (status and the server's `error`, never
   the secret). Switching off deletes the queue and cancels a send under way.
 
+## Downloading the totals
+
+**Decision (owner, 2026-12-30): downloading needs no opt-in.** Once a host exists every player gets everyone's totals;
+uploading stays opt-in. Until a real host exists it is Debug/localhost only (`MAPLETRACKER_POOL_DEV`), and a Release build
+with `PoolEndpoint.Host` null has no `PoolClient`, so `SharedTotals` asks nothing and doesn't even read its cache.
+
+The trade-off: a download is a GET of two public files that carries only the User-Agent (no install id, no secret, nothing
+about the player), like the update check, but the host does see the PC's IP address once a day. In return a player who
+doesn't share still gets better drop names and "You vs everyone", and the totals are CC BY public anyway. Requiring the
+opt-in would have hidden the benefit from most players and tied two different things (giving and taking) to one switch. The
+Sharing tab says that switching sharing off stops uploads only.
+
+- **What**: `drop-rates.json` (CONTRACT §4.8) and `training.json` (§4.2), through `PoolClient.GetDataAsync`: the pool's one
+  host, GET only, these two names only (`PoolClient.DataFiles`), `If-None-Match` with the copy's ETag, `Accept-Encoding`
+  gzip/br, redirects not followed, 8 MB cap. Not through `GatedHttpClient`.
+- **When**: at start, then the 5-minute timer that checks Cozy Markets asks `SharedTotals.RefreshAsync`, which only sends
+  when a file was last checked a day ago or more (usually a bodiless 304). A failure waits an hour.
+- **Kept**: `%LOCALAPPDATA%\maplestory-classic-tracker\cache\shared\{file}` with the host, ETag and check time. A copy from
+  another host (a local Worker) is never used with this one. An answer that isn't a totals file keeps the old copy.
+- **Better drop names** (`DropVocabulary.Expected` / `ExpectedNames`, `TrackerSession.SharedDrops`): for the monsters on the
+  current map, items everyone's totals have with at least 1,000 kills of the monster (`SharedDropRates.MinKillsToExpect`) and a
+  range not reaching 0 are expected there too, like learned drops, so uncertain readings may resolve to them. Only when the
+  file's `gameData` is the loaded build (`DropVocabulary.Build`), only names that build has, never mesos. They only widen what
+  an uncertain reading may be; a sure reading is never overruled, and the letters still decide between names.
+- **Drop rates tab**: an "Everyone" column ("1 in 3.6", "≈ 1 in 3.6" when the file says `fullLoot: false`, the 95% range and
+  player count on hover), rows for items only others got, and a line with the monster's kills, players and the totals' date.
+- **Maps tab**: one line above the list for the map you're on: "Everyone at level 35–39 as Fighter: 152K EXP/h (typical),
+  you: 140K", the 25–75% range and what it rests on in a tooltip. The job is the status bar character's
+  (`CharacterBook.CurrentJob`); without a row for it, its group ("as Warriors"), else "(all classes)". Solo rows only. Yours
+  is the Maps list's own EXP/h on that map in the same level band (10 minutes or more). Nothing when there is no row.
+- **Map names**: the minimap gives "Region: Map"; the totals name maps without the region, so `Compare` also tries the name
+  after it. (The aggregator checks upload map names against bare names: see "Known gaps".)
+
 ## Trying it against the local Worker (Debug builds only)
 
 1. Start the Worker (`server/`, layer A, branch `claude/pool-server`): `npm install`, copy `.dev.vars.example` to
@@ -72,11 +110,25 @@ Checked on 2026-12-30 against that Worker (a small console program over `PoolSha
 on opt-in, a 70-stretch session split in two, all three uploads accepted with nothing rejected, a resend counted as
 duplicates, a wrong secret answered 403, and "Delete what I shared" answered 204.
 
+The download, checked on 2026-12-30 (a console over `SharedTotals`, Debug, the Worker seeded with dummy data on port 8790):
+both files 200 on the first run (35 monsters, 305 training rows), nothing sent on a second run the same day, both 304 a
+pretended day later; `Compare("Dangerous Croko I", 42, "fighter")` gave the warriors' 142K, "Swamp: Dangerous Croko I" at 47
+as a magician fell back to all classes; the vocabulary for that map's four monsters grew from 66 to 76 names. The same
+console built Release sent nothing and read no cache. The app's windows were not seen.
+
+## Known gaps
+
+- The minimap's map names carry their region ("Swamp: Dangerous Croko I") and the app uploads them so, while the aggregator
+  only knows bare names (`GameIndex.IsMap`), so a real upload's maps would be counted as unknown. One of the two must strip
+  the region (the app's lookup already accepts both).
+
 ## At deploy (phase 2)
 
 1. `PoolEndpoint.Host` = the Worker's host (e.g. `mapletracker.<account>.workers.dev`).
-2. `AllowedHosts`: add the same host with path `/data/v1/` for the GET of `drop-rates.json` (POST/DELETE never go through
-   `GatedHttpClient`). The test `A_host_comes_only_with_the_allowlist_and_a_new_promise` fails until this and step 3 are done.
+2. `AllowedHosts`: add the same host (the list of every host the program may contact; the totals' GET goes through
+   `PoolClient`, not `GatedHttpClient`, so its path there may stay `/data/v1/`). The test
+   `A_host_comes_only_with_the_allowlist_and_a_new_promise` fails until this and step 3 are done.
 3. README: replace "It never uploads anything" with the new promise (off unless switched on; every byte shown first; nothing
-   about you), list the host, and describe `PoolClient` next to `GatedHttpClient`. The Privacy tab's "never uploads" line too.
+   about you; everyone's totals downloaded once a day without opt-in), list the host, and describe `PoolClient` next to
+   `GatedHttpClient`. The Privacy tab's "never uploads" line too.
 4. Release notes: say sharing exists and is off by default.
