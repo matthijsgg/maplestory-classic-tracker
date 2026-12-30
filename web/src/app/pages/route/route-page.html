@@ -95,7 +95,7 @@
               counted.
             }
           </p>
-          <app-route-bar [steps]="withData()" [names]="names()" [thinBelow]="thinPlayers" />
+          <app-route-bar [steps]="withData()" [names]="names()" [thinBelow]="thinPlayers()" />
         </div>
 
         <div class="table-wrap">
@@ -127,7 +127,7 @@
             <tbody>
               @for (s of r.steps; track s.from) {
                 @if (s.map; as m) {
-                  <tr [class.thin]="s.playersLow < thinPlayers">
+                  <tr [class.thin]="s.playersLow < thinPlayers()">
                     <td class="lv"><app-lv [level]="levels(s)" /></td>
                     <td class="name">
                       <a [routerLink]="['/maps', m]">{{ mapName(m) }}</a>
@@ -157,7 +157,7 @@
                     <td colspan="3">
                       <app-not-enough [inline]="true" />
                       <span class="sub"
-                        >No map has 3 players on 2 days at these levels{{
+                        >{{ gapText() }}{{
                           q.party === 'party' ? ' in a party' : ''
                         }}; not counted in the time.</span
                       >
@@ -170,8 +170,7 @@
         </div>
         <p class="small muted after">
           Time: the EXP each level needs ÷ the map's EXP an hour for a typical player (the median),
-          events left out; walking, shopping and deaths are not in it. Grey: fewer than
-          {{ thinPlayers }} players.
+          events left out; walking, shopping and deaths are not in it.{{ thinNote() }}
         </p>
         @if (anyFallback()) {
           <p class="small muted after">

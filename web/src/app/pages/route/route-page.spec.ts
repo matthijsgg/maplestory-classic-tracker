@@ -108,4 +108,17 @@ describe('RoutePage', () => {
     expect(el.textContent).toContain('no EXP table');
     expect(el.querySelector('table')).toBeNull();
   });
+
+  it('words gaps and grey rows by the standard rules', async () => {
+    const { el } = await open('/route?from=35&to=50');
+    expect(el.querySelector('tbody tr.gap')?.textContent).toContain('Fewer than 3 players have shared these levels');
+    expect(el.querySelector('.after')?.textContent).toContain('Grey: fewer than 5 players.');
+  });
+
+  it('words them for a small pool too', async () => {
+    current = { ...meta, profile: 'small', minPlayers: 1, minDays: 1, thinPlayers: 2 };
+    const small = await open('/route?from=35&to=50');
+    expect(small.el.querySelector('tbody tr.gap')?.textContent).toContain('Nobody has shared these levels yet');
+    expect(small.el.querySelector('.after')?.textContent).toContain('Grey: one player only.');
+  });
 });

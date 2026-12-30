@@ -6,7 +6,8 @@ import { approx, compact } from '../../data/format';
 import { urlQuery } from '../../data/url-state';
 import { Lv } from '../../shared/lv';
 import { NotEnough } from '../../shared/not-enough';
-import { classOptions, jobLabel, jobPhrase, THIN_PLAYERS } from '../training/training.logic';
+import { classOptions, jobLabel, jobPhrase } from '../training/training.logic';
+import { limitsOf, thinKey, tooFew } from '../../data/limits';
 import { RouteBar } from './route-bar';
 import {
   MIN_LEVEL,
@@ -88,7 +89,15 @@ export default class RoutePage {
     return out;
   });
 
-  protected readonly thinPlayers = THIN_PLAYERS;
+  protected readonly limits = computed(() => limitsOf(this.meta.value()));
+  protected readonly thinPlayers = computed(() => this.limits().thinPlayers);
+  /** "Grey: fewer than 5 players." for the note under the table; empty when nothing greys. */
+  protected readonly thinNote = computed(() => {
+    const k = thinKey(this.limits());
+    return k ? ` ${k[0].toUpperCase()}${k.slice(1)}.` : '';
+  });
+  /** A level range without a usable map: "Fewer than 3 players have shared these levels, or only on one day". */
+  protected readonly gapText = computed(() => tooFew(this.limits(), 'shared these levels'));
   protected readonly duration = duration;
   protected readonly levels = stepLevels;
 
