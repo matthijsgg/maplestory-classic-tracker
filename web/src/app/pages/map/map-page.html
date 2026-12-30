@@ -50,7 +50,7 @@
                 <td><app-lv [level]="f.levelBand(b.levelBand)" /></td>
                 @if (b.expPerHour; as e) {
                   <td class="num">{{ f.approx(f.compact(e.median), b.expApproximate) }}</td>
-                  <td class="num">{{ f.spreadRange(e) }}</td>
+                  <td class="num">{{ b.players > 1 ? f.spreadRange(e) : 'one player' }}</td>
                 } @else {
                   <td class="num" colspan="2"><app-not-enough [inline]="true" /></td>
                 }

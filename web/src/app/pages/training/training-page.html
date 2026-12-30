@@ -10,7 +10,9 @@
   }
 </div>
 
-@if (meta.error() || training.error()) {
+@if (nothingYet(meta.error())) {
+  <app-not-enough [what]="nothingYetText" />
+} @else if (meta.error() || training.error()) {
   <p class="note">The data files could not be loaded. Try again later.</p>
 } @else if (q(); as q) {
   <form class="filters" (submit)="$event.preventDefault()" aria-label="Filters">
@@ -97,11 +99,11 @@
                         [high]="s.high"
                         [max]="max()"
                         [thin]="thin(r)"
-                        [label]="rankedText(r, s.median) + ' an hour; middle half ' + spreadRange(s)"
+                        [label]="rankedText(r, s.median) + ' an hour; ' + (r.players > 1 ? 'middle half ' + spreadRange(s) : 'one player')"
                       />
                       <span class="val num">
                         {{ rankedText(r, s.median) }}
-                        <span class="sub">{{ spreadRange(s) }}</span>
+                        <span class="sub">{{ r.players > 1 ? spreadRange(s) : 'one player' }}</span>
                       </span>
                     </div>
                   } @else {

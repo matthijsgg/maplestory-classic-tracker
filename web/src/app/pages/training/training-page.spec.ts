@@ -1,19 +1,29 @@
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
-import { DataService } from '../../data/data.service';
+import { DataService, NotFoundError } from '../../data/data.service';
 import { meta, training } from '../../testing/sample';
 import TrainingPage from './training-page';
 
 describe('TrainingPage', () => {
-  let metaNow: typeof meta = meta;
+  /** Null: no meta.json at all (a pool before its first upload). */
+  let metaNow: typeof meta | null = meta;
 
   beforeEach(() => {
     metaNow = meta;
     TestBed.configureTestingModule({
       providers: [
         provideRouter([{ path: '', component: TrainingPage }]),
-        { provide: DataService, useValue: { meta: async () => metaNow, training: async () => training } },
+        {
+          provide: DataService,
+          useValue: {
+            meta: async () => {
+              if (metaNow === null) throw new NotFoundError('meta.json');
+              return metaNow;
+            },
+            training: async () => training,
+          },
+        },
       ],
     });
   });
@@ -82,5 +92,12 @@ describe('TrainingPage', () => {
     expect(el.textContent).toContain('grey: one player only');
     expect(el.textContent).toContain("Every map someone shared shows, even one player's.");
     expect([...el.querySelectorAll('tbody tr')].filter((r) => r.classList.contains('thin'))).toEqual([]);
+  });
+
+  it('says nobody has shared anything yet when there are no data files, not that loading failed', async () => {
+    metaNow = null;
+    const el = await open('/');
+    expect(el.textContent).toContain('Nobody has shared anything yet');
+    expect(el.textContent).not.toContain('could not be loaded');
   });
 });

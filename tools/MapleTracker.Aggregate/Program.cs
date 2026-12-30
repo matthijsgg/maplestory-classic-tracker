@@ -194,7 +194,17 @@ namespace MapleTracker.Aggregate
             {
                 return Fail("run needs --from-contributions, --from-file or --from.");
             }
-            if (lines.Count == 0) return Fail("No records.");
+            if (lines.Count == 0)
+            {
+                // A new pool before its first upload: not an error. Nothing is written, and the website says
+                // "Nobody has shared anything yet" (no meta.json).
+                if (o.Has("from"))
+                {
+                    Console.WriteLine("No records on the server yet: nothing written.");
+                    return 0;
+                }
+                return Fail("No records.");
+            }
 
             var cacheRoot = o.Get("game-data") ?? GameDataClient.DefaultCacheRoot;
             var build = lines.Select(l => l.GameData).Distinct().MaxBy(v => new Version(v.Contains('.') ? v : v + ".0"))!;

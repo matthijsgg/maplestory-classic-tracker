@@ -1,7 +1,7 @@
 import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { load } from '../../data/load';
-import { DataService } from '../../data/data.service';
+import { DataService, NOTHING_YET, nothingYet } from '../../data/data.service';
 import { RestsOn } from '../../shared/rests-on';
 import { compact, oneIn, whole } from '../../data/format';
 import { urlQuery } from '../../data/url-state';
@@ -69,6 +69,8 @@ import { NotEnough } from '../../shared/not-enough';
       } @else {
         <app-not-enough [what]="'No monster called “' + query() + '” has enough data yet.'" />
       }
+    } @else if (nothingYet(list.error())) {
+      <app-not-enough [what]="nothingYetText" />
     } @else if (list.error()) {
       <p class="note">The monster list could not be loaded. Try again later.</p>
     }
@@ -81,6 +83,8 @@ import { NotEnough } from '../../shared/not-enough';
 })
 export default class MonstersPage {
   private readonly data = inject(DataService);
+  protected readonly nothingYet = nothingYet;
+  protected readonly nothingYetText = NOTHING_YET;
   private readonly url = urlQuery();
 
   protected readonly list = load(() => this.data.monsters());
