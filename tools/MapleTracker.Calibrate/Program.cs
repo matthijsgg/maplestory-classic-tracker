@@ -21,6 +21,8 @@ using MapleTracker.Vision.Readers;
 //       --sheet draws the bottom rows of those reads into numbered PNG pages, for writing truth.json;
 //       --draft-truth writes the replay's count as a draft truth.json (when there is none) to correct by hand;
 //       --write-baseline stores the current score in truth.json, which the replay test then holds it to.
+//   looks <recording folder>
+//       Whether a recording kept the looks between reads, how often they came and the longest gaps (see Looks.cs).
 //   lines [--save <file>] [--against <file>] [--sheets <prefix>]
 //       Reads the pickup log of every diag frame in samples/ as the tracker does and scores it against the
 //       frames' pickup-truth.json (see Lines.cs); --against lists the rows that read differently than a --save.
@@ -79,6 +81,7 @@ if (args[0] == "words") return await Words.RunAsync(args);
 if (args[0] == "words-show") return await Words.ShowAsync(args);
 if (args[0] == "items-fetch") return await ItemNames.FetchAsync();
 if (args[0] == "fade") return await Fade.RunAsync(args);
+if (args[0] == "looks") return Looks.Run(args);
 if (args[0] == "party-names") return await PartyNames.RunAsync(args);
 if (args[0] == "character-synth") return await CharacterSynth.RunAsync(args);
 

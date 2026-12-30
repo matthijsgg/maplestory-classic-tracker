@@ -69,7 +69,9 @@ when. Steps marked **needs the user** cannot be finished without them.
 
 - **Step 1 built, waiting for a recording.** Tray menu "Record pickup log (3 minutes)" →
   [PickupRecorder](../src/MapleTracker.Vision/Diagnostics/PickupRecording.cs) saves `NNNNN.png` + `reads.jsonl`
-  in `%APPDATA%\maplestory-classic-tracker\recordings\<start>\`. Replay: `PickupReplay` (same file), scored by
+  in `%APPDATA%\maplestory-classic-tracker\recordings\<start>\`. Since 2026-12-30 it also keeps every look at the
+  log between reads (about 10 a second): `looks/NNNNN.png` + `looks.jsonl`, for measuring how the log scrolls;
+  calibration tool `looks <folder>` shows how closely they follow each other. Replay: `PickupReplay` (same file), scored by
   [PickupScore](../src/MapleTracker.Core/Diagnostics/PickupScore.cs), test
   [PickupReplayTests](../tests/MapleTracker.Vision.Tests/PickupReplayTests.cs). Labelling: calibration tool
   `replay <folder> --list --sheet <prefix> --draft-truth`, then correct `truth.json` by hand and

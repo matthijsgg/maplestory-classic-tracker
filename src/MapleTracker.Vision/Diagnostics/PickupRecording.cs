@@ -29,13 +29,35 @@ public sealed record PickupRecord(
 public sealed record PickupRecordLine(int Row, string Text, bool Yellow = false);
 
 /// <summary>
+/// One look at the pickup log in a recording: looks.jsonl has one per line, every time the tracker copied the area to see
+/// whether it changed (about 10 a second), whether or not it then read it. For measuring how the log moves between reads.
+/// </summary>
+/// <param name="Image">The copy, relative to the recording folder: <c>looks/NNNNN.png</c>, or the read's own image.</param>
+/// <param name="Read">The read this look led to (<see cref="PickupRecord.Index"/>); null when it wasn't read.</param>
+public sealed record PickupLook(
+    int Index,
+    DateTimeOffset At,
+    int[] Area,
+    int FrameWidth,
+    int FrameHeight,
+    string Image,
+    int? Read = null,
+    bool? Blurred = null)
+{
+    public PixelRect AreaRect => new(Area[0], Area[1], Area[2], Area[3]);
+}
+
+/// <summary>
 /// Records every read of the pickup log (the crop that was read, and what was read and counted) into a
-/// folder, so the reading can be replayed and measured later (<see cref="PickupReplay"/>). Local files only.
+/// folder, so the reading can be replayed and measured later (<see cref="PickupReplay"/>), and every look at it in
+/// between (<see cref="PickupLook"/>). Local files only.
 /// Stops by itself after <paramref name="maxDuration"/> or <paramref name="maxBytes"/>.
 /// </summary>
-public sealed class PickupRecorder(string directory, DateTimeOffset startedAt, TimeSpan? maxDuration = null, long maxBytes = 200_000_000)
+public sealed class PickupRecorder(string directory, DateTimeOffset startedAt, TimeSpan? maxDuration = null, long maxBytes = 500_000_000)
 {
     public const string ReadsFile = "reads.jsonl";
+    public const string LooksFile = "looks.jsonl";
+    public const string LooksFolder = "looks";
     public const string TruthFile = "truth.json";
 
     private static readonly JsonSerializerOptions Json = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
@@ -44,6 +66,7 @@ public sealed class PickupRecorder(string directory, DateTimeOffset startedAt, T
 
     public string Directory { get; } = directory;
     public int Reads { get; private set; }
+    public int Looks { get; private set; }
     public bool Finished { get; private set; }
 
     /// <summary>Saves one read. Returns false once the recording is finished (time or size limit, or a write error).</summary>
@@ -64,12 +87,45 @@ public sealed class PickupRecorder(string directory, DateTimeOffset startedAt, T
             await File.AppendAllTextAsync(Path.Combine(Directory, ReadsFile), json);
             _bytes += new FileInfo(image).Length + json.Length;
             Reads++;
+            await AddLookEntryAsync(new PickupLook(Looks, at, record.Area, frameWidth, frameHeight, record.ImageName, record.Index, blurred));
             return true;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             return Stop();
         }
+    }
+
+    /// <summary>
+    /// Saves one look that wasn't read (a read is saved as a look by <see cref="AddAsync"/>). Returns false once the
+    /// recording is finished.
+    /// </summary>
+    public async Task<bool> AddLookAsync(DateTimeOffset at, PixelRect area, int frameWidth, int frameHeight, Frame crop, bool? blurred = null)
+    {
+        if (Finished) return false;
+        if (at - startedAt > _maxDuration || _bytes > maxBytes) return Stop();
+        try
+        {
+            var name = $"{LooksFolder}/{Looks:00000}.png";
+            var image = Path.Combine(Directory, LooksFolder, $"{Looks:00000}.png");
+            System.IO.Directory.CreateDirectory(Path.GetDirectoryName(image)!);
+            await crop.SavePngAsync(image);
+            _bytes += new FileInfo(image).Length;
+            await AddLookEntryAsync(new PickupLook(Looks, at, [area.X, area.Y, area.Width, area.Height], frameWidth, frameHeight, name, null, blurred));
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return Stop();
+        }
+    }
+
+    private async Task AddLookEntryAsync(PickupLook look)
+    {
+        var json = JsonSerializer.Serialize(look, Json) + Environment.NewLine;
+        await File.AppendAllTextAsync(Path.Combine(Directory, LooksFile), json);
+        _bytes += json.Length;
+        Looks++;
     }
 
     /// <summary>Past its time limit (also when no reads come in, e.g. while the game is in the background).</summary>
@@ -89,6 +145,15 @@ public sealed class PickupRecorder(string directory, DateTimeOffset startedAt, T
     public static IReadOnlyList<PickupRecord> LoadReads(string directory) =>
         File.ReadLines(Path.Combine(directory, ReadsFile)).Where(l => l.Trim().Length > 0)
             .Select(l => JsonSerializer.Deserialize<PickupRecord>(l, Json)!).ToList();
+
+    /// <summary>looks.jsonl; empty for recordings made before looks were kept.</summary>
+    public static IReadOnlyList<PickupLook> LoadLooks(string directory)
+    {
+        var path = Path.Combine(directory, LooksFile);
+        return File.Exists(path)
+            ? File.ReadLines(path).Where(l => l.Trim().Length > 0).Select(l => JsonSerializer.Deserialize<PickupLook>(l, Json)!).ToList()
+            : [];
+    }
 
     /// <summary>truth.json: the messages that really appeared, in order, as <see cref="PickupScore.Describe"/> writes them.</summary>
     public static IReadOnlyList<PickupEvent>? LoadTruth(string directory)

@@ -544,8 +544,8 @@ internal sealed class TrackerApp : Application
     }
 
     /// <summary>
-    /// Records every read of the pickup log into recordings\&lt;start time&gt; (tray menu), for replaying and
-    /// measuring the reading. Stops by itself after 3 minutes (or 200 MB). Local files only.
+    /// Records every read of the pickup log, and every look at it in between, into recordings\&lt;start time&gt;
+    /// (tray menu), for replaying and measuring the reading. Stops by itself after 3 minutes (or 500 MB). Local files only.
     /// </summary>
     private void SetRecording(bool on)
     {
@@ -570,7 +570,7 @@ internal sealed class TrackerApp : Application
     private void RecordingStopped(Vision.Diagnostics.PickupRecorder r)
     {
         if (!r.MarkReported()) return;
-        if (_diagnostics) AppendDiag(new { at = DateTimeOffset.Now, recording = r.Directory, state = "stopped", reads = r.Reads });
+        if (_diagnostics) AppendDiag(new { at = DateTimeOffset.Now, recording = r.Directory, state = "stopped", reads = r.Reads, looks = r.Looks });
         _tray.Notify("Pickup log recording stopped",
             r.Reads == 0 ? "Nothing was recorded: the pickup log wasn't read." : $"{r.Reads} reads saved in {r.Directory}");
     }

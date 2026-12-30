@@ -203,7 +203,8 @@ public sealed class TrackerEngine
     public volatile string? DiagnosticsDirectory;
 
     /// <summary>
-    /// While set, every read of the pickup log is saved (crop and result) for replaying later. The engine
+    /// While set, every read of the pickup log is saved (crop and result) for replaying later, and every look at it
+    /// in between (crop only). The engine
     /// clears it and raises <see cref="PickupRecordingStopped"/> when the recorder reaches its limit.
     /// </summary>
     public volatile PickupRecorder? PickupRecording;
@@ -326,7 +327,8 @@ public sealed class TrackerEngine
         IReadOnlyList<string> pickupsCountedText = [];
         int pickupsUnread = 0;
         var pickupArea = _pickups.SearchArea(w, h, _layout, now);
-        if (Copy(view, full, pickupArea) is { } pickupCopy && _pickupGate.ShouldRead(pickupCopy, now))
+        var pickupCopy = Copy(view, full, pickupArea);
+        if (pickupCopy is not null && _pickupGate.ShouldRead(pickupCopy, now))
         {
             var sw = Stopwatch.StartNew();
             var pickupLines = await _pickups.ReadAreaAsync(pickupCopy, pickupArea, w, h, now);
@@ -349,11 +351,12 @@ public sealed class TrackerEngine
 
             if (PickupRecording is { } recorder &&
                 !await recorder.AddAsync(now, pickupArea, w, h, pickupCopy, pickupLines, pickupsCounted, blurred: _stretch is not null))
-            {
-                if (ReferenceEquals(PickupRecording, recorder)) PickupRecording = null;
-                PickupRecordingStopped?.Invoke(recorder);
-            }
+                RecordingEnded(recorder);
         }
+        // A look that wasn't read: recorded too, to measure how the log moves between reads.
+        else if (pickupCopy is not null && PickupRecording is { } recorder &&
+                 !await recorder.AddLookAsync(now, pickupArea, w, h, pickupCopy, blurred: _stretch is not null))
+            RecordingEnded(recorder);
 
         // Minimap name.
         string? mapRead = null;
@@ -485,6 +488,12 @@ public sealed class TrackerEngine
     }
 
     /// <summary>A copy of one area of the game window: cut from the full copy if there is one, else copied on its own.</summary>
+    private void RecordingEnded(PickupRecorder recorder)
+    {
+        if (ReferenceEquals(PickupRecording, recorder)) PickupRecording = null;
+        PickupRecordingStopped?.Invoke(recorder);
+    }
+
     private static Frame? Copy(GameView view, Frame? full, PixelRect area)
     {
         if (area.IsEmpty) return null;
