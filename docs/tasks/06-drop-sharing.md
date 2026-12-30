@@ -1,6 +1,7 @@
 # 06: Sharing drop rates among players
 
-**Don't start before the owner has answered the questions at the end.**
+**Superseded (2026-12-30) by [../SHARED-DATA-PLAN.md](../SHARED-DATA-PLAN.md) and [../shared-data/CONTRACT.md](../shared-data/CONTRACT.md).**
+The owner answered: our own pool (Cloudflare Worker + D1), licence CC BY 4.0. The rules below still hold and are carried into the plan.
 
 Collecting is done (pull request #39): `Core/Tracking/DropLog.cs` makes `DropStretch` records (raw counts per map per ten minutes, saved as `dropData`
 in `sessions.jsonl`), and `DropRates.cs` works out rates from any number of them, one player's or many players'. Share those records; don't
