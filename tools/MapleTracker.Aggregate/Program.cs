@@ -20,9 +20,18 @@ namespace MapleTracker.Aggregate
               dummy --out <dir> [--installs 80] [--days 30] [--seed 1] [--end-day yyyy-mm-dd] [--maps 25]
                     [--game-data <cache root>] [--version <build>] [--offline] [--max-requests 50]
               seed  --to <url> --file <contributions.ndjson> [--allow-remote]
-              run   --out <dir> (--from <url> --token <t> [--page 5000] | --from-file <export.ndjson> | --from-contributions <file>)
+              run   --out <dir> (--from <url> [--page 5000] | --from-file <export.ndjson> | --from-contributions <file>)
                     [--private <dir>] [--img <dir>] [--no-icons] [--game-data <cache root>] [--offline] [--max-requests 1000]
+                    [--profile standard|small] [--min-players 3] [--min-days 2] [--thin-players 5] [--new-install-days 2]
+                    [--outliers on|off] [--cap on|off]
+              review [--held <held.json>] [--from <url>] [--release <install> | --hold <install> | --ban <install>]
+
+            The admin token for --from and review comes from the environment variable SHARED_DATA_ADMIN_TOKEN
+            (run also takes --token <t>, for a local Worker's dev-admin-token; review never does).
             """;
+
+        /// <summary>Where the admin token is read from, so it never has to be on a command line (shell history, process lists, CI logs).</summary>
+        public const string TokenVariable = "SHARED_DATA_ADMIN_TOKEN";
 
         public static async Task<int> MainAsync(string[] args)
         {
@@ -40,6 +49,7 @@ namespace MapleTracker.Aggregate
                     "dummy" => await DummyAsync(o),
                     "seed" => await SeedAsync(o),
                     "run" => await RunAsync(o),
+                    "review" => await Review.RunAsync(o, Console.Out, Environment.GetEnvironmentVariable(TokenVariable), null),
                     _ => Fail($"Unknown command '{args[0]}'.\n{Usage}"),
                 };
             }
@@ -178,7 +188,7 @@ namespace MapleTracker.Aggregate
             }
             else if (o.Get("from") is { } url)
             {
-                lines = await DownloadExportAsync(new Uri(url), o.Required("token"), o.Int("page", 5000));
+                lines = await DownloadExportAsync(new Uri(url), Token(o, Environment.GetEnvironmentVariable(TokenVariable)), o.Int("page", 5000));
             }
             else
             {
@@ -192,7 +202,9 @@ namespace MapleTracker.Aggregate
             var fetch = !o.Has("offline");
             var game = await GameIndex.LoadAsync(cacheRoot, build, fetch, o.Int("max-requests", 1000), http, Console.Error);
             if (game is null) return 1;
-            var output = new Aggregator(game).Run(lines);
+            var rules = Rules(o) with { GeneratedAt = DateTimeOffset.UtcNow };
+            Console.WriteLine($"Rules: {Describe(rules)}.");
+            var output = new Aggregator(game, rules).Run(lines);
 
             var privateDir = o.Get("private") ?? DefaultPrivate(outDir);
             Write(outDir, output, privateDir);
@@ -211,6 +223,53 @@ namespace MapleTracker.Aggregate
             Console.WriteLine($"Done in {watch.Elapsed.TotalSeconds:0.0} s ({game.Client.RequestsSent} requests to maplestory.io).");
             return 0;
         }
+
+        /// <summary>The admin token: <c>--token</c> when given (local dev), else the environment variable.</summary>
+        public static string Token(Options o, string? fromEnvironment) =>
+            o.Get("token") is { Length: > 0 } t ? t
+            : !string.IsNullOrWhiteSpace(fromEnvironment) ? fromEnvironment.Trim()
+            : throw new ArgumentException($"No admin token: set the environment variable {TokenVariable} (or --token for a local Worker).");
+
+        /// <summary>The rules of a run: <c>--profile</c> (standard by default), then single values on top (CONTRACT §4.9).</summary>
+        public static AggregateOptions Rules(Options o)
+        {
+            var profile = (o.Get("profile") ?? AggregateOptions.StandardProfile).Trim().ToLowerInvariant();
+            var rules = profile switch
+            {
+                AggregateOptions.StandardProfile => AggregateOptions.Standard,
+                AggregateOptions.SmallProfile => AggregateOptions.Small,
+                _ => throw new ArgumentException($"--profile must be {AggregateOptions.StandardProfile} or {AggregateOptions.SmallProfile}."),
+            };
+            var custom = rules with
+            {
+                MinPlayers = Positive(o, "min-players", rules.MinPlayers),
+                MinDays = Positive(o, "min-days", rules.MinDays),
+                ThinPlayers = Positive(o, "thin-players", rules.ThinPlayers),
+                NewInstallDays = Positive(o, "new-install-days", rules.NewInstallDays),
+                HoldOutliers = OnOff(o, "outliers", rules.HoldOutliers),
+                Cap = OnOff(o, "cap", rules.Cap),
+            };
+            return custom == rules ? rules : custom with { Profile = AggregateOptions.CustomProfile };
+        }
+
+        private static int Positive(Options o, string name, int fallback)
+        {
+            var n = o.Int(name, fallback);
+            return n >= 1 ? n : throw new ArgumentException($"--{name} must be 1 or more.");
+        }
+
+        private static bool OnOff(Options o, string name, bool fallback) => o.Get(name)?.Trim().ToLowerInvariant() switch
+        {
+            null => o.Has(name) ? throw new ArgumentException($"--{name} needs on or off.") : fallback,
+            "on" => true,
+            "off" => false,
+            _ => throw new ArgumentException($"--{name} needs on or off."),
+        };
+
+        public static string Describe(AggregateOptions r) =>
+            $"{r.Profile}: numbers need {r.MinPlayers} player(s) on {r.MinDays} day(s), thin below {r.ThinPlayers}, " +
+            $"installs count from upload day {r.NewInstallDays}, outliers {(r.HoldOutliers ? "held" : "listed only")}, " +
+            (r.Cap ? $"one install at most {r.MaxShare:0%} of a cell" : "no cap per install");
 
         /// <summary>
         /// Where the private lists and the icons go by default: beside the public data folder. For ".../data/v1" that is
@@ -259,7 +318,7 @@ namespace MapleTracker.Aggregate
             File.WriteAllText(Path.Combine(privateDir, "held.json"), JsonSerializer.Serialize(new
             {
                 generatedAt = DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ"), gameData = output.GameData,
-                held = output.Held.Select(h => new { install = h.Install, reasons = h.Reasons }),
+                held = output.Held.Select(h => new { install = h.Install, reasons = h.Reasons, leftOut = h.LeftOut }),
             }, indented));
             File.WriteAllText(Path.Combine(privateDir, "report.json"), JsonSerializer.Serialize(output.Report, indented));
         }

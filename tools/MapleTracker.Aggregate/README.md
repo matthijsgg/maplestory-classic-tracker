@@ -44,13 +44,18 @@ record day as `X-Dev-Received-Day` (read only by a Worker with `DEV_SEED=1` in `
 and installs get their real upload days, as `--from-contributions` assumes). Refuses any host but `localhost`/`127.0.0.1`
 unless `--allow-remote`. Prints records accepted, duplicates and rejected, and uploads refused by status.
 
-### `run --out <dir> (--from <url> --token <t> [--page 5000] | --from-file <export.ndjson> | --from-contributions <file>) [--private <dir>] [--img <dir>] [--no-icons] [--offline] [--max-requests 1000]`
+### `run --out <dir> (--from <url> [--page 5000] | --from-file <export.ndjson> | --from-contributions <file>) [--private <dir>] [--img <dir>] [--no-icons] [--offline] [--max-requests 1000] [rules]`
 
 Writes every file of CONTRACT §4 under `--out` (e.g. `web/public/data/v1`), compact JSON, for the newest game data build
 in the records.
 
-- `--from` pages through `/api/v1/admin/export`; `--from-file` reads export lines; `--from-contributions` applies the
-  server's rules locally (below), so it runs without a server.
+- `--from` pages through `/api/v1/admin/export` with the admin token from the environment variable
+  `SHARED_DATA_ADMIN_TOKEN` (or `--token <t>`, meant for a local Worker's `dev-admin-token`: a token on the command line
+  ends up in the shell's history); `--from-file` reads export lines; `--from-contributions` applies the server's rules
+  locally (below), so it runs without a server.
+- Rules (CONTRACT §4.9): `--profile standard` (the default) or `--profile small` (a pool of a few friends), and single
+  values on top: `--min-players`, `--min-days`, `--thin-players`, `--new-install-days`, `--outliers on|off`, `--cap on|off`.
+  The values used go into `meta.json` (`profile` is `custom` when single values changed a profile), and the run prints them.
 - `held.json` (held installs and why) and `report.json` (records used and left out, unknown names) go to `--private`:
   by default beside the data folder (for `…/data/v1` that is `…`), never inside it, and never in a `public` folder
   (for `web/public/data/v1` they go to `web/aggregate-private/`, which git ignores).
@@ -60,16 +65,39 @@ in the records.
   (fetched anyway for its NPC price); a monster's from `/api/MCW/{build}/mob/{id}/icon`. `--no-icons` skips them.
 - `--offline` asks maplestory.io nothing: missing details give `null` (level, HP, NPC price), missing icons are skipped.
 
+### `review [--held <held.json>] [--from <url>] [--release <install> | --hold <install> | --ban <install>]`
+
+The installs held for review, in plain lines: from `held.json` (default `web/aggregate-private/held.json`; the daily
+workflow keeps it as a private artifact, `gh run download -n held-installs`), each with its reasons and whether it was
+left out or, with `--outliers off`, only listed as a warning. With `--from <url>` it also lists, from the Worker, the
+installs set to `held` or `banned` and the server's status of each held one.
+
+`--ban <install>` sets the server status `banned` (its uploads get 403 and the aggregator leaves out what it sent),
+`--hold` sets `held` (stored, left out), `--release` sets `ok` again. All three call
+`POST /api/v1/admin/installs/{id}/status` on `--from`. The aggregator's own holds are tested afresh at every run: releasing
+doesn't make an outlier count; banning keeps it out for good.
+
+The admin token is read **only** from the environment variable `SHARED_DATA_ADMIN_TOKEN`, never from the command line.
+In PowerShell, for this window only, without it landing in the history:
+
+```powershell
+$env:SHARED_DATA_ADMIN_TOKEN = Read-Host -MaskInput 'Admin token'   # PowerShell 7; in Windows PowerShell 5.1: see DEPLOY.md
+dotnet run --project tools/MapleTracker.Aggregate -- review --held held.json --from https://<worker>.workers.dev
+Remove-Item Env:SHARED_DATA_ADMIN_TOKEN
+```
+
+`--from` must be `https://`, or `http://` to localhost (the token goes with every request).
+
 ## The rules (PLAN §5)
 
 | Rule | What the code does |
 |---|---|
 | One build | Only records of the newest game data build. |
-| New and blocked installs | Records of installs whose status isn't `ok`, or with uploads on only one day (`installDays` < 2), are left out. |
+| New and blocked installs | Records of installs whose status isn't `ok`, or with uploads on fewer than `--new-install-days` days (standard 2, small 1), are left out. |
 | Names | A record naming a map, monster (each part of "X or Y") or item the build doesn't have is left out; counted by name in `report.json`. |
 | EXP outlier | Solo, no-event map records per map and level band: a player with ≥ 0.5 h there whose EXP/h is over 3× the median of at least 3 others is held. |
 | Drop outlier | Rates from all solo, no-event stretches (capped); per player and item, the pickups expected from their own kills. Held when P(X ≥ seen) < 0.001 ÷ the items tested for that player (Bonferroni), and seen ≥ 2× expected. |
-| Held | Left out of everything, listed in `held.json`. |
+| Held | Left out of everything, listed in `held.json`. With `--outliers off`: listed in `held.json` with `leftOut: false`, and counted. The EXP test always needs 3 other players. |
 | 25% cap | An install counts for at most 25% of a cell's hours and of a monster's kills, of the total before the cap, but never less than an equal share (below 4 players 25% can't be reached). Hours: its records oldest first, the one crossing the cap in part. Kills: its stretches oldest first, kept while no monster in them goes over. |
 | Drop rates | `DropRates.Build` (expectation–maximisation where monsters share a map) over solo stretches with `expMultiplier` 1, no drop table (rates come from the data alone). Per monster: from full-loot stretches when those have 3 players and 2 days, else from all (`fullLoot: false`). A drop is shown with 3 players who picked it up on 2 days, and only when its 95% range doesn't reach 0 (on mixed maps the others may explain every one). |
 | EXP/h and the rest | Per cell (map × band × all/group/job × solo/party): each player's own rate (EXP ÷ hours under the cap), then median and 25th/75th percentiles across players, 3 figures. Records with `expMultiplier` ≠ 1 or null are left out of the rows. `expPerHour` includes approximate EXP (levels 57+); a row or `byLevel` entry gets `expApproximate: true` when more than half of its hours (after the cap) are approximate. Null with fewer than 3 players. Party `unknown` is in no row. |
