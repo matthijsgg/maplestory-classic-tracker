@@ -90,8 +90,8 @@ public sealed class TrackerEngine
     // trackers only accept a new value once it has been read twice.
     private readonly ChangeGate _statusGate, _pickupGate, _minimapGate, _inventoryGate, _quickSlotGate;
 
-    // Quick slot counts per slot ("r0c3"), confirmed when read the same twice; a slot whose icon changes starts
-    // over. For diag.log; potion use is counted per item, by the session, once a slot's item is named by its icon.
+    // Quick slot counts per item once a slot's item is named by its icon, per slot ("r0c3") before; confirmed when read the
+    // same twice, and a slot not named whose icon changes starts over. For diag.log; the session counts potion use.
     private readonly ConsumableTracker _slotCounts = new();
     private readonly Dictionary<string, int> _slotIcons = new();
     private readonly Dictionary<string, SlotName> _slotNames = new();
@@ -183,8 +183,7 @@ public sealed class TrackerEngine
             readAgainAfterChange: true);
         _inventoryGate = new ChangeGate("inventory mesos", _checkEvery, TimeSpan.FromSeconds(5), threshold: 3,
             readAgainAfterChange: true);
-        _quickSlotGate = new ChangeGate("quick slots", TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(10), threshold: 3,
-            readAgainAfterChange: true);
+        _quickSlotGate = QuickSlotGate(_checkEvery);
     }
 
     public event Action<EngineStatus>? StatusChanged;
@@ -444,6 +443,17 @@ public sealed class TrackerEngine
     }
 
     /// <summary>
+    /// When to read the quick slots: at every check that sees them change, and once more right after. On controller the
+    /// potions are on a page that only shows while a shoulder button is held, often for less than a second, and a count
+    /// only counts once read the same twice (<see cref="ConsumableTracker"/>). With at most one read a second (before
+    /// 2026-12-30) the area changed so often that nearly every second was read already (4–5 reads every 5 seconds), so a
+    /// page shown that briefly was read once at best: in a 46-minute session with 84 Meat and 113 Lemons used, not one
+    /// count was confirmed. Reads that see the same slots again come from a cache, so reading more often costs little.
+    /// </summary>
+    internal static ChangeGate QuickSlotGate(TimeSpan checkEvery) =>
+        new("quick slots", checkEvery, TimeSpan.FromSeconds(10), threshold: 3, readAgainAfterChange: true);
+
+    /// <summary>
     /// Each slot with a count: its item, named from its icon once per picture (<see cref="QuickSlotIconMatcher"/>),
     /// and its count fed to the session once per item. A slot shows the inventory's total, so two slots holding one
     /// item show the same number: it is fed once.
@@ -459,14 +469,18 @@ public sealed class TrackerEngine
             if (_slotIcons.TryGetValue(key, out var before) && before != icon) _slotCounts.Forget(key);
             _slotIcons[key] = icon;
             if (r.Count is not { } count) continue;
-            _slotCounts.Feed(key, count);
-            if (NameSlot(r, icons) is not { } match) continue;
+            var match = NameSlot(r, icons);
+            // By item once named: a controller slot shows another page's skill between sightings of its potion, and
+            // its count shouldn't start over each time. Once per item, as the session does.
+            if (!fed.Add(match?.Item ?? key)) continue;
+            _slotCounts.Feed(match?.Item ?? key, count);
+            if (match is null) continue;
             if (match.Item is null && _slotNames[key].Reported is false)
             {
                 _slotUnknown = true; // a slot with a count whose item no potion or food icon fits: a frame, once
                 _slotNames[key] = _slotNames[key] with { Reported = true };
             }
-            if (match.Item is { } item && fed.Add(item)) session.FeedPotionCount(item, count);
+            if (match.Item is { } item) session.FeedPotionCount(item, count);
         }
     }
 
@@ -568,9 +582,11 @@ public sealed class TrackerEngine
             // Per slot: the confirmed count, and the reading when it differs ("r0c3 150 (read 15?)").
             var slotsNow = (_quickSlots?.Slots ?? []).Select(slot =>
             {
-                var confirmed = _slotCounts.Counts.TryGetValue(slot.Key, out var c) ? c.ToString() : "-";
+                var item = _slotNames.TryGetValue(slot.Key, out var n) ? n.Match?.Item : null;
+                var confirmed = _slotCounts.Counts.TryGetValue(item ?? slot.Key, out var c) ? c.ToString() : "-";
                 var read = slotReads.FirstOrDefault(r => r.Slot == slot)?.CountText;
-                return read is not null && read != confirmed ? $"{slot.Key} {confirmed} (read '{read}')" : $"{slot.Key} {confirmed}";
+                var label = item is null ? slot.Key : $"{slot.Key} {item}";
+                return read is not null && read != confirmed ? $"{label} {confirmed} (read '{read}')" : $"{label} {confirmed}";
             }).ToList();
             var r = _lastReading;
             _diag = new EngineDiagnostics(now, _frameSize.W, _frameSize.H, _layout, r?.RawExp, r?.RawHp, r?.RawMp,
