@@ -6,7 +6,11 @@ totals: drop rates per monster, the best maps to train at by level and class, an
 This plan replaces the design part of [tasks/06-drop-sharing.md](tasks/06-drop-sharing.md) and keeps its rules. The exact data
 shapes are in [shared-data/CONTRACT.md](shared-data/CONTRACT.md): every layer builds against that file.
 
-Status (2026-12-30): **phase 1 done on localhost.** The Worker, aggregator, website, app client and job reader are merged on
+Status (2026-12-30): **phase 2 ready; the first deploy waits on the owner** ([shared-data/DEPLOY.md](shared-data/DEPLOY.md)).
+The Cloudflare account exists (Worker `stats`, https://stats.maple-tracker.workers.dev, D1 `maple-tracker-stats`), the
+daily workflow is in place and inert until its repository variable is set, and the app's launch change is a listed step.
+
+Before that: **phase 1 done on localhost.** The Worker, aggregator, website, app client and job reader are merged on
 `claude/shared-data` and run end to end on this PC ([shared-data/LOCAL-RUN.md](shared-data/LOCAL-RUN.md)): dummy uploads
 seeded into the local Worker give the same totals as the aggregator's own server rules, and the site serves them with real
 icons. Nothing is deployed; a Release build sends nothing (`PoolEndpoint.Host` is null).
@@ -28,13 +32,13 @@ icons. Nothing is deployed; a Release build sends nothing (`PoolEndpoint.Host` i
 
 ### Questions still open (none blocks building against the dummy data)
 
-1. **Cloudflare account**: not yet; the owner runs everything on localhost while testing (2026-12-30). At deploy: a free
-   account and a Worker name; the URL follows from it (`<name>.<account>.workers.dev`, or a custom domain).
+1. **Cloudflare account**: made 2026-12-30. Worker `stats` → https://stats.maple-tracker.workers.dev; D1
+   `maple-tracker-stats`. The site stays public. First pool: the owner and one or two friends (`small` rules, §5).
 2. **Icons**: decided 2026-12-30: **the site may show monster and item art.** The aggregator fetches each icon once per game
    build and serves it from our own site (`/img/mob/{id}.png`, `/img/item/{id}.png`), so players never load maplestory.io.
 3. **Job names** beyond Swordsman and Fighter are to be confirmed on real frames as players reach them (contract §7).
-4. **Who reviews held data** (a player whose numbers are far from everyone else's)? Suggested: the owner, from a list the
-   aggregator writes; until then held data is simply left out.
+4. **Who reviews held data** (a player whose numbers are far from everyone else's)? The owner, with
+   `MapleTracker.Aggregate review` ([DEPLOY.md](shared-data/DEPLOY.md), "Held installs").
 5. **Is the repository public?** GitHub Actions is free without limits for public repositories; a private one gets
    2,000 minutes a month, still plenty for a daily run of a few minutes.
 
@@ -290,9 +294,9 @@ once the local pipeline runs end to end.
 |---|---|---|
 | 0 | This plan and the contract | done |
 | 1 | Layers A–E against the local stack and dummy data; end-to-end run | **done** 2026-12-30 (localhost) |
-| 2 | Deploy: Cloudflare account, Worker + D1 + site live, daily GitHub Action, `AllowedHosts` + README promise updated, release with opt-in | owner's Cloudflare account, decision on icons |
+| 2 | Deploy: Cloudflare account, Worker + D1 + site live, daily GitHub Action, `AllowedHosts` + README promise updated, release with opt-in | **ready** 2026-12-30: account, Worker name and D1 made; workflow, `review` command, server headers and rule profiles built; waits on the owner's first deploy and GitHub settings ([DEPLOY.md](shared-data/DEPLOY.md)), then the app's release |
 | 3 | App downloads shared drop rates; leveling route, meso farming, potion pages | data volume |
-| 4 | Archive to R2 and incremental export; review list for held installs; offer totals to leafline | data volume |
+| 4 | Archive to R2 and incremental export; offer totals to leafline (the review list for held installs is built: `MapleTracker.Aggregate review`) | data volume |
 
 ## 11. Risks
 

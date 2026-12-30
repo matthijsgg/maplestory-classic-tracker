@@ -74,6 +74,9 @@ duplicates, a wrong secret answered 403, and "Delete what I shared" answered 204
 
 ## At deploy (phase 2)
 
+The exact list, with the host (`stats.maple-tracker.workers.dev`), the tests and the README text:
+[DEPLOY.md](DEPLOY.md), part 3. In short:
+
 1. `PoolEndpoint.Host` = the Worker's host (e.g. `mapletracker.<account>.workers.dev`).
 2. `AllowedHosts`: add the same host with path `/data/v1/` for the GET of `drop-rates.json` (POST/DELETE never go through
    `GatedHttpClient`). The test `A_host_comes_only_with_the_allowlist_and_a_new_promise` fails until this and step 3 are done.

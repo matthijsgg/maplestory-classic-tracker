@@ -64,6 +64,10 @@ So one player alone shows "not enough data yet" everywhere.
 dotnet run --project tools/MapleTracker.Aggregate -- run --from http://localhost:8787 --token dev-admin-token --out web/public/data/v1
 ```
 
+Add `--profile small` to see what a pool of a few friends shows (every number, also one player's; the live site uses
+it, [DEPLOY.md](DEPLOY.md)). The admin token can also come from the environment variable `SHARED_DATA_ADMIN_TOKEN`
+instead of `--token`.
+
 The data goes to `web\public\data\v1`, the monster and item pictures to `web\public\img`.
 The list of held players goes to `web\aggregate-private`. Git ignores all three.
 
