@@ -5,6 +5,7 @@
     <Project Path="src/MapleTracker.Vision/MapleTracker.Vision.csproj" />
   </Folder>
   <Folder Name="/tests/">
+    <Project Path="tests/MapleTracker.Aggregate.Tests/MapleTracker.Aggregate.Tests.csproj" />
     <Project Path="tests/MapleTracker.Core.Tests/MapleTracker.Core.Tests.csproj" />
     <Project Path="tests/MapleTracker.Vision.Tests/MapleTracker.Vision.Tests.csproj" />
   </Folder>

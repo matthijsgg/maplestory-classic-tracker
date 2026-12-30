@@ -22,12 +22,14 @@ public static class Stats
         if (x == 0 || double.IsNaN(x) || double.IsInfinity(x)) return x;
         var e = (int)Math.Floor(Math.Log10(Math.Abs(x)));
         var decimals = figures - 1 - e;
-        if (decimals > 0) return Math.Round(x, Math.Min(decimals, 15), MidpointRounding.AwayFromZero);
+        if (decimals > 0) return Round(x, Math.Min(decimals, 15));
         var p = Math.Pow(10, -decimals);
         return Math.Round(x / p, MidpointRounding.AwayFromZero) * p;
     }
 
-    public static double Round(double x, int decimals) => Math.Round(x, decimals, MidpointRounding.AwayFromZero);
+    /// <summary>Rounded through decimal, so 2.25 gives exactly the double nearest 2.3.</summary>
+    public static double Round(double x, int decimals) =>
+        Math.Abs(x) < 7.9e27 ? (double)Math.Round((decimal)x, decimals, MidpointRounding.AwayFromZero) : x;
 
     /// <summary>P(X ≥ k) for X ~ Poisson(λ).</summary>
     public static double PoissonAtLeast(long k, double lambda)

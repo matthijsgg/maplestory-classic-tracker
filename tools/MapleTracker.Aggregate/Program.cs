@@ -20,7 +20,7 @@ namespace MapleTracker.Aggregate
               dummy --out <dir> [--installs 80] [--days 30] [--seed 1] [--end-day yyyy-mm-dd] [--maps 25]
                     [--game-data <cache root>] [--version <build>] [--offline] [--max-requests 50]
               seed  --to <url> --file <contributions.ndjson> [--allow-remote]
-              run   --out <dir> (--from <url> --token <t> | --from-file <export.ndjson> | --from-contributions <file>)
+              run   --out <dir> (--from <url> --token <t> [--page 5000] | --from-file <export.ndjson> | --from-contributions <file>)
                     [--private <dir>] [--img <dir>] [--no-icons] [--game-data <cache root>] [--offline] [--max-requests 1000]
             """;
 
@@ -158,7 +158,7 @@ namespace MapleTracker.Aggregate
             }
             else if (o.Get("from") is { } url)
             {
-                lines = await DownloadExportAsync(new Uri(url), o.Required("token"));
+                lines = await DownloadExportAsync(new Uri(url), o.Required("token"), o.Int("page", 5000));
             }
             else
             {
@@ -266,15 +266,17 @@ namespace MapleTracker.Aggregate
             }
         }
 
-        private static async Task<List<ExportLine>> DownloadExportAsync(Uri from, string token)
+        private static async Task<List<ExportLine>> DownloadExportAsync(Uri from, string token, int page)
         {
             using var http = new HttpClient { Timeout = TimeSpan.FromMinutes(2) };
             http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
             var result = new List<ExportLine>();
             long after = 0;
+            var pages = 0;
             while (true)
             {
-                var text = await http.GetStringAsync(new Uri(from, $"/api/v1/admin/export?after={after}&limit=5000"));
+                pages++;
+                var text = await http.GetStringAsync(new Uri(from, $"/api/v1/admin/export?after={after}&limit={page}"));
                 var lines = text.Split('\n', StringSplitOptions.RemoveEmptyEntries);
                 result.AddRange(ReadExport(lines));
                 using var last = JsonDocument.Parse(lines[^1]);
@@ -282,7 +284,7 @@ namespace MapleTracker.Aggregate
                 after = next.GetInt64();
                 if (!last.RootElement.TryGetProperty("more", out var more) || !more.GetBoolean()) break;
             }
-            Console.WriteLine($"Exported {result.Count} records from {from}.");
+            Console.WriteLine($"Exported {result.Count} records from {from} in {pages} page(s).");
             return result;
         }
     }

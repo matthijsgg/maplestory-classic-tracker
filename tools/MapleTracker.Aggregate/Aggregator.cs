@@ -250,13 +250,14 @@ public sealed class Aggregator(GameIndex game, AggregateOptions? options = null)
         var total = new Dictionary<string, double>(StringComparer.Ordinal);
         foreach (var s in stretches)
             foreach (var (mob, n) in s.R.Kills) total[mob] = total.GetValueOrDefault(mob) + n;
+        var share = Share(stretches.Select(s => s.Install).Distinct().Count());
         var kept = new List<S>();
         foreach (var player in stretches.GroupBy(s => s.Install))
         {
             var mine = new Dictionary<string, double>(StringComparer.Ordinal);
             foreach (var s in player.OrderBy(s => s.Day, StringComparer.Ordinal).ThenBy(s => s.R.Id, StringComparer.Ordinal))
             {
-                if (s.R.Kills.Any(k => mine.GetValueOrDefault(k.Key) + k.Value > _o.MaxShare * total[k.Key])) continue;
+                if (s.R.Kills.Any(k => mine.GetValueOrDefault(k.Key) + k.Value > share * total[k.Key])) continue;
                 foreach (var (mob, n) in s.R.Kills) mine[mob] = mine.GetValueOrDefault(mob) + n;
                 kept.Add(s);
             }
@@ -265,12 +266,18 @@ public sealed class Aggregator(GameIndex game, AggregateOptions? options = null)
     }
 
     /// <summary>
+    /// The share one install may have: <see cref="AggregateOptions.MaxShare"/>, but never less than an equal share (with
+    /// fewer than 4 players 25% each can't be reached, and cutting everyone alike would change nothing but the totals).
+    /// </summary>
+    private double Share(int installs) => Math.Max(_o.MaxShare, installs > 0 ? 1.0 / installs : 1);
+
+    /// <summary>
     /// How much of each record counts under the cap on hours: an install's records, oldest first, count until it has
     /// <see cref="AggregateOptions.MaxShare"/> of the cell's hours (before the cap); the record crossing it counts in part.
     /// </summary>
     internal Dictionary<M, double> HourWeights(IReadOnlyList<M> records)
     {
-        var cap = _o.MaxShare * records.Sum(r => r.Hours);
+        var cap = Share(records.Select(r => r.Install).Distinct().Count()) * records.Sum(r => r.Hours);
         var weights = new Dictionary<M, double>(ReferenceEqualityComparer.Instance);
         foreach (var player in records.GroupBy(r => r.Install))
         {
