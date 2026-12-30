@@ -7,7 +7,7 @@ Unofficial and not affiliated with Nexon. **Work in progress:** see [Status](#st
 
 - It never reads or writes game memory or files, never opens the game's process, and never injects anything.
 - It never sends keystrokes, clicks or window messages to the game. The game window is only *looked at*.
-- It never uploads anything. The only network code is `src/MapleTracker.Core/Network/GatedHttpClient.cs`.
+- It never uploads anything. The only network code in use is `src/MapleTracker.Core/Network/GatedHttpClient.cs`.
   It can only send GET requests over HTTPS to hosts in `AllowedHosts.cs`: `maplestory.io` (game data, see
   [Data sources](#data-sources); can be switched off), `cozy.markets` (Free Market prices, only with your own API
   key) and `api.github.com`, only to ask
@@ -16,7 +16,9 @@ Unofficial and not affiliated with Nexon. **Work in progress:** see [Status](#st
   `objects.githubusercontent.com`), and nothing else from GitHub.
 
 Two tests enforce this on every build:
-- `NetworkIsolationTests` fails if any other file uses networking APIs.
+- `NetworkIsolationTests` fails if any other file uses networking APIs, or if any file but `PoolClient.cs` can send
+  anything. `PoolClient.cs` is for opt-in sharing with other players, which isn't live: it has no server to send to,
+  so nothing can be sent ([docs/shared-data/APP-CLIENT.md](docs/shared-data/APP-CLIENT.md)).
 - `NoGameInteractionTests` fails if any file uses input, process, memory, hook or window-message APIs
   (`SendInput`, `PostMessage`, `OpenProcess`, `ReadProcessMemory`, `SetWindowsHookEx`, …).
 
