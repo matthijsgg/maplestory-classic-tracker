@@ -98,6 +98,48 @@ public class PickupReplayTests(ITestOutputHelper output)
         }
     }
 
+    [Fact]
+    public async Task Records_every_look_between_reads()
+    {
+        var crop = new Imaging.Frame(20, 10, new byte[20 * 10 * 4]);
+        var area = new Imaging.PixelRect(1155, 448, 20, 10);
+        var dir = Path.Combine(Path.GetTempPath(), "mt-recording-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var start = new DateTimeOffset(2026, 12, 30, 12, 0, 0, TimeSpan.Zero);
+            var recorder = new PickupRecorder(dir, start);
+            Assert.True(await recorder.AddLookAsync(start, area, 1366, 768, crop, blurred: true));
+            Assert.True(await recorder.AddAsync(start.AddSeconds(0.1), area, 1366, 768, crop, [new(-1, "You received EXP (+26)")],
+                [new(MapleTracker.Core.Parsing.PickupKind.Exp, 26)], blurred: true));
+            Assert.True(await recorder.AddLookAsync(start.AddSeconds(0.2), area, 1366, 768, crop, blurred: true));
+            Assert.Equal((1, 3), (recorder.Reads, recorder.Looks));
+
+            // In order, the read one pointing at the read's own image, and every image there.
+            var looks = PickupRecorder.LoadLooks(dir);
+            Assert.Equal([0, 1, 2], looks.Select(l => l.Index));
+            Assert.Equal([null, 0, null], looks.Select(l => l.Read));
+            Assert.Equal(["looks/00000.png", "00000.png", "looks/00002.png"], looks.Select(l => l.Image));
+            Assert.All(looks, l => Assert.True(File.Exists(Path.Combine(dir, l.Image)), l.Image));
+            Assert.Equal(area, looks[2].AreaRect);
+            Assert.Equal(TimeSpan.FromSeconds(0.2), looks[2].At - looks[0].At);
+
+            // Past the time limit nothing more is kept.
+            Assert.False(await recorder.AddLookAsync(start.AddMinutes(4), area, 1366, 768, crop));
+            Assert.Equal(3, PickupRecorder.LoadLooks(dir).Count);
+        }
+        finally
+        {
+            if (Directory.Exists(dir)) Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void A_recording_without_looks_has_none()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "mt-recording-" + Guid.NewGuid().ToString("N"));
+        Assert.Empty(PickupRecorder.LoadLooks(dir));
+    }
+
     private static string? SampleRoot()
     {
         var dir = new DirectoryInfo(AppContext.BaseDirectory);
