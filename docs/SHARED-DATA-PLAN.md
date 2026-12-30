@@ -173,6 +173,13 @@ Under `/data/v1/`: `meta.json`, `training.json`, `maps/{key}.json`, `monsters.js
 - **New installs**: an install counts from its second day of uploads, so a burst of fresh fake installs does nothing at once.
 - **Names**: kills, items and maps must exist in the game data build, else the record is left out (and counted, so a
   reader bug shows up).
+- **Small pools** (decided 2026-12-30): the first live pool is the owner and one or two friends, for the fun of it. With
+  the rules above almost nothing would ever show, so they are settings of the aggregator, with the values above as the
+  **standard** profile and a **small** profile for friends: a number shows with 1 player on 1 day, an install counts at
+  once, outliers are listed for review but not left out, and there is no 25% cap. A number resting on fewer than 2
+  players is greyed as thin, and every number still says what it rests on ("1 player · 3 h"). `meta.json` carries the
+  values used, and the website reads them from there (contract §4.9). The daily workflow takes the profile from the
+  repository variable `SHARED_DATA_PROFILE`; switching to the standard rules later is changing that variable.
 
 ---
 
