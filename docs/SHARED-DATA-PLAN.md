@@ -152,17 +152,22 @@ Under `/data/v1/`: `meta.json`, `training.json`, `maps/{key}.json`, `monsters.js
 
 ## 5. Turning counts into numbers people can trust
 
-- **Drop rates**: `DropRates.Compute` over all players' solo stretches of one game build, as today on one player's.
-  Only `fullLoot` stretches when there are enough; otherwise all solo stretches, marked "≈ picked up, not dropped".
-  Shown as "1 in N" with the 95% range.
+- **Drop rates**: `DropRates.Build` over all players' solo stretches of one game build, **without** the v83 drop table
+  (the rates come from the data alone), EXP-event stretches (`expMultiplier` ≠ 1) left out. Only `fullLoot` stretches
+  when there are enough; otherwise all solo stretches, marked "≈ picked up, not dropped". Shown as "1 in N" with the 95%
+  range; a drop whose range reaches 0 is not published (on a map with several monsters, the others may explain it).
 - **EXP/h per cell** (map × level band × class × solo/party, events left out): first each player's own EXP/h
   (their EXP ÷ their hours in that cell), then the **median across players**, with the 25th–75th percentile as the range.
-  A median of players means one player who AFKs, or plays for 100 hours, doesn't move the number.
+  A median of players means one player who AFKs, or plays for 100 hours, doesn't move the number. EXP worked out from the
+  bar's percentage (levels 57+, where the bar shows no number) counts too; a cell where it is more than half of the hours
+  is marked and shown with "≈".
 - **Publishing threshold**: a cell, a drop rate or an item shows only with **3 or more players and 2 or more days**.
   Below that the site says "not enough data yet". (The repo rule: never show a guess as a fact; "≈" where unsure.)
-- **One player's weight**: at most 25% of a cell's hours or kills count from one install; the rest is left out.
-- **Outliers**: a player whose drop counts are far outside what the others' rate allows (Poisson test, p < 0.001) or whose
-  EXP/h is over 3× the cell's median is held for review and left out meanwhile.
+- **One player's weight**: at most 25% of a cell's hours or kills count from one install, but never less than an equal
+  share (1 ÷ players: with fewer than 4 players 25% each can't be reached); the rest is left out.
+- **Outliers**: a player whose drop counts are far outside what the others' rate allows (Poisson test per player, at
+  p < 0.001 ÷ the number of items tested for that player, Bonferroni) or whose EXP/h is over 3× the cell's median is held
+  for review and left out meanwhile.
 - **New installs**: an install counts from its second day of uploads, so a burst of fresh fake installs does nothing at once.
 - **Names**: kills, items and maps must exist in the game data build, else the record is left out (and counted, so a
   reader bug shows up).

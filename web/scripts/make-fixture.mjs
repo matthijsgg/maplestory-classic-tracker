@@ -1,19 +1,40 @@
-// Writes a hand-made, deterministic data set into public/data/v1/, following docs/shared-data/CONTRACT.md section 4,
-// plus a few placeholder icons into public/img/ (the aggregator serves the real ones at /img/mob/{id}.png and
-// /img/item/{id}.png). It stands in for the aggregator's output until that exists; the aggregator's files replace it.
+// Writes a hand-made, deterministic data set into fixture/data/v1/, following docs/shared-data/CONTRACT.md section 4,
+// plus placeholder icons into fixture/img/ (the aggregator serves the real ones at /img/mob/{id}.png and
+// /img/item/{id}.png), and copies both into public/, which the site serves and which git ignores (the aggregator's
+// real or dummy output, with Nexon's art, goes there too and must never be committed).
 //
-//   node scripts/make-fixture.mjs
+//   npm run fixture                      write fixture/ and copy it into public/data and public/img
+//   node scripts/make-fixture.mjs --copy only copy fixture/ into public/ (after the aggregator's output was there)
 //
-// Same input, same output: a seeded random generator, no clock (generatedAt is fixed).
+// A ".fixture" file marks the copied folders: the aggregator replaces such a folder whole, so no placeholder disc
+// stands in for a real icon. Same input, same output: a seeded random generator, no clock (generatedAt is fixed).
 
-import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { deflateSync } from 'node:zlib';
 
-const PUBLIC = join(dirname(fileURLToPath(import.meta.url)), '..', 'public');
-const OUT = join(PUBLIC, 'data', 'v1');
-const IMG = join(PUBLIC, 'img');
+const WEB = join(dirname(fileURLToPath(import.meta.url)), '..');
+const FIXTURE = join(WEB, 'fixture');
+const PUBLIC = join(WEB, 'public');
+const OUT = join(FIXTURE, 'data', 'v1');
+const IMG = join(FIXTURE, 'img');
+const MARKER = '.fixture';
+
+/** public/data and public/img become the fixture's, whatever was there. */
+function copyIntoPublic() {
+  for (const sub of ['data', 'img']) {
+    rmSync(join(PUBLIC, sub), { recursive: true, force: true });
+    cpSync(join(FIXTURE, sub), join(PUBLIC, sub), { recursive: true });
+  }
+  console.log(`Copied ${FIXTURE} into ${join(PUBLIC, 'data')} and ${join(PUBLIC, 'img')}`);
+}
+
+if (process.argv.includes('--copy')) {
+  if (!existsSync(OUT)) throw new Error(`No fixture at ${OUT}: run without --copy first.`);
+  copyIntoPublic();
+  process.exit(0);
+}
 const GENERATED_AT = '2026-12-30T04:00:00Z';
 const GAME_DATA = '3.1';
 const MIN_PLAYERS = 3;
@@ -132,7 +153,7 @@ const mapDefs = [
   { name: 'Wild Boar Land', street: 'Victoria Road', ids: [101030110], monsters: { 'Wild Boar': 1 }, bands: [20, 25, 30], kills: 590 },
   { name: 'Forest Up North IX', street: 'Victoria Road', ids: [101040001], monsters: { 'Curse Eye': 1 }, bands: [30, 35, 40], kills: 520 },
   { name: 'The Burnt Land II', street: 'Victoria Road', ids: [102030100], monsters: { 'Fire Boar': 1, 'Wild Boar': 0 }, bands: [30, 35, 40, 45], kills: 500 },
-  { name: "Drake's Meal Table", street: 'Dungeon', ids: [105090300], monsters: { 'Copper Drake': 1 }, bands: [40, 45, 50], kills: 330 },
+  { name: "Drake's Meal Table", street: 'Dungeon', ids: [105090300], monsters: { 'Copper Drake': 1 }, bands: [40, 45, 50, 55], kills: 330 },
 ];
 
 const monsterByName = new Map(monsterDefs.map((m) => [m.name, m]));
@@ -185,7 +206,8 @@ function makeCells(map) {
           mesos: kills * pk.mesos * (party === 'party' ? 0.6 : 1),
           items: kills * pk.items * (party === 'party' ? 0.6 : 1),
           pots: kills * (6 + band * 0.25) * (job ? job.pots : 1),
-          exactExp: rand() > 0.07,
+          // Levels 57+: the bar shows only a percentage, so EXP there is approximate (CONTRACT §4.2).
+          approxExp: band >= 55,
         });
       }
     }
@@ -201,7 +223,8 @@ function combine(cells, jobKey) {
   const days = Math.min(30, cells.reduce((s, c) => s + c.days, 0));
   if (players < MIN_PLAYERS || days < MIN_DAYS) return null;
   const w = (f) => cells.reduce((s, c) => s + f(c) * c.players, 0) / players;
-  const exact = cells.filter((c) => c.exactExp).reduce((s, c) => s + c.players, 0);
+  const hours = cells.reduce((s, c) => s + c.hours, 0);
+  const approxHours = cells.filter((c) => c.approxExp).reduce((s, c) => s + c.hours, 0);
   const c0 = cells[0];
   const mesos = w((c) => c.mesos);
   const pots = w((c) => c.pots);
@@ -212,8 +235,9 @@ function combine(cells, jobKey) {
     party: c0.party,
     players,
     days,
-    hours: r1(cells.reduce((s, c) => s + c.hours, 0)),
-    expPerHour: exact >= MIN_PLAYERS ? spread(w((c) => c.exp)) : null,
+    hours: r1(hours),
+    expPerHour: spread(w((c) => c.exp)),
+    expApproximate: approxHours * 2 > hours,
     killsPerHour: spread(w((c) => c.kills)),
     mesosPerHour: spread(mesos),
     profitPerHour: spread(mesos + w((c) => c.items) - pots),
@@ -335,7 +359,7 @@ for (const map of mapDefs) {
     .filter(Boolean)
     .map((r) => ({
       levelBand: r.levelBand, players: r.players, hours: r.hours,
-      expPerHour: r.expPerHour, killsPerHour: r.killsPerHour, profitPerHour: r.profitPerHour,
+      expPerHour: r.expPerHour, expApproximate: r.expApproximate, killsPerHour: r.killsPerHour, profitPerHour: r.profitPerHour,
     }));
   const byJob = [];
   for (const j of jobs) {
@@ -439,7 +463,7 @@ for (const { key: k } of files['items.json'].items) {
     ...head,
     key: it.key, name: it.name, id: it.id, category: it.category, npcPrice: it.npc,
     monsters: itemMonsters(it).map(({ m, o }) => ({
-      monster: m.key, name: m.name, level: m.level, oneIn: o.oneIn, low: o.low, high: o.high,
+      monster: m.key, name: m.name, id: m.id, level: m.level, oneIn: o.oneIn, low: o.low, high: o.high,
       kills: monsterKills.get(m.name), players: o.players,
     })),
     maps,
@@ -521,7 +545,10 @@ for (const [name, png] of Object.entries(icons)) {
   mkdirSync(dirname(path), { recursive: true });
   writeFileSync(path, png);
 }
+writeFileSync(join(OUT, MARKER), 'Hand-made fixture (web/scripts/make-fixture.mjs): the aggregator replaces this folder whole.\n');
+writeFileSync(join(IMG, MARKER), 'Placeholder icons of the fixture: the aggregator replaces this folder whole.\n');
 console.log(
   `${Object.keys(files).length} data files (${(bytes / 1024).toFixed(1)} KB, ${rows.length} training rows), ` +
-    `${Object.keys(icons).length} placeholder icons`,
+    `${Object.keys(icons).length} placeholder icons, in ${FIXTURE}`,
 );
+copyIntoPublic();

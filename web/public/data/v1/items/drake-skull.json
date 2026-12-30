@@ -1,1 +1,0 @@
-{"generatedAt":"2026-12-30T04:00:00Z","gameData":"3.1","key":"drake-skull","name":"Drake Skull","id":4000035,"category":"Etc","npcPrice":50,"monsters":[{"monster":"copper-drake","name":"Copper Drake","level":45,"oneIn":3.9,"low":3.9,"high":4,"kills":64746,"players":31}],"maps":[{"map":"drake-s-meal-table","name":"Drake's Meal Table","perHour":100,"players":31,"hours":163.3}]}

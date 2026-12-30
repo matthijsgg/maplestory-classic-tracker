@@ -6,7 +6,8 @@
     "start": "ng serve",
     "build": "ng build",
     "watch": "ng build --watch --configuration development",
-    "test": "ng test"
+    "test": "ng test",
+    "fixture": "node scripts/make-fixture.mjs"
   },
   "private": true,
   "packageManager": "npm@11.1.0",

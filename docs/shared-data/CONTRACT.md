@@ -30,6 +30,7 @@ Headers:
 | `Content-Type` | `application/json` |
 | `Content-Encoding` | `gzip` (required in production; plain JSON accepted when the Worker's `ALLOW_PLAIN` is set, for local dev) |
 | `X-Install-Secret` | 64 lowercase hex characters, made once per install with a cryptographic RNG, kept DPAPI-encrypted by the app |
+| `X-Dev-Received-Day` | Local seeding only: a day (`"2026-12-21"`). Read only when the Worker's `DEV_SEED` is set (`.dev.vars`, never `wrangler.jsonc`); then it is the upload's received day for the limits, `installs.first_day`/`last_day`/`days` and `records.received_day`, and the per-IP limit is lifted. Without `DEV_SEED` it is ignored. A malformed day with `DEV_SEED` gives 400. `MapleTracker.Aggregate seed` sends each upload's newest record day. |
 
 Body (decompressed at most 256 KB, compressed at most 64 KB):
 
@@ -81,8 +82,11 @@ Body (decompressed at most 256 KB, compressed at most 64 KB):
 
 ### Fields and server checks
 
-Anything not listed is refused (400, `unknown field`). Every check failing on a record rejects that record only; a check
-on the envelope rejects the whole upload.
+- A field not listed **anywhere** (envelope, a record, a drop entry) refuses the **whole upload** (400,
+  `unknown field: maps[0].x`).
+- Every listed field must be present. Nullable fields are sent as `null`, **never left out** (a record missing one is
+  refused: `missing levelBand`).
+- Every other check failing on a record rejects that record only; a check on the envelope rejects the whole upload.
 
 **Envelope**
 
@@ -100,7 +104,7 @@ on the envelope rejects the whole upload.
 
 | Field | Type | Check |
 |---|---|---|
-| `id` | string | `^[0-9a-f]{32}-\d{1,4}$` |
+| `id` | string | `^[0-9a-f]{32}-\d{1,4}$`: `<session>-<index in the session's stretches>`. The app's own `DropStretch.Id` is `<session>-<window>-<n>`; the app sends the contract's form instead (`ContributionBuilder`). **Both sides are right as they are: don't "fix" either.** |
 | `version` | int | `1` |
 | `day` | string | a valid date, from 30 days before the server's UTC day to 1 day after |
 | `map` | string | 1–60 printable chars |
@@ -111,7 +115,7 @@ on the envelope rejects the whole upload.
 | `kills` | object name → int | 1–40 entries, names 1–80 chars, each count ≥ 1; sum ≤ 1,200 (2 a second for 10 minutes) |
 | `unnamedKills` | int | ≥ 0, ≤ sum of `kills` × 4 |
 | `missedKills` | int or null | ≥ 0, ≤ 1,200 |
-| `drops` | array of `{item, times, quantity}` | ≤ 80 entries, unique items, `times` ≥ 1, `quantity` ≥ `times`, `quantity` ≤ `times` × 300 |
+| `drops` | array of `{item, times, quantity}` | ≤ 80 entries, unique items, `item` 1–80 printable chars, `times` ≥ 1, `quantity` ≥ `times`, `quantity` ≤ `times` × 300 |
 | | | **sum of `times` ≤ (kills read + missed) × 3 + 5** (no more pickups than kills allow) |
 | `unidentifiedDrops` | int | ≥ 0, same bound as `times` |
 | `mesoDrops` | int | ≥ 0, ≤ (kills read + missed) + 5 |
@@ -137,19 +141,20 @@ on the envelope rejects the whole upload.
 | Status | When | Body |
 |---|---|---|
 | 200 | stored (some records may be refused) | `{"accepted": 7, "duplicates": 1, "rejected": [{"id": "...", "reason": "drops exceed kills"}]}` |
-| 400 | envelope wrong, unknown field, bad JSON | `{"error": "..."}` |
+| 400 | envelope wrong, unknown field, missing secret or content type, bad JSON | `{"error": "..."}` |
+| 401 | admin endpoints without the right `Authorization: Bearer` token | `{"error": "admin token required"}` |
 | 403 | the secret doesn't match the install's first secret, or the install is banned | `{"error": "..."}` |
 | 413 | too large | |
 | 429 | over a limit; `Retry-After` in seconds | |
 
-Limits: 24 uploads per install per UTC day; 100 per IP hash per UTC day. The IP hash is
+Limits: 24 uploads per install per UTC day; 100 per IP hash per UTC day (lifted with `DEV_SEED`, local only). The IP hash is
 `SHA-256(daily salt + IP)`, the salt changing every UTC day and kept only in the Worker's memory/D1 for that day.
 
 ### Other endpoints
 
 | Method and path | What | Auth |
 |---|---|---|
-| `DELETE /api/v1/installs/{install}` | Deletes every record of the install and marks it deleted (its ID can't be used again). 204. | `X-Install-Secret` |
+| `DELETE /api/v1/installs/{install}` | Deletes every record of the install and marks it deleted (its ID can't be used again). 204. An install never stored: 204, and nothing is written. | `X-Install-Secret` |
 | `GET /api/v1/admin/export?after={seq}&limit={n}` | NDJSON of records with `seq > after`, oldest first, `n` ≤ 5,000 (default 5,000). Last line `{"next": seq, "more": bool}`. | `Authorization: Bearer {ADMIN_TOKEN}` |
 | `GET /api/v1/admin/installs` | JSON list of installs: id, firstDay, lastDay, days (distinct upload days), uploads, status. | Bearer |
 | `POST /api/v1/admin/installs/{install}/status` | `{"status": "ok" \| "held" \| "banned"}` | Bearer |
@@ -209,6 +214,19 @@ Made by the aggregator; read by the website and (only `drop-rates.json`) by the 
 `"generatedAt"` (ISO time, UTC) and `"gameData"`. Only cells that pass the threshold (3+ players, 2+ days) appear; the
 website says "not enough data yet" for the rest. Numbers are rounded for display already where noted, so files stay small.
 
+Rules the aggregator applies (the why: plan, section 5):
+
+- **One install's weight**: at most 25% of a cell's hours and of a monster's kills, but never less than an equal share
+  (1 ÷ the number of players), so with fewer than 4 players nobody is cut.
+- **Drop outliers**: per player and item, a Poisson upper-tail test of the player's pickups against what everyone's rates
+  expect from their kills; held when p < 0.001 ÷ the number of items tested for that player (Bonferroni) and the pickups
+  are at least twice the expected.
+- **Drop rates**: `DropRates.Build` (expectation–maximisation where monsters share a map) over solo stretches with
+  `expMultiplier` 1, **without** the v83 drop table: rates come from the data alone. EXP-event stretches are left out of
+  drop rates too. A drop whose 95% range reaches 0 is not published.
+- **EXP/h** includes EXP worked out from the bar's percentage (`expApproximate: true`, levels 57+); a row says so when
+  more than half of its hours are such (`expApproximate` in 4.2 and 4.3).
+
 ### 4.1 `meta.json`
 
 ```json
@@ -246,6 +264,7 @@ website says "not enough data yet" for the rest. Numbers are rounded for display
       "days": 12,
       "hours": 31.2,
       "expPerHour":    { "median": 152000, "low": 120000, "high": 180000 },
+      "expApproximate": false,
       "killsPerHour":  { "median": 820,    "low": 700,    "high": 910 },
       "mesosPerHour":  { "median": 24000,  "low": 18000,  "high": 30000 },
       "profitPerHour": { "median": 38000,  "low": 30000,  "high": 45000 },
@@ -259,7 +278,9 @@ website says "not enough data yet" for the rest. Numbers are rounded for display
 - `median`/`low`/`high`: the median and 25th/75th percentile **across players** of each player's own rate in the cell
   (plan, section 5). Rounded to 3 significant figures.
 - `profitPerHour` = mesos + items at NPC value − potion cost, per hour.
-- EXP rows leave out records with `expMultiplier` ≠ 1 or null; `expPerHour` is null when fewer than 3 players had exact EXP.
+- EXP rows leave out records with `expMultiplier` ≠ 1 or null; `expPerHour` is null when fewer than 3 players are behind it.
+- `expApproximate`: true when more than half of the hours behind `expPerHour` (after the 25% cap) had EXP from the bar's
+  percentage (levels 57+, where the bar shows no number). Such EXP counts all the same; the website writes "≈" before it.
 
 ### 4.3 `maps/{key}.json`: one map
 
@@ -273,6 +294,7 @@ website says "not enough data yet" for the rest. Numbers are rounded for display
   ],
   "byLevel": [
     { "levelBand": 30, "players": 4, "hours": 12.5, "expPerHour": { "median": 120000, "low": 100000, "high": 135000 },
+      "expApproximate": false,
       "killsPerHour": { "median": 760, "low": 690, "high": 840 }, "profitPerHour": { "median": 30000, "low": 25000, "high": 36000 } }
   ],
   "byJob": [
@@ -284,7 +306,7 @@ website says "not enough data yet" for the rest. Numbers are rounded for display
 }
 ```
 
-`byLevel` is solo, all jobs. `byJob` is solo, all levels. `killShare`: the monster's share of the kills seen on this map
+`byLevel` is solo, all jobs; `expApproximate` as in 4.2. `byJob` is solo, all levels. `killShare`: the monster's share of the kills seen on this map
 (monsters the game data spawns here but nobody killed have `killShare: 0`). `level`/`hp`/`exp`/`id` from maplestory.io;
 null when not found.
 
@@ -348,7 +370,7 @@ null when not found.
   "generatedAt": "…", "gameData": "3.1",
   "key": "curse-eye-tail", "name": "Curse Eye Tail", "id": 4000017, "category": "Etc", "npcPrice": 20,
   "monsters": [
-    { "monster": "curse-eye", "name": "Curse Eye", "level": 32, "oneIn": 3.6, "low": 3.4, "high": 3.9, "kills": 41200, "players": 17 }
+    { "monster": "curse-eye", "name": "Curse Eye", "id": 3230100, "level": 32, "oneIn": 3.6, "low": 3.4, "high": 3.9, "kills": 41200, "players": 17 }
   ],
   "maps": [
     { "map": "forest-up-north-ix", "name": "Forest Up North IX", "perHour": 230, "players": 6, "hours": 31.2 }
@@ -356,7 +378,8 @@ null when not found.
 }
 ```
 
-`monsters` most frequent first; `maps` by `perHour` (pickups per hour of solo play there, all levels), highest first.
+`monsters` most frequent first; their `id` is the maplestory.io mob id (as on the monster's own page, for its icon), null
+when not found; `maps` by `perHour` (pickups per hour of solo play there, all levels), highest first.
 
 ### 4.8 `drop-rates.json`: for the app
 
@@ -389,8 +412,10 @@ the server's and the aggregator's tests can check them.
 
 ## 6. Website fixture
 
-Until the aggregator writes real files, `web/public/data/v1/` holds a hand-made set following section 4: ~8 maps,
-~8 monsters, ~20 items, levels 10–50, 6 jobs. Replaced by the aggregator's output.
+A hand-made set following section 4 lives in `web/fixture/` (`data/v1/` and placeholder `img/`): ~8 maps, ~8 monsters,
+~20 items, levels 10–55 (55 with approximate EXP), 9 jobs. `npm run fixture` in `web/` writes it and copies it into
+`web/public/`, which the site serves and git ignores: the aggregator's output (dummy or real, with maplestory.io art) goes
+there too and is never committed. A `.fixture` file marks the copied folders; the aggregator replaces such a folder whole.
 
 ## 7. Jobs
 

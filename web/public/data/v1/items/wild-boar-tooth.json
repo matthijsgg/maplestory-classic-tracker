@@ -1,1 +1,0 @@
-{"generatedAt":"2026-12-30T04:00:00Z","gameData":"3.1","key":"wild-boar-tooth","name":"Wild Boar Tooth","id":4000018,"category":"Etc","npcPrice":14,"monsters":[{"monster":"wild-boar","name":"Wild Boar","level":25,"oneIn":3.2,"low":3.2,"high":3.2,"kills":92493,"players":27}],"maps":[{"map":"wild-boar-land","name":"Wild Boar Land","perHour":210,"players":27,"hours":139.2}]}
