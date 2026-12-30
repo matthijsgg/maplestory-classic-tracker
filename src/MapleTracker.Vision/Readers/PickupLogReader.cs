@@ -273,12 +273,13 @@ public sealed partial class PickupLogReader(TextFinder ocr, PickupLogParser pars
                     continue;
                 }
                 // The known name that, drawn, fits best. A reading that starts with an unknown or small letter lost the
-                // name's first letters: its line may start further left than the letters saw ink.
+                // name's first letters: its line may start further left than the letters saw ink. So did one that reads as
+                // a known name from a later word on ("Eye Tail", with "Curse" behind a tree trunk).
                 if (name.Count(char.IsLetterOrDigit) >= MinNameLetters &&
                     ItemNames?.Invoke() is { } byTab && byTab.TryGetValue(TabOf(r.Text), out var known) &&
                     ItemNameMatcher.Closest(name, known, NameCandidates) is { Count: > 0 } candidates)
                 {
-                    var startSeen = char.IsUpper(name[0]) && name[0] != 'I';
+                    var startSeen = char.IsUpper(name[0]) && name[0] != 'I' && !ItemNameMatcher.StartsAtLaterWord(name, candidates);
                     var fits = _sentences.FitNames(crop, area.X, area.Y, top, r.Text, candidates, letters?.Box.X, startSeen);
                     if (fits.Count > 0)
                     {
@@ -289,8 +290,15 @@ public sealed partial class PickupLogReader(TextFinder ocr, PickupLogParser pars
                         // Compared with every name, so the pixels say which is closest; an item not expected here needs a sure fit.
                         var expected = ExpectedItem?.Invoke(best.Name) ?? true;
                         var take = expected ? best.Fit >= MinNameFit && margin >= MinNameMargin : sure;
+                        // The pixels only judge the names they could draw here. One the letters read closer, that couldn't be
+                        // drawn (wider than the area read, or starting elsewhere), may well be it: the letters stand
+                        // (2026-12-29: "?rihalcon Ore" taken for Emerald Ore, Orihalcon Ore not drawn).
+                        var undrawn = candidates.Where(c => !fits.Any(f => string.Equals(f.Name, c, StringComparison.OrdinalIgnoreCase))).ToList();
+                        var closerUndrawn = take && undrawn.Count > 0 && !ItemNameMatcher.NoneCloser(name, best.Name, undrawn);
+                        if (closerUndrawn) take = false;
                         notes.Add($"{top}: name \"{name}\" -> " + string.Join(", ", fits.Take(3).Select(f => $"{f.Name} {f.Fit:0.000}")) +
-                                  (take ? sure ? " (sure)" : " (taken)" : expected ? " (not taken)" : " (not taken: not expected here)"));
+                                  (take ? sure ? " (sure)" : " (taken)" : closerUndrawn ? " (not taken: a closer name couldn't be drawn)" :
+                                      expected ? " (not taken)" : " (not taken: not expected here)"));
                         if (take)
                         {
                             // Letters that spelled this very name, every one recognised, make it sure too.
