@@ -38,17 +38,16 @@
 <section>
   <h2>How the numbers are made</h2>
   <ul class="plain-list">
-    <li>
-      A number shows only when <b>{{ meta.value()?.minPlayers ?? 3 }} or more players</b> shared it on
-      <b>{{ meta.value()?.minDays ?? 2 }} or more days</b>. Otherwise the site says “not enough data yet”.
-    </li>
+    <li>{{ rules()[0] }}</li>
     <li>
       EXP and profit an hour are the <b>typical player</b> (the median): each player's own rate first, then the middle one.
       The light band is the middle half of players. EXP events are left out.
     </li>
     <li>Drop chances read “1 in N kills”, with the range where the true rate lies, 95% sure.</li>
     <li>“≈” marks numbers that are probably a little off, for example where not every drop was looted.</li>
-    <li>One player counts for at most a quarter of any number; far-off numbers are left out until checked.</li>
+    @for (line of rules().slice(1); track $index) {
+      <li>{{ line }}</li>
+    }
   </ul>
 
   <h2>Share or stop sharing</h2>

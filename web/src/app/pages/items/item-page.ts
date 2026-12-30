@@ -2,7 +2,9 @@ import { ChangeDetectionStrategy, Component, computed, inject, input, signal } f
 import { RouterLink } from '@angular/router';
 import { loadBy } from '../../data/load';
 import { DataService, NotFoundError } from '../../data/data.service';
-import { compact, mesos, oneIn, oneInRange, perHour, restsOn, whole } from '../../data/format';
+import { LimitsService, tooFew } from '../../data/limits';
+import { RestsOn } from '../../shared/rests-on';
+import { compact, mesos, oneIn, oneInRange, perHour, whole } from '../../data/format';
 import { Icon } from '../../shared/icon';
 import { Lv } from '../../shared/lv';
 import { NotEnough } from '../../shared/not-enough';
@@ -12,7 +14,7 @@ import { ShowAll, firstRows } from '../../shared/show-all';
 
 /** "/items/:key": Where do I get this? Monsters by chance (table), then maps by drops an hour (bars). */
 @Component({
-  imports: [RouterLink, Icon, Lv, NotEnough, RangeBar, ShowAll],
+  imports: [RouterLink, Icon, Lv, NotEnough, RangeBar, RestsOn, ShowAll],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './item-page.html',
   styles: `
@@ -37,6 +39,11 @@ import { ShowAll, firstRows } from '../../shared/show-all';
 })
 export default class ItemPage {
   private readonly data = inject(DataService);
+  protected readonly limits = inject(LimitsService);
+  /** "Fewer than 3 players have …" or "Nobody has … yet", from meta.json's threshold. */
+  protected tooFew(did: string): string {
+    return tooFew(this.limits.value(), did);
+  }
   readonly key = input.required<string>();
 
   protected readonly item = loadBy(() => this.key(), (k) => this.data.item(k));
@@ -49,7 +56,7 @@ export default class ItemPage {
   protected readonly monsters = computed(() => firstRows(this.item.value()?.monsters ?? [], this.allMonsters()));
   protected readonly maps = computed(() => firstRows(this.item.value()?.maps ?? [], this.allMaps()));
 
-  protected readonly f = { compact, mesos, oneIn, oneInRange, perHour, restsOn, whole };
+  protected readonly f = { compact, mesos, oneIn, oneInRange, perHour, whole };
 
   constructor() {
     pageTitle(() => this.item.value()?.name ?? null);

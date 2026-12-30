@@ -1,6 +1,7 @@
-import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/core';
 import { load } from '../../data/load';
 import { DataService } from '../../data/data.service';
+import { limitsOf, ruleLines } from '../../data/limits';
 import { compact, hours, utcStamp, whole } from '../../data/format';
 
 /** "/about": what is collected and what never is, the licence, how to opt in and delete, how old the data is. */
@@ -19,5 +20,7 @@ import { compact, hours, utcStamp, whole } from '../../data/format';
 export default class AboutPage {
   private readonly data = inject(DataService);
   protected readonly meta = load(() => this.data.meta());
+  /** How much a number needs and how far one player counts, as meta.json says the files were made. */
+  protected readonly rules = computed(() => ruleLines(limitsOf(this.meta.value())));
   protected readonly f = { compact, hours, utcStamp, whole };
 }

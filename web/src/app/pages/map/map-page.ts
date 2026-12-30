@@ -2,7 +2,9 @@ import { ChangeDetectionStrategy, Component, computed, inject, input, signal } f
 import { RouterLink } from '@angular/router';
 import { loadBy } from '../../data/load';
 import { DataService, NotFoundError } from '../../data/data.service';
-import { approx, compact, hours, levelBand, mesos, oneIn, perHour, restsOn, share, spreadRange } from '../../data/format';
+import { LimitsService, tooFew } from '../../data/limits';
+import { RestsOn } from '../../shared/rests-on';
+import { approx, compact, hours, levelBand, mesos, oneIn, perHour, share, spreadRange } from '../../data/format';
 import { Icon } from '../../shared/icon';
 import { Lv } from '../../shared/lv';
 import { LevelDots, LevelPoint } from '../../shared/level-dots';
@@ -12,7 +14,7 @@ import { ShowAll, firstRows } from '../../shared/show-all';
 
 /** "/maps/:key": What is this map like? EXP an hour by level (chart), then what drops there (table). */
 @Component({
-  imports: [RouterLink, Icon, Lv, LevelDots, NotEnough, ShowAll],
+  imports: [RouterLink, Icon, Lv, LevelDots, NotEnough, RestsOn, ShowAll],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './map-page.html',
   styles: `
@@ -27,6 +29,11 @@ import { ShowAll, firstRows } from '../../shared/show-all';
 })
 export default class MapPage {
   private readonly data = inject(DataService);
+  protected readonly limits = inject(LimitsService);
+  /** "Fewer than 3 players have …" or "Nobody has … yet", from meta.json's threshold. */
+  protected tooFew(did: string): string {
+    return tooFew(this.limits.value(), did);
+  }
   readonly key = input.required<string>();
 
   protected readonly map = loadBy(() => this.key(), (k) => this.data.map(k));
@@ -69,7 +76,7 @@ export default class MapPage {
   /** Some band's EXP is mostly from the bar's percentage: the note under the chart says what "≈" means. */
   protected readonly anyApproximate = computed(() => (this.map.value()?.byLevel ?? []).some((b) => b.expPerHour && b.expApproximate));
 
-  protected readonly f = { approx, compact, hours, levelBand, mesos, oneIn, perHour, restsOn, share, spreadRange };
+  protected readonly f = { approx, compact, hours, levelBand, mesos, oneIn, perHour, share, spreadRange };
 
   constructor() {
     pageTitle(() => this.map.value()?.name ?? null);

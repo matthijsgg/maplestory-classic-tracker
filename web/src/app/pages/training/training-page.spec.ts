@@ -6,11 +6,14 @@ import { meta, training } from '../../testing/sample';
 import TrainingPage from './training-page';
 
 describe('TrainingPage', () => {
+  let metaNow: typeof meta = meta;
+
   beforeEach(() => {
+    metaNow = meta;
     TestBed.configureTestingModule({
       providers: [
         provideRouter([{ path: '', component: TrainingPage }]),
-        { provide: DataService, useValue: { meta: async () => meta, training: async () => training } },
+        { provide: DataService, useValue: { meta: async () => metaNow, training: async () => training } },
       ],
     });
   });
@@ -65,5 +68,19 @@ describe('TrainingPage', () => {
     expect(el.textContent).toContain('level 35–39 for Hunter, solo');
     const tries = [...el.querySelectorAll('.try button')].map((b) => b.textContent?.trim());
     expect(tries).toEqual(['All classes']);
+  });
+
+  it('takes what greys a row and which maps show from meta.json', async () => {
+    const el = await open('/?level=35');
+    expect(el.textContent).toContain('grey: fewer than 5 players');
+    expect(el.textContent).toContain('Only maps with at least 3 players on 2 days show.');
+  });
+
+  it("greys only one player's numbers in a small pool", async () => {
+    metaNow = { ...meta, profile: 'small', minPlayers: 1, minDays: 1, thinPlayers: 2, holdOutliers: false, maxShare: null };
+    const el = await open('/?level=35');
+    expect(el.textContent).toContain('grey: one player only');
+    expect(el.textContent).toContain("Every map someone shared shows, even one player's.");
+    expect([...el.querySelectorAll('tbody tr')].filter((r) => r.classList.contains('thin'))).toEqual([]);
   });
 });

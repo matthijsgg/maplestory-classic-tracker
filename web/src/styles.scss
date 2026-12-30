@@ -339,6 +339,14 @@ table.data tr.thin td {
   color: var(--text-2);
 }
 
+/* A number resting on fewer players than meta.json's thin level (app-rests-on, player counts). */
+.thin-note {
+  color: var(--text-2);
+  text-decoration: underline dotted var(--thin);
+  text-underline-offset: 0.2em;
+  cursor: help;
+}
+
 table.data td.name a {
   font-weight: 550;
 }

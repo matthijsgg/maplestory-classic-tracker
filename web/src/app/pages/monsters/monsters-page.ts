@@ -2,7 +2,8 @@ import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/c
 import { RouterLink } from '@angular/router';
 import { load } from '../../data/load';
 import { DataService } from '../../data/data.service';
-import { compact, oneIn, restsOn, whole } from '../../data/format';
+import { RestsOn } from '../../shared/rests-on';
+import { compact, oneIn, whole } from '../../data/format';
 import { urlQuery } from '../../data/url-state';
 import { Icon } from '../../shared/icon';
 import { Lv } from '../../shared/lv';
@@ -10,7 +11,7 @@ import { NotEnough } from '../../shared/not-enough';
 
 /** "/monsters": Which monster are you after? A searchable list, lowest level first. */
 @Component({
-  imports: [RouterLink, Icon, Lv, NotEnough],
+  imports: [RouterLink, Icon, Lv, NotEnough, RestsOn],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="page-head">
@@ -58,7 +59,7 @@ import { NotEnough } from '../../shared/not-enough';
                   </td>
                   <td class="num wide-only">
                     {{ compact(m.kills) }}
-                    <span class="sub">{{ restsOn(m.players) }}</span>
+                    <span class="sub"><app-rests-on [players]="m.players" /></span>
                   </td>
                 </tr>
               }
@@ -94,8 +95,7 @@ export default class MonstersPage {
   protected readonly compact = compact;
   protected readonly whole = whole;
   protected readonly oneIn = oneIn;
-  protected readonly restsOn = restsOn;
-
+  
   protected setQuery(e: Event): void {
     this.url.write({ q: (e.target as HTMLInputElement).value || null });
   }
