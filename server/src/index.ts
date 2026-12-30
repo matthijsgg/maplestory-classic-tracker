@@ -13,8 +13,34 @@ function methodNotAllowed(allow: string): Response {
   return error(405, "method not allowed", { Allow: allow });
 }
 
+/**
+ * Headers on every answer of the API (the website's own come from public/_headers, see static/_headers). The API is for
+ * the app and the aggregator, never for other websites: no CORS headers, so a browser on another origin can't read an
+ * answer or send a JSON upload (that needs a preflight, which gets 405). Nothing of it may be cached anywhere.
+ */
+export const API_HEADERS: Readonly<Record<string, string>> = {
+  "Cache-Control": "no-store",
+  "X-Content-Type-Options": "nosniff",
+  "Referrer-Policy": "no-referrer",
+  "X-Frame-Options": "DENY",
+  "Content-Security-Policy": "default-src 'none'; frame-ancestors 'none'",
+  "Cross-Origin-Resource-Policy": "same-origin",
+};
+
+/** The answer with {@link API_HEADERS} set, whatever the handler put there; CORS headers removed should one slip in. */
+export function withApiHeaders(response: Response): Response {
+  const headers = new Headers(response.headers);
+  for (const [k, v] of Object.entries(API_HEADERS)) headers.set(k, v);
+  for (const k of [...headers.keys()]) if (k.toLowerCase().startsWith("access-control-")) headers.delete(k);
+  return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
+}
+
 /** Routes one request. `now` is the server's time (tests pass their own). */
 export async function route(request: Request, env: Env, now: Date): Promise<Response> {
+  return withApiHeaders(await dispatch(request, env, now));
+}
+
+async function dispatch(request: Request, env: Env, now: Date): Promise<Response> {
   const url = new URL(request.url);
   const path = url.pathname;
   const method = request.method;
@@ -45,8 +71,9 @@ export default {
     try {
       return await route(request, env, new Date());
     } catch (e) {
+      // The details go to the Worker's log only; the answer says nothing about the code or the database.
       console.error("unhandled", e instanceof Error ? e.message : e);
-      return error(500, "internal error");
+      return withApiHeaders(error(500, "internal error"));
     }
   },
 

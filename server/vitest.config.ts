@@ -34,6 +34,10 @@ export default defineConfig(async () => {
           // Runs after the worker tests (groupOrder), so they don't compete for the CPU.
           test: { name: "cpu", environment: "node", include: ["test/cpu/*.test.ts"], sequence: { groupOrder: 1 } },
         },
+        {
+          // Deploy settings read from the files themselves: static/_headers, wrangler.jsonc, the Angular build's options.
+          test: { name: "config", environment: "node", include: ["test/config/*.test.ts"], sequence: { groupOrder: 1 } },
+        },
       ],
     },
   };
