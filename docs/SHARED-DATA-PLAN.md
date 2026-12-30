@@ -6,8 +6,10 @@ totals: drop rates per monster, the best maps to train at by level and class, an
 This plan replaces the design part of [tasks/06-drop-sharing.md](tasks/06-drop-sharing.md) and keeps its rules. The exact data
 shapes are in [shared-data/CONTRACT.md](shared-data/CONTRACT.md): every layer builds against that file.
 
-Status (2026-12-30): **planning done; layers being built against a local database and dummy data.** Nothing is deployed and
-the app sends nothing yet.
+Status (2026-12-30): **phase 1 done on localhost.** The Worker, aggregator, website, app client and job reader are merged on
+`claude/shared-data` and run end to end on this PC ([shared-data/LOCAL-RUN.md](shared-data/LOCAL-RUN.md)): dummy uploads
+seeded into the local Worker give the same totals as the aggregator's own server rules, and the site serves them with real
+icons. Nothing is deployed; a Release build sends nothing (`PoolEndpoint.Host` is null).
 
 ---
 
@@ -16,7 +18,7 @@ the app sends nothing yet.
 | # | Question | Decision | By |
 |---|---|---|---|
 | 1 | Whose pool? | **Our own** (Cloudflare Worker + D1). Leafline can be offered our totals later. | owner, 2026-12-30 |
-| 2 | How does the tracker know the class? | **Read from the screen**: the status bar shows it above the character's name (seen: "Fighter", "Swordsman"), so no stat window is needed. Until that reader is wired in, uploads carry `job: null` and count only under "all classes". | owner |
+| 2 | How does the tracker know the class? | **Read from the screen**: the status bar shows it above the character's name (seen: "Fighter", "Swordsman"), so no stat window is needed. Each read is bound to the name in the same frame; an upload carries the job of the session's character, `null` when not read (then it counts only under "all classes"). | owner |
 | 3 | Licence of the shared totals | **CC BY 4.0**, shown before opting in. | owner |
 | 4 | Website | **Angular** (newest stable: 22.3), public at a URL. | owner |
 | 5 | Database | **Cloudflare D1** on the Workers Free plan (section 6). | research, see 6 |
@@ -267,7 +269,8 @@ Every layer runs locally against the contract:
    dummy uploads to it.
 3. **Aggregate**: `MapleTracker.Aggregate run --from http://localhost:8787` (or `--from-file` an export) writes
    `web/public/data/v1/`.
-4. **Website**: `ng serve` shows those files. Until step 3 works, it uses a small hand-made fixture that follows the contract.
+4. **Website**: `npm run build`, then `npm run site` in `server/` serves it from the Worker at http://localhost:8787 (or `ng serve`
+   alone). Without step 3 it uses the hand-made fixture (`web/fixture/`, `npm run fixture`). All steps: `tools/run-local.ps1`.
 
 Branches: each layer in its own worktree and branch off `claude/shared-data`; merged back there; one pull request to main
 once the local pipeline runs end to end.
@@ -279,7 +282,7 @@ once the local pipeline runs end to end.
 | Phase | What | Waits on |
 |---|---|---|
 | 0 | This plan and the contract | done |
-| 1 | Layers A–D against the local stack and dummy data; end-to-end run | building |
+| 1 | Layers A–E against the local stack and dummy data; end-to-end run | **done** 2026-12-30 (localhost) |
 | 2 | Deploy: Cloudflare account, Worker + D1 + site live, daily GitHub Action, `AllowedHosts` + README promise updated, release with opt-in | owner's Cloudflare account, decision on icons |
 | 3 | App downloads shared drop rates; leveling route, meso farming, potion pages | data volume |
 | 4 | Archive to R2 and incremental export; review list for held installs; offer totals to leafline | data volume |
