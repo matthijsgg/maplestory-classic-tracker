@@ -419,6 +419,7 @@ public sealed class Aggregator(GameIndex game, AggregateOptions? options = null)
                 {
                     levelBand = r.Band, players = r.Cell.Players, hours = r.Cell.Hours, expPerHour = R3(r.Cell.Exp),
                     expApproximate = r.Cell.ExpApproximate, killsPerHour = R3(r.Cell.Kills), profitPerHour = R3(r.Cell.Profit),
+                    potionCostPerHour = R3(r.Cell.Potions),
                 }).ToList();
             var byJob = solo.Where(m => m.Job is not null).GroupBy(m => m.Job!, StringComparer.Ordinal).OrderBy(g => g.Key, StringComparer.Ordinal)
                 .Select(g => (Job: g.Key, Cell: CellOf(g.ToList()))).Where(x => x.Cell is not null)
@@ -435,6 +436,7 @@ public sealed class Aggregator(GameIndex game, AggregateOptions? options = null)
                     return Merge(new { key = mobKeys[x.Name], name = x.Name, id }, st, new { killShare = Stats.Round(x.Share, 2) });
                 }).ToList(),
                 byLevel, byJob,
+                party = PartySummary(map, rows, training),
                 drops = mapDrops[map].Select(d =>
                 {
                     var (id, _, price) = ItemInfo(d.Item);
@@ -575,6 +577,7 @@ public sealed class Aggregator(GameIndex game, AggregateOptions? options = null)
             levelBands = rows.Select(r => r.Band).Distinct().Order().ToList(),
             jobs = jobsWithData.Select(j => new { key = j.Key, name = j.Name, group = j.Group, tier = j.Tier }).ToList(),
             groups = Jobs.Groups.Where(g => jobsWithData.Any(j => j.Group == g.Key)).Select(g => new { key = g.Key, name = g.Name }).ToList(),
+            expTable = ExpTableList,
         };
 
         var report = new
@@ -587,6 +590,31 @@ public sealed class Aggregator(GameIndex game, AggregateOptions? options = null)
         };
         var heldList = held.OrderBy(h => h.Key, StringComparer.Ordinal).Select(h => new HeldInstall(h.Key, h.Value)).ToList();
         return new AggregateOutput(build, files, heldList, report, mobIds, itemIds);
+    }
+
+    /// <summary>EXP from each level to the next (Core's <see cref="ExpTable"/>): index 0 is level 1 → 2 (CONTRACT §4.1).</summary>
+    internal static readonly IReadOnlyList<long> ExpTableList =
+        Enumerable.Range(1, ExpTable.MaxLevel - 1).Select(l => ExpTable.ToNext(l)!.Value).ToList();
+
+    /// <summary>
+    /// Party against solo on one map (CONTRACT §4.3): per level band where both the party and the solo cell of all jobs
+    /// have EXP an hour, party median ÷ solo median; the mean of those weighted by the party hours. Null without such a band.
+    /// </summary>
+    private static object? PartySummary(string map, List<(string Map, int Band, string Job, string Party, Cell Cell)> rows, List<M> training)
+    {
+        var pairs = rows.Where(r => r.Map == map && r.Job == "all" && r.Party == DropStretch.InParty && r.Cell.Exp is { Median: > 0 })
+            .Select(p => (Party: p, Solo: rows.FirstOrDefault(s => s.Map == map && s.Job == "all" && s.Party == DropStretch.Solo && s.Band == p.Band)))
+            .Where(x => x.Solo.Cell?.Exp is { Median: > 0 })
+            .OrderBy(x => x.Party.Band).ToList();
+        if (pairs.Count == 0) return null;
+        var hours = pairs.Sum(x => x.Party.Cell.Hours);
+        var ratio = hours > 0
+            ? pairs.Sum(x => x.Party.Cell.Hours * x.Party.Cell.Exp!.Median / x.Solo.Cell.Exp!.Median) / hours
+            : pairs.Average(x => x.Party.Cell.Exp!.Median / x.Solo.Cell.Exp!.Median);
+        var bands = pairs.Select(x => x.Party.Band).ToHashSet();
+        var players = training.Where(m => m.R.Map == map && m.R.Party == DropStretch.InParty && bands.Contains(m.R.LevelBand!.Value))
+            .Select(m => m.Install).Distinct().Count();
+        return new { ratio = Stats.Sig(ratio, 2), players, hours = Stats.Round(hours, 1), levelBands = bands.Order().ToList() };
     }
 
     /// <summary>"all", then each group, then each job, with the records of each (job null only under "all").</summary>

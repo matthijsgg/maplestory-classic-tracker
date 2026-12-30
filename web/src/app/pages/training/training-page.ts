@@ -11,6 +11,7 @@ import {
   THIN_PLAYERS,
   TrainingQuery,
   broaderJobs,
+  classOptions,
   jobLabel,
   jobPhrase,
   parseQuery,
@@ -52,15 +53,7 @@ export default class TrainingPage {
   /** The class select: all classes, then per group "All warriors" and its jobs; jobs without a group last. */
   protected readonly classOptions = computed(() => {
     const m = this.meta.value();
-    if (!m) return { groups: [], loose: [] };
-    return {
-      groups: m.groups.map((g) => ({
-        key: g.key,
-        name: g.name,
-        jobs: m.jobs.filter((j) => j.group === g.key).sort((a, b) => a.tier - b.tier || a.name.localeCompare(b.name)),
-      })),
-      loose: m.jobs.filter((j) => !j.group),
-    };
+    return m ? classOptions(m) : { groups: [], loose: [] };
   });
 
   /** For the empty state: broader filters that might have data. */

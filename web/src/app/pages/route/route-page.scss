@@ -1,0 +1,121 @@
+.plain {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+}
+
+.plain legend {
+  padding: 0;
+  margin-bottom: 0.2rem;
+}
+
+.pair {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  color: var(--text-2);
+}
+
+.headline {
+  margin-bottom: 1rem;
+  padding: 1rem 1rem 0.5rem;
+}
+
+.figure {
+  margin: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.25rem 0.6rem;
+}
+
+.big {
+  font-size: 2rem;
+  font-weight: 700;
+  line-height: 1.1;
+  color: var(--heading);
+}
+
+.what {
+  font-size: 1.05rem;
+  font-weight: 600;
+}
+
+.headline .small {
+  margin: 0.25rem 0 1.75rem;
+}
+
+.route .lv {
+  width: 1%;
+  white-space: nowrap;
+}
+
+.route .time {
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.route .num {
+  white-space: nowrap;
+}
+
+.route tr.gap td {
+  background: repeating-linear-gradient(135deg, transparent 0 6px, var(--grid) 6px 7px);
+}
+
+.narrow {
+  display: none;
+}
+
+.after + .after {
+  margin-top: 0.25rem;
+}
+
+.fallback {
+  font-style: italic;
+}
+
+.after {
+  margin-top: 0.5rem;
+}
+
+.try {
+  margin: 0.5rem 0 0;
+}
+
+.linkish {
+  font: inherit;
+  color: var(--link);
+  background: none;
+  border: 0;
+  padding: 0;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+/* Phone: the level pair and the class side by side, the party choice below. */
+@media (max-width: 640px) {
+  .filters {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+  .filters select {
+    width: 100%;
+  }
+  .filters fieldset.levels select {
+    width: auto;
+  }
+  .filters fieldset:not(.levels) {
+    grid-column: 1 / -1;
+  }
+  .big {
+    font-size: 1.6rem;
+  }
+  .route .name {
+    min-width: 8rem;
+  }
+  .narrow {
+    display: block;
+  }
+}

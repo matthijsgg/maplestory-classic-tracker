@@ -241,11 +241,17 @@ Rules the aggregator applies (the why: plan, section 5):
   "totals": { "players": 412, "hours": 5120.5, "kills": 3120000, "stretches": 30122, "days": 30 },
   "levelBands": [0, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60, 65, 70],
   "jobs": [ { "key": "spearman", "name": "Spearman", "group": "warriors", "tier": 2 } ],
-  "groups": [ { "key": "warriors", "name": "Warriors" } ]
+  "groups": [ { "key": "warriors", "name": "Warriors" } ],
+  "expTable": [15, 34, 57, 92, 135, 372, 560, 840, 1242, 1716]
 }
 ```
 
 `levelBands` and `jobs` list only what has data. `tier`: 0 beginner, 1 first job, 2 second, 3 third.
+
+`expTable`: the EXP each level needs to reach the next, as far as it is known (Core's `ExpTable`, from NiaDB's table;
+levels 1–99 today): `expTable[0]` is level 1 → 2, `expTable[i]` is level `i + 1` → `i + 2`. The website's leveling route
+divides these by EXP an hour (`training.json`) to give hours per level. Added 2026-12-30; a reader must treat a missing
+`expTable` as "no route".
 
 ### 4.2 `training.json`: the training table
 
@@ -296,8 +302,10 @@ Rules the aggregator applies (the why: plan, section 5):
   "byLevel": [
     { "levelBand": 30, "players": 4, "hours": 12.5, "expPerHour": { "median": 120000, "low": 100000, "high": 135000 },
       "expApproximate": false,
-      "killsPerHour": { "median": 760, "low": 690, "high": 840 }, "profitPerHour": { "median": 30000, "low": 25000, "high": 36000 } }
+      "killsPerHour": { "median": 760, "low": 690, "high": 840 }, "profitPerHour": { "median": 30000, "low": 25000, "high": 36000 },
+      "potionCostPerHour": { "median": 1100, "low": 800, "high": 1500 } }
   ],
+  "party": { "ratio": 1.4, "players": 6, "hours": 20.1, "levelBands": [30, 35] },
   "byJob": [
     { "job": "spearman", "players": 3, "hours": 9.1, "expPerHour": { "median": 160000, "low": 140000, "high": 175000 } }
   ],
@@ -307,7 +315,14 @@ Rules the aggregator applies (the why: plan, section 5):
 }
 ```
 
-`byLevel` is solo, all jobs; `expApproximate` as in 4.2. `byJob` is solo, all levels. `killShare`: the monster's share of the kills seen on this map
+`byLevel` is solo, all jobs; `expApproximate` as in 4.2. `potionCostPerHour` (added 2026-12-30): mesos of potions an hour at
+NPC prices, as in 4.2. `byJob` is solo, all levels.
+
+`party` (added 2026-12-30): how the EXP an hour in a party compares with solo here, or null. Per level band where both
+the party and the solo cell (all jobs, 4.2) pass the threshold and have `expPerHour`, the party median ÷ the solo median;
+`ratio` is the mean of those, weighted by the party cell's hours, 2 significant figures (1.4 = 40% more EXP an hour for
+each player in a party). `players`: distinct players behind those party cells; `hours`: their hours; `levelBands`: the
+bands compared. `killShare`: the monster's share of the kills seen on this map
 (monsters the game data spawns here but nobody killed have `killShare: 0`). `level`/`hp`/`exp`/`id` from maplestory.io;
 null when not found.
 
@@ -420,7 +435,7 @@ the server's and the aggregator's tests can check them.
 ## 6. Website fixture
 
 A hand-made set following section 4 lives in `web/fixture/` (`data/v1/` and placeholder `img/`): ~8 maps, ~8 monsters,
-~20 items, levels 10–55 (55 with approximate EXP), 9 jobs. `npm run fixture` in `web/` writes it and copies it into
+~20 items, levels 10–55 (55 with approximate EXP), 9 jobs, with `expTable`, map `party` summaries and potion costs. `npm run fixture` in `web/` writes it and copies it into
 `web/public/`, which the site serves and git ignores: the aggregator's output (dummy or real, with maplestory.io art) goes
 there too and is never committed. A `.fixture` file marks the copied folders; the aggregator replaces such a folder whole.
 

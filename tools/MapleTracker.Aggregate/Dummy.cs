@@ -58,7 +58,7 @@ public sealed class DummyGenerator
         ["archer"] = 1.0, ["hunter"] = 1.15, ["crossbowman"] = 1.1, ["rogue"] = 1.0, ["assassin"] = 1.2, ["bandit"] = 1.05,
     };
 
-    private const double MissRate = 0.03, UnnamedRate = 0.01, EventMultiplier = 2, PartyExpShare = 0.55, PartyKillBoost = 1.5,
+    private const double MissRate = 0.03, UnnamedRate = 0.01, EventMultiplier = 2, PartyExpShare = 0.55,
         PartyPickup = 0.45, CheatDrops = 10, CheatExp = 4;
 
     private readonly GameIndex _game;
@@ -315,7 +315,7 @@ public sealed class DummyGenerator
                 Skill = Math.Exp(Normal() * 0.15),
                 PlayChance = Range(0.35, 0.85),
                 Hours = Range(0.7, 2.5),
-                PartyChance = _rng.NextDouble() < 0.15 ? 0.4 : 0.03,
+                PartyChance = _rng.NextDouble() < 0.3 ? 0.45 : 0.03,
                 FirstDay = first,
                 LastDay = _o.Days - 1,
             };
@@ -349,6 +349,17 @@ public sealed class DummyGenerator
         return chosen;
     }
 
+    /// <summary>
+    /// How many more kills an hour a party makes on a map than one player alone: 1.4–3.0, fixed per map (from its name, so
+    /// no random draw moves). With <see cref="PartyExpShare"/> a player in a party gets 0.8–1.6× the EXP an hour of solo.
+    /// </summary>
+    internal static double PartyKillBoost(string map)
+    {
+        var h = 2166136261u;
+        foreach (var c in map) h = (h ^ c) * 16777619u;
+        return 1.4 + 1.6 * (h % 1000) / 1000.0;
+    }
+
     private static double KillsPerHour(MapPlan map, int level, string job, double skill) =>
         map.Density * JobFactor.GetValueOrDefault(job, 1) * Math.Clamp(1 + 0.035 * (level - map.Level), 0.4, 1.5) * skill;
 
@@ -374,7 +385,7 @@ public sealed class DummyGenerator
     private (List<StretchRecord>, MapStatRecord, long) Play(Install inst, MapPlan map, Dictionary<string, List<TrueDrop>> table,
         int level, string job, double minutes, bool party, double mult, string day, string session, ref int stretchNo, int segment)
     {
-        var kph = KillsPerHour(map, level, job, inst.Skill) * Math.Exp(Normal() * 0.1) * (party ? PartyKillBoost : 1);
+        var kph = KillsPerHour(map, level, job, inst.Skill) * Math.Exp(Normal() * 0.1) * (party ? PartyKillBoost(map.Name) : 1);
         var expCheat = inst.Role == "expCheater" ? CheatExp : 1;
         var dropCheat = inst.Role == "cheater" ? CheatDrops : 1;
         var band = _rng.NextDouble() < 0.02 ? (int?)null : Days.Band(level);

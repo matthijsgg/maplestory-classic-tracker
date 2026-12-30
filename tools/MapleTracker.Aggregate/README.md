@@ -29,7 +29,8 @@ Writes `contributions.ndjson` (one upload body per line, with `_secret`) and `tr
 - **True drop table** (`truth.json` `drops`): per monster, mesos (55–75%), the Etc items named after it (20–55%, a second
   4–12%), two potions for its level (≈1–3%), up to two equips of a fitting required level (0.3–1%), an ore from level 20.
 - **Players**: a job path (no pirates; 15% send `job: null`), a start level (1–55), a skill factor, a play rhythm, full
-  loot or not (65%), party-prone or not. They level by the real EXP table on maps fitting their level; kills an hour
+  loot or not (65%), party-prone or not (30% of players party 45% of their sessions; in a party a map gives 1.4–3.0× the kills,
+  fixed per map, and each player 55% of the EXP, so 0.8–1.6× solo's EXP an hour). They level by the real EXP table on maps fitting their level; kills an hour
   come from the map's spawns, the job, the level against the map's and the skill; EXP = kills × the monster's real EXP.
   10-minute stretches with a shifting mix of monsters, 3% missed kills, 1% unnamed; not full loot picks up 60–95%.
 - **Special cases** (`truth.json` `cases`): duplicates (5 uploads sent twice), a stretch with more pickups than kills
@@ -78,6 +79,8 @@ in the records.
 | EXP/h and the rest | Per cell (map × band × all/group/job × solo/party): each player's own rate (EXP ÷ hours under the cap), then median and 25th/75th percentiles across players, 3 figures. Records with `expMultiplier` ≠ 1 or null are left out of the rows. `expPerHour` includes approximate EXP (levels 57+); a row or `byLevel` entry gets `expApproximate: true` when more than half of its hours (after the cap) are approximate. Null with fewer than 3 players. Party `unknown` is in no row. |
 | Threshold | Rows, maps, monsters, drops and items need 3 players and 2 days. |
 | Map drops | Pickups per kill over the map's solo no-event stretches × the map's solo kills an hour; items picked up by 3 players on 2 days. |
+| Map extras | `byLevel` has `potionCostPerHour` (the cell's potion cost, as in the training rows). `party`: per band where the party and the solo cell (all jobs) both have EXP an hour, party median ÷ solo median, averaged weighted by party hours; null without such a band. |
+| meta | `expTable` is Core's `ExpTable.ToNext` for levels 1–99. |
 | Joins | Level, HP, EXP, ids from the monster spawning on the map (else the lowest id of that name); NPC price, category from the item; street and every id of the map name; monsters the map spawns but nobody killed have `killShare` 0. |
 
 ## Server rules for `--from-contributions`
@@ -89,7 +92,8 @@ of those days. The limit per IP isn't simulated.
 
 ## Tests
 
-`dotnet test tests/MapleTracker.Aggregate.Tests`: keys and collisions, medians and quartiles, rounding, the Poisson
+`dotnet test tests/MapleTracker.Aggregate.Tests`: keys and collisions, potion cost per band, the party summary (weighting,
+bands without solo left out, null), `meta.expTable`, medians and quartiles, rounding, the Poisson
 tail, "1 in N" and its order, thresholds, the cap, the EXP hold, event/party records out of EXP/h, approximate EXP in it and marked, jobs (the same as Core's `JobNames`) and
 groups, unknown names, the monster and map pages, the server rules, and end to end on made-up game data: dummy → server
 rules → aggregator, where ≥ 90% of the 95% ranges (of drops expected ≥ 20 times) cover the true rate, both cheaters are

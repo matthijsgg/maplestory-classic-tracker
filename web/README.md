@@ -24,7 +24,7 @@ Worker's static assets folder (`server/public/`); see [LOCAL-RUN.md](../docs/sha
 `index.html` (single-page app), and serve `/data/v1/*.json` as `application/json`: a missing data file that comes back
 as HTML is treated as "not enough data yet".
 
-Budget: the initial download is checked by `ng build` (error above 300 kB raw; 277 kB raw, about 75 kB gzipped
+Budget: the initial download is checked by `ng build` (error above 300 kB raw; 278 kB raw, about 76 kB gzipped
 today; the title font is a separate 16 kB file). Every page
 is its own lazy chunk of 1–5 kB gzipped.
 
@@ -45,8 +45,9 @@ is its own lazy chunk of 1–5 kB gzipped.
 | Path | Question (the page title) | Shows |
 |---|---|---|
 | `/` | Where should I train? | Filters: level band, class (all / group / job), solo or party. Maps ranked by EXP an hour (or profit), a bar with the middle half of players, kills an hour, players and hours. |
-| `/maps/:key` | What is *map* like? | Its monsters on one line; EXP an hour by level band (dots with ranges, table view behind a click); what drops there an hour. |
-| `/monsters` | Which monster do you want to know about? | Searchable list, lowest level first, with its most common drops. |
+| `/route` | How do I get from level *X* to *Y* fastest? | Filters: levels from–to (the end defaults to the next job advancement: 10, 30, 70), class, solo or party. Headline "≈ 31 h from level 35 to 70" (or "for the levels we have data on"); one tall bar split into the steps' hours (one hue, grey on few players, LV boxes under each start); a table of steps: levels, best map (by median EXP an hour in that band for that class, else its group, else all classes, marked), EXP an hour, time. Levels without data say so and count in no total. Computed in the browser (`pages/route/route.logic.ts`) from `training.json` and `meta.expTable`. |
+| `/maps/:key` | What is *map* like? | Its monsters on one line, potion cost an hour on the facts line; EXP an hour by level band (dots with ranges, table view behind a click) with one line on party vs solo under it; what drops there an hour. |
+| `/monsters` | Which monster do you want to know about? | Searchable list, lowest level first or by EXP per 1,000 HP (game data), optionally near a level (±5), with its most common drops. |
 | `/monsters/:key` | What does *monster* drop? | Level, HP, EXP, kills; mesos and value per kill; drop table with "1 in N", range, NPC price, players. |
 | `/items` | Which item are you looking for? | Searchable list (name, kind) with the best chance anywhere. |
 | `/items/:key` | Where do I get *item*? | Monsters by chance (table); maps by pickups an hour (bars). |
@@ -65,9 +66,11 @@ From [SHARED-DATA-PLAN.md §8](../docs/SHARED-DATA-PLAN.md), in order of importa
 3. **Every number shows what it rests on** ("16 players · 72 h"). Rows on fewer than 5 players are grey; cells under
    the threshold say "not enough data yet", and an empty view suggests a broader one.
 4. **Ranges, not only medians**: a light band over the middle half of players; drop chances with their 95% range.
-5. **Filters live in the URL** (`/?level=35&job=spearman&party=party&rank=profit`); defaults are left out.
-6. **The same two chart types everywhere**, hand-written SVG: a horizontal bar on a shared zero-based scale (with an
-   optional range band), and dots with ranges over level bands. One series colour (the dataviz palette's slot 1, with
+5. **Filters live in the URL** (`/?level=35&job=spearman&party=party&rank=profit`, `/route?from=35&to=50`,
+   `/monsters?level=30&sort=exp-hp`); defaults are left out. A route's end follows its start until chosen.
+6. **The same chart types everywhere**, hand-written: a horizontal bar on a shared zero-based scale (with an
+   optional range band), dots with ranges over level bands, and on `/route` one tall segmented bar (a whole split into
+   its steps, dataviz "tall segmented bar"; no text on the blocks, as white on the series blue is under 4.5:1). One series colour (the dataviz palette's slot 1, with
    its own dark-mode step), recessive hairline grid, hover and keyboard tooltips, a table view for every chart.
 7. **Light and dark** follow the system setting; **phones** get the same pages with fewer columns.
 8. **A MapleStory-like world that never costs readability.** Tokens in `src/styles/_tokens.scss` (CSS custom
