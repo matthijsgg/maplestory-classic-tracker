@@ -10,7 +10,9 @@
   }
 </div>
 
-@if (meta.error() || training.error()) {
+@if (nothingYet(meta.error())) {
+  <app-not-enough [what]="nothingYetText" />
+} @else if (meta.error() || training.error()) {
   <p class="note">The data files could not be loaded. Try again later.</p>
 } @else if (q(); as q) {
   <form class="filters" (submit)="$event.preventDefault()" aria-label="Filters">
@@ -53,7 +55,7 @@
       <div class="toolbar">
         <p class="key small muted" aria-hidden="true">
           <span class="swatch"><svg width="34" height="14"><rect x="0" y="0" width="34" height="14" rx="3" class="k-band" /><rect x="0" y="2" width="20" height="10" rx="4" class="k-bar" /></svg></span>
-          bar: typical player · light band: middle half of players · grey: fewer than {{ thinPlayers }} players
+          bar: typical player · light band: middle half of players@if (thinKey()) { · {{ thinKey() }}}
         </p>
         <fieldset class="plain rank">
           <legend class="small muted">Rank by</legend>
@@ -82,7 +84,7 @@
           </thead>
           <tbody>
             @for (r of rows(); track r.map; let i = $index) {
-              <tr [class.thin]="r.players < thinPlayers">
+              <tr [class.thin]="thin(r)">
                 <td class="num rankno muted">{{ i + 1 }}</td>
                 <td class="name">
                   <a [routerLink]="['/maps', r.map]">{{ mapName(r.map) }}</a>
@@ -96,12 +98,12 @@
                         [low]="s.low"
                         [high]="s.high"
                         [max]="max()"
-                        [thin]="r.players < thinPlayers"
-                        [label]="rankedText(r, s.median) + ' an hour; middle half ' + spreadRange(s)"
+                        [thin]="thin(r)"
+                        [label]="rankedText(r, s.median) + ' an hour; ' + (r.players > 1 ? 'middle half ' + spreadRange(s) : 'one player')"
                       />
                       <span class="val num">
                         {{ rankedText(r, s.median) }}
-                        <span class="sub">{{ spreadRange(s) }}</span>
+                        <span class="sub">{{ r.players > 1 ? spreadRange(s) : 'one player' }}</span>
                       </span>
                     </div>
                   } @else {
@@ -126,7 +128,7 @@
         </table>
       </div>
       <p class="small muted after">
-        Medians across players, events left out. Only maps with at least 3 players on 2 days show.
+        Medians across players, events left out. {{ whichShow() }}
         @if (anyApproximate()) {
           ≈ From level 57 the EXP bar shows only a percentage, so EXP there is worked out from it.
         }

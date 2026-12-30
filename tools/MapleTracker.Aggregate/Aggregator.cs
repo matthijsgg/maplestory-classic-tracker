@@ -3,16 +3,48 @@ using MapleTracker.Core.Tracking;
 
 namespace MapleTracker.Aggregate;
 
+/// <summary>The rules a run uses (CONTRACT §4.9). The defaults are the standard profile; <see cref="Small"/> is for a few friends.</summary>
 public sealed record AggregateOptions
 {
+    public const string StandardProfile = "standard";
+    public const string SmallProfile = "small";
+    public const string CustomProfile = "custom";
+
+    /// <summary>The standard rules (PLAN §5): for a pool of strangers.</summary>
+    public static AggregateOptions Standard { get; } = new();
+
+    /// <summary>For a pool of a few friends who trust each other: every number shows, even one player's (CONTRACT §4.9).</summary>
+    public static AggregateOptions Small { get; } = new()
+    {
+        Profile = SmallProfile, MinPlayers = 1, MinDays = 1, ThinPlayers = 2, NewInstallDays = 1, HoldOutliers = false, Cap = false,
+    };
+
+    /// <summary>Written into meta.json: "standard", "small", or "custom" when single values were changed.</summary>
+    public string Profile { get; init; } = StandardProfile;
+
     /// <summary>A cell, rate or item shows only with this many players (PLAN §5).</summary>
     public int MinPlayers { get; init; } = 3;
 
     /// <summary>… and this many distinct days.</summary>
     public int MinDays { get; init; } = 2;
 
-    /// <summary>The most of a cell's hours, or of a monster's kills, that count from one install.</summary>
+    /// <summary>Below this many players the website greys a number as thin. Only written into meta.json.</summary>
+    public int ThinPlayers { get; init; } = 5;
+
+    /// <summary>An install's records count once it has uploaded on this many distinct days (1: at once).</summary>
+    public int NewInstallDays { get; init; } = 2;
+
+    /// <summary>True: outliers are held and left out. False: they are still tested and listed, but counted.</summary>
+    public bool HoldOutliers { get; init; } = true;
+
+    /// <summary>True: one install counts for at most <see cref="MaxShare"/> of a cell's hours or a monster's kills.</summary>
+    public bool Cap { get; init; } = true;
+
+    /// <summary>The most of a cell's hours, or of a monster's kills, that count from one install (when <see cref="Cap"/>).</summary>
     public double MaxShare { get; init; } = 0.25;
+
+    /// <summary>The EXP/h test judges a player only against at least this many others, whatever <see cref="MinPlayers"/> is.</summary>
+    public int ExpOutlierMinOthers { get; init; } = 3;
 
     /// <summary>A player's pickups of an item this unlikely under everyone's rates (and over <see cref="DropOutlierRatio"/>× them) holds the player.</summary>
     public double OutlierP { get; init; } = 0.001;
@@ -29,7 +61,8 @@ public sealed record AggregateOptions
     public DateTimeOffset GeneratedAt { get; init; } = DateTimeOffset.UtcNow;
 }
 
-public sealed record HeldInstall(string Install, IReadOnlyList<string> Reasons);
+/// <param name="LeftOut">False when outliers aren't held (<see cref="AggregateOptions.HoldOutliers"/>): listed as a warning, but counted.</param>
+public sealed record HeldInstall(string Install, IReadOnlyList<string> Reasons, bool LeftOut = true);
 
 public sealed record UnknownName(string Kind, string Name, int Records);
 
@@ -97,9 +130,9 @@ public sealed class Aggregator(GameIndex game, AggregateOptions? options = null)
                 Count($"install {line.InstallStatus}");
                 continue;
             }
-            if (line.InstallDays < 2)
+            if (line.InstallDays < _o.NewInstallDays)
             {
-                Count("install with one upload day");
+                Count(_o.NewInstallDays == 2 ? "install with one upload day" : $"install with fewer than {_o.NewInstallDays} upload days");
                 continue;
             }
             try
@@ -141,9 +174,12 @@ public sealed class Aggregator(GameIndex game, AggregateOptions? options = null)
         }
         foreach (var (install, reason) in ExpOutliers(mapStats)) Hold(install, reason);
         foreach (var (install, reason) in DropOutliers(stretches.Where(s => !held.ContainsKey(s.Install)).ToList())) Hold(install, reason);
-        Count("held install", stretches.Count(s => held.ContainsKey(s.Install)) + mapStats.Count(m => held.ContainsKey(m.Install)));
-        stretches.RemoveAll(s => held.ContainsKey(s.Install));
-        mapStats.RemoveAll(m => held.ContainsKey(m.Install));
+        if (_o.HoldOutliers)
+        {
+            Count("held install", stretches.Count(s => held.ContainsKey(s.Install)) + mapStats.Count(m => held.ContainsKey(m.Install)));
+            stretches.RemoveAll(s => held.ContainsKey(s.Install));
+            mapStats.RemoveAll(m => held.ContainsKey(m.Install));
+        }
 
         return Build(build, stretches, mapStats, held, excluded, unknown, builds, all.Count);
     }
@@ -189,7 +225,7 @@ public sealed class Aggregator(GameIndex game, AggregateOptions? options = null)
             foreach (var p in rates)
             {
                 var others = rates.Where(o => o.Install != p.Install).Select(o => o.Rate).ToList();
-                if (others.Count < _o.MinPlayers) continue;
+                if (others.Count < _o.ExpOutlierMinOthers) continue;
                 var median = Stats.Median(others);
                 if (median > 0 && p.Rate > _o.ExpOutlier * median && seen.Add(p.Install))
                     yield return (p.Install, FormattableString.Invariant($"EXP/h {p.Rate:0} on {cell.Key.Map} (levels {cell.Key.Band}+) is {p.Rate / median:0.0}× the others' median {median:0}"));
@@ -272,7 +308,7 @@ public sealed class Aggregator(GameIndex game, AggregateOptions? options = null)
     /// The share one install may have: <see cref="AggregateOptions.MaxShare"/>, but never less than an equal share (with
     /// fewer than 4 players 25% each can't be reached, and cutting everyone alike would change nothing but the totals).
     /// </summary>
-    private double Share(int installs) => Math.Max(_o.MaxShare, installs > 0 ? 1.0 / installs : 1);
+    private double Share(int installs) => !_o.Cap ? 1 : Math.Max(_o.MaxShare, installs > 0 ? 1.0 / installs : 1);
 
     /// <summary>
     /// How much of each record counts under the cap on hours: an install's records, oldest first, count until it has
@@ -565,7 +601,9 @@ public sealed class Aggregator(GameIndex game, AggregateOptions? options = null)
             .OrderBy(j => JobOrder(j.Key)).ToList();
         files["meta.json"] = new
         {
-            generatedAt = at, gameData = build, schema = 1, licence = "CC BY 4.0", minPlayers = _o.MinPlayers, minDays = _o.MinDays,
+            generatedAt = at, gameData = build, schema = 1, licence = "CC BY 4.0", profile = _o.Profile,
+            minPlayers = _o.MinPlayers, minDays = _o.MinDays, thinPlayers = _o.ThinPlayers, newInstallDays = _o.NewInstallDays,
+            holdOutliers = _o.HoldOutliers, maxShare = _o.Cap ? _o.MaxShare : (double?)null,
             totals = new
             {
                 players = stretches.Select(s => s.Install).Concat(mapStats.Select(m => m.Install)).Distinct().Count(),
@@ -588,7 +626,7 @@ public sealed class Aggregator(GameIndex game, AggregateOptions? options = null)
             unknownNames = unknown.OrderByDescending(u => u.Value).Select(u => new UnknownName(u.Key.Kind, u.Key.Name, u.Value)).ToList(),
             rows = rows.Count, maps = mapNames.Count, monsters = monsters.Count, items = itemNames.Count,
         };
-        var heldList = held.OrderBy(h => h.Key, StringComparer.Ordinal).Select(h => new HeldInstall(h.Key, h.Value)).ToList();
+        var heldList = held.OrderBy(h => h.Key, StringComparer.Ordinal).Select(h => new HeldInstall(h.Key, h.Value, _o.HoldOutliers)).ToList();
         return new AggregateOutput(build, files, heldList, report, mobIds, itemIds);
     }
 

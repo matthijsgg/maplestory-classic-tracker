@@ -3,7 +3,7 @@
     <h1>What is {{ m.name }} like?</h1>
     <ul class="facts">
       <li>{{ m.street }}</li>
-      <li>solo data from <b>{{ f.restsOn(m.players, m.hours) }}</b></li>
+      <li>solo data from <b><app-rests-on [players]="m.players" [hours]="m.hours" /></b></li>
       @if (potions(); as p) {
         <li>potions <b>{{ p }}</b> mesos an hour</li>
       }
@@ -33,7 +33,7 @@
     @if (party(); as p) {
       <p class="party">
         In a party: <b>{{ p.ratio }}×</b> the EXP an hour of solo here
-        <span class="muted">({{ f.restsOn(p.players) }}, levels {{ p.levels }})</span>
+        <span class="muted">(<app-rests-on [players]="p.players" />, levels {{ p.levels }})</span>
       </p>
     }
     @if (anyApproximate()) {
@@ -60,14 +60,14 @@
                 <td><app-lv [level]="f.levelBand(b.levelBand)" /></td>
                 @if (b.expPerHour; as e) {
                   <td class="num">{{ f.approx(f.compact(e.median), b.expApproximate) }}</td>
-                  <td class="num">{{ f.spreadRange(e) }}</td>
+                  <td class="num">{{ b.players > 1 ? f.spreadRange(e) : 'one player' }}</td>
                 } @else {
                   <td class="num" colspan="2"><app-not-enough [inline]="true" /></td>
                 }
                 <td class="num">{{ f.compact(b.killsPerHour.median) }}</td>
                 <td class="num">{{ f.compact(b.profitPerHour.median) }}</td>
                 <td class="num">{{ b.potionCostPerHour ? f.mesos(b.potionCostPerHour.median) : '–' }}</td>
-                <td class="num">{{ f.restsOn(b.players, b.hours) }}</td>
+                <td class="num"><app-rests-on [players]="b.players" [hours]="b.hours" /></td>
               </tr>
             }
           </tbody>
@@ -109,7 +109,7 @@
               <td class="num">{{ f.perHour(d.perHour) }}</td>
               <td class="num wide-only">{{ f.oneIn(1 / d.perKill) }}</td>
               <td class="num wide-only">{{ f.mesos(d.npcPrice) }}</td>
-              <td class="num">{{ d.players }}</td>
+              <td class="num" [class.thin-note]="limits.isThin(d.players)">{{ d.players }}</td>
             </tr>
           }
         </tbody>
@@ -121,7 +121,7 @@
   }
 } @else if (missing()) {
   <div class="page-head"><h1>No data for this map yet</h1></div>
-  <app-not-enough what="Fewer than 3 players have shared time on this map, or the link is wrong. Try the search box." />
+  <app-not-enough [what]="tooFew('shared time on this map') + ', or the link is wrong. Try the search box.'" />
 } @else if (map.error()) {
   <p class="note">This map's data could not be loaded. Try again later.</p>
 } @else {

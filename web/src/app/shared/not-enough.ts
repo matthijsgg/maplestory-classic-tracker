@@ -1,7 +1,8 @@
-import { ChangeDetectionStrategy, Component, input } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, input } from '@angular/core';
+import { LimitsService, tooFew } from '../data/limits';
 
 /**
- * Where a number or a whole view is missing because it rests on too few players (fewer than 3, or one day only).
+ * Where a number or a whole view is missing because it rests on too few players (meta.json's threshold).
  * `inline` for a table cell; otherwise a block with an optional hint of what to try instead.
  */
 @Component({
@@ -17,7 +18,7 @@ import { ChangeDetectionStrategy, Component, input } from '@angular/core';
           @if (what()) {
             {{ what() }}
           } @else {
-            Fewer than 3 players have shared this, or only on one day.
+            {{ fallback() }}.
           }
         </p>
         <ng-content />
@@ -48,6 +49,8 @@ import { ChangeDetectionStrategy, Component, input } from '@angular/core';
   `,
 })
 export class NotEnough {
+  private readonly limits = inject(LimitsService);
   readonly inline = input(false);
   readonly what = input<string>();
+  protected readonly fallback = computed(() => tooFew(this.limits.value(), 'shared this'));
 }

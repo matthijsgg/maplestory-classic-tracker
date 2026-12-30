@@ -13,9 +13,6 @@ export interface TrainingQuery {
   rank: Rank;
 }
 
-/** Rows resting on fewer players than this are greyed (plan §8, rule 4). Still shown. */
-export const THIN_PLAYERS = 5;
-
 /** The band a first visit shows: the middle of the bands with data. */
 export function defaultLevel(meta: Meta): number {
   const bands = meta.levelBands;

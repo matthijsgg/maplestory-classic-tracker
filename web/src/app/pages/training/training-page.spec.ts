@@ -1,16 +1,29 @@
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
-import { DataService } from '../../data/data.service';
+import { DataService, NotFoundError } from '../../data/data.service';
 import { meta, training } from '../../testing/sample';
 import TrainingPage from './training-page';
 
 describe('TrainingPage', () => {
+  /** Null: no meta.json at all (a pool before its first upload). */
+  let metaNow: typeof meta | null = meta;
+
   beforeEach(() => {
+    metaNow = meta;
     TestBed.configureTestingModule({
       providers: [
         provideRouter([{ path: '', component: TrainingPage }]),
-        { provide: DataService, useValue: { meta: async () => meta, training: async () => training } },
+        {
+          provide: DataService,
+          useValue: {
+            meta: async () => {
+              if (metaNow === null) throw new NotFoundError('meta.json');
+              return metaNow;
+            },
+            training: async () => training,
+          },
+        },
       ],
     });
   });
@@ -65,5 +78,26 @@ describe('TrainingPage', () => {
     expect(el.textContent).toContain('level 35–39 for Hunter, solo');
     const tries = [...el.querySelectorAll('.try button')].map((b) => b.textContent?.trim());
     expect(tries).toEqual(['All classes']);
+  });
+
+  it('takes what greys a row and which maps show from meta.json', async () => {
+    const el = await open('/?level=35');
+    expect(el.textContent).toContain('grey: fewer than 5 players');
+    expect(el.textContent).toContain('Only maps with at least 3 players on 2 days show.');
+  });
+
+  it("greys only one player's numbers in a small pool", async () => {
+    metaNow = { ...meta, profile: 'small', minPlayers: 1, minDays: 1, thinPlayers: 2, holdOutliers: false, maxShare: null };
+    const el = await open('/?level=35');
+    expect(el.textContent).toContain('grey: one player only');
+    expect(el.textContent).toContain("Every map someone shared shows, even one player's.");
+    expect([...el.querySelectorAll('tbody tr')].filter((r) => r.classList.contains('thin'))).toEqual([]);
+  });
+
+  it('says nobody has shared anything yet when there are no data files, not that loading failed', async () => {
+    metaNow = null;
+    const el = await open('/');
+    expect(el.textContent).toContain('Nobody has shared anything yet');
+    expect(el.textContent).not.toContain('could not be loaded');
   });
 });

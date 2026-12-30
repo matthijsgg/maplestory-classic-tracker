@@ -54,22 +54,32 @@ npm test            # vitest: the Worker in the real Workers runtime with a real
 npm run typecheck   # tsc --noEmit
 ```
 
-## Deploy (later; the owner's steps)
+## Deploy
 
-For now the Worker runs on localhost only. When it goes live:
+The Worker is `stats`, at https://stats.maple-tracker.workers.dev, with the D1 database `maple-tracker-stats` (both in
+`wrangler.jsonc`). The owner's checklist, first deploy and the daily GitHub run:
+[../docs/shared-data/DEPLOY.md](../docs/shared-data/DEPLOY.md).
 
-```sh
-cd server
-npx wrangler login
-npx wrangler d1 create maple-tracker            # prints a database_id
-#   put that id in wrangler.jsonc, d1_databases[0].database_id (replacing the zeros)
-npx wrangler secret put ADMIN_TOKEN             # a long random string; the aggregator's GitHub secret too
-npx wrangler d1 migrations apply DB --remote
-npx wrangler deploy                             # copy the website build into public/ first
-```
+`ALLOW_PLAIN`, `ALLOW_DEV_BUILDS` and `DEV_SEED` stay empty in production (`vars` in `wrangler.jsonc`, checked by
+`test/config`); `.dev.vars` is only read locally. The cron (`5 0 * * *`, 00:05 UTC) deletes rate-limit counters and IP
+salts of other days.
 
-`ALLOW_PLAIN`, `ALLOW_DEV_BUILDS` and `DEV_SEED` stay empty in production (`vars` in `wrangler.jsonc`); `.dev.vars` is only read
-locally. The cron (`5 0 * * *`, 00:05 UTC) deletes rate-limit counters and IP salts of other days.
+## Headers (what matters on the internet)
+
+- **API** (`src/index.ts`, `API_HEADERS`): every answer, errors included, has `Cache-Control: no-store`,
+  `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `X-Frame-Options: DENY`, a deny-all CSP and
+  `Cross-Origin-Resource-Policy: same-origin`. No CORS headers: the API is for the app and the aggregator, and the
+  website is on the same origin, so other websites can't read answers or send a JSON upload (its preflight gets 405).
+  Error bodies are `{"error": "..."}` with a short reason; an unexpected error is logged and answered "internal error".
+- **Website** (`static/_headers`, copied into `public/` by `scripts/site.mjs`): a CSP with scripts only from the site
+  itself (the Angular build has no inline script: `inlineCritical` is off in `web/angular.json`), styles from the site
+  plus Angular's own `<style>` elements, images from the site and `data:`; framing denied; `/data/v1/*` cached an hour
+  (Cloudflare adds an ETag, so the next check is a 304), `/img/*` a day, the hashed build files a year.
+  A path with no file gets the website's page (single-page fallback) with status 200: the website tells a missing data
+  file by its type, and icons are cached only a day so such an answer doesn't stick.
+- Body caps: uploads 64 KB on the wire and 256 KB unpacked (`src/body.ts`); admin status bodies 1 KB.
+
+Checked on 2026-12-30 with `wrangler dev` and headless Chromium: every page loads under the CSP with no violation.
 
 ## Free-plan budget
 
@@ -118,6 +128,7 @@ request measure its own time).
 
 ## Not tested here
 
+- The real deploy (`wrangler deploy` to Cloudflare), and that Cloudflare's edge applies `_headers` as `wrangler dev` does.
 - Real Cloudflare: D1's billed row counts (measured on local SQLite only), the 10 ms CPU limit inside the Workers runtime,
   `CF-Connecting-IP` behind Cloudflare's edge, the cron firing on schedule, static assets with a real website build.
 - Concurrency: two uploads of one install at the same moment can both pass the limit check (the counter may overshoot by

@@ -8,6 +8,14 @@ export class NotFoundError extends Error {
   }
 }
 
+/** No data files at all (a new pool before its first upload): the error is a {@link NotFoundError}. */
+export function nothingYet(error: unknown): boolean {
+  return error instanceof NotFoundError;
+}
+
+/** What a page says when the pool has no data files yet. */
+export const NOTHING_YET = 'Nobody has shared anything yet. Numbers appear the day after the first player shares.';
+
 /** Where the files live. One place, so a test or another host can point elsewhere. */
 export const DATA_ROOT = '/data/v1/';
 

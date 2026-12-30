@@ -2,7 +2,7 @@ import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/c
 import { RouterLink } from '@angular/router';
 import type { ItemCategory } from '../../data/contract';
 import { load } from '../../data/load';
-import { DataService } from '../../data/data.service';
+import { DataService, NOTHING_YET, nothingYet } from '../../data/data.service';
 import { mesos, oneIn } from '../../data/format';
 import { urlQuery } from '../../data/url-state';
 import { Icon } from '../../shared/icon';
@@ -70,6 +70,8 @@ const CATEGORIES: ItemCategory[] = ['Equip', 'Use', 'Setup', 'Etc'];
       } @else {
         <app-not-enough what="No item matching that has enough data yet." />
       }
+    } @else if (nothingYet(list.error())) {
+      <app-not-enough [what]="nothingYetText" />
     } @else if (list.error()) {
       <p class="note">The item list could not be loaded. Try again later.</p>
     }
@@ -80,6 +82,8 @@ const CATEGORIES: ItemCategory[] = ['Equip', 'Use', 'Setup', 'Etc'];
 })
 export default class ItemsPage {
   private readonly data = inject(DataService);
+  protected readonly nothingYet = nothingYet;
+  protected readonly nothingYetText = NOTHING_YET;
   private readonly url = urlQuery();
 
   protected readonly list = load(() => this.data.items());

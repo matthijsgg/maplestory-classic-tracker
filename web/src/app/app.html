@@ -33,6 +33,11 @@
         shared by players under <a href="https://creativecommons.org/licenses/by/4.0/">{{ m.licence }}</a> ·
         <a routerLink="/about">what is collected</a>
       </p>
+      @if (small()) {
+        <p>A small pool of a few players: many numbers rest on one player's play, and each says what it rests on.</p>
+      }
+    } @else if (nothingYet(meta.error())) {
+      <p>Nobody has shared anything yet.</p>
     } @else if (meta.error()) {
       <p>The data files could not be loaded. Try again later.</p>
     }

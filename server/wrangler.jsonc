@@ -1,16 +1,18 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   // One Worker serves the upload API (/api/*), the website and its data files (/data/v1/*).
-  "name": "maple-tracker",
+  // Live at https://stats.maple-tracker.workers.dev (the Worker name, then the account's workers.dev subdomain).
+  "name": "stats",
   "main": "src/index.ts",
   "compatibility_date": "2026-12-01",
   "d1_databases": [
     {
       "binding": "DB",
-      "database_name": "maple-tracker",
-      // Placeholder. The owner fills in the id printed by `wrangler d1 create maple-tracker` at deploy.
-      // Local development (`npm run dev`, tests) uses a local SQLite file and ignores it.
-      "database_id": "00000000-0000-0000-0000-000000000000",
+      "database_name": "maple-tracker-stats",
+      // Made with `wrangler d1 create maple-tracker-stats` (2026-12-30, region WEUR). An id isn't a secret: without the
+      // account's API token nobody can reach the database. Local development (`npm run dev`, tests) uses a local SQLite
+      // file instead.
+      "database_id": "a510bb5d-d42a-4b58-a548-f02383b724b7",
       "migrations_dir": "migrations"
     }
   ],

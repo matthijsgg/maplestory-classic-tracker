@@ -1,8 +1,9 @@
 import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { load } from '../../data/load';
-import { DataService } from '../../data/data.service';
-import { compact, oneIn, restsOn, whole } from '../../data/format';
+import { DataService, NOTHING_YET, nothingYet } from '../../data/data.service';
+import { RestsOn } from '../../shared/rests-on';
+import { compact, oneIn, whole } from '../../data/format';
 import { urlQuery } from '../../data/url-state';
 import { Icon } from '../../shared/icon';
 import { Lv } from '../../shared/lv';
@@ -15,7 +16,7 @@ import { MonstersQuery, NEAR, expPerHpText, expPerThousandHp, monsterRows, parse
  * monsters near the player's level.
  */
 @Component({
-  imports: [RouterLink, Icon, Lv, NotEnough],
+  imports: [RouterLink, Icon, Lv, NotEnough, RestsOn],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="page-head">
@@ -88,7 +89,7 @@ import { MonstersQuery, NEAR, expPerHpText, expPerThousandHp, monsterRows, parse
                   </td>
                   <td class="num wide-only">
                     {{ compact(m.kills) }}
-                    <span class="sub">{{ restsOn(m.players) }}</span>
+                    <span class="sub"><app-rests-on [players]="m.players" /></span>
                   </td>
                 </tr>
               }
@@ -104,6 +105,8 @@ import { MonstersQuery, NEAR, expPerHpText, expPerThousandHp, monsterRows, parse
       } @else {
         <app-not-enough [what]="emptyText()" />
       }
+    } @else if (nothingYet(list.error())) {
+      <app-not-enough [what]="nothingYetText" />
     } @else if (list.error()) {
       <p class="note">The monster list could not be loaded. Try again later.</p>
     }
@@ -121,6 +124,8 @@ import { MonstersQuery, NEAR, expPerHpText, expPerThousandHp, monsterRows, parse
 })
 export default class MonstersPage {
   private readonly data = inject(DataService);
+  protected readonly nothingYet = nothingYet;
+  protected readonly nothingYetText = NOTHING_YET;
   private readonly url = urlQuery();
 
   protected readonly list = load(() => this.data.monsters());
@@ -139,8 +144,6 @@ export default class MonstersPage {
   protected readonly compact = compact;
   protected readonly whole = whole;
   protected readonly oneIn = oneIn;
-  protected readonly restsOn = restsOn;
-
   protected perHp(m: MonsterSummary): string {
     return expPerHpText(expPerThousandHp(m));
   }

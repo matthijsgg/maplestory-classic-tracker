@@ -212,10 +212,13 @@ One JSON object per line, from `GET /api/v1/admin/export`, and the format of `--
 ## 4. Static files (`/data/v1/`)
 
 Made by the aggregator; read by the website and (only `drop-rates.json`) by the app. Every file starts with
-`"generatedAt"` (ISO time, UTC) and `"gameData"`. Only cells that pass the threshold (3+ players, 2+ days) appear; the
-website says "not enough data yet" for the rest. Numbers are rounded for display already where noted, so files stay small.
+`"generatedAt"` (ISO time, UTC) and `"gameData"`. Only cells that pass the threshold appear (standard: 3+ players,
+2+ days; the values used are in `meta.json`, section 4.1); the website says "not enough data yet" for the rest. Numbers are rounded for display already where noted, so files stay small.
 
 Rules the aggregator applies (the why: plan, section 5):
+
+The rules below are the **standard** profile. For a pool of a few friends they would hide almost everything, so the
+aggregator has a **small** profile too (`--profile small`, section 4.9); `meta.json` says which values were used.
 
 - **One install's weight**: at most 25% of a cell's hours and of a monster's kills, but never less than an equal share
   (1 ÷ the number of players), so with fewer than 4 players nobody is cut.
@@ -236,8 +239,13 @@ Rules the aggregator applies (the why: plan, section 5):
   "gameData": "3.1",
   "schema": 1,
   "licence": "CC BY 4.0",
+  "profile": "standard",
   "minPlayers": 3,
   "minDays": 2,
+  "thinPlayers": 5,
+  "newInstallDays": 2,
+  "holdOutliers": true,
+  "maxShare": 0.25,
   "totals": { "players": 412, "hours": 5120.5, "kills": 3120000, "stretches": 30122, "days": 30 },
   "levelBands": [0, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60, 65, 70],
   "jobs": [ { "key": "spearman", "name": "Spearman", "group": "warriors", "tier": 2 } ],
@@ -252,6 +260,12 @@ Rules the aggregator applies (the why: plan, section 5):
 levels 1–99 today): `expTable[0]` is level 1 → 2, `expTable[i]` is level `i + 1` → `i + 2`. The website's leveling route
 divides these by EXP an hour (`training.json`) to give hours per level. Added 2026-12-30; a reader must treat a missing
 `expTable` as "no route".
+
+The rules the files were made with (section 4.9): `profile` (`"standard"`, `"small"`, or `"custom"` when single values were
+changed), `minPlayers` and `minDays` (the threshold), `thinPlayers` (a number resting on fewer players is shown greyed as
+thin), `newInstallDays` (an install counts from this many upload days), `holdOutliers` (false: outliers are only listed for
+review, not left out), `maxShare` (one install's most share of a cell, null when there is no cap). The website reads these
+rather than assuming them. Files made before these fields existed lack them: read them as the standard values.
 
 ### 4.2 `training.json`: the training table
 
@@ -417,6 +431,23 @@ Added 2026-12-30 (the app shows them beside the player's own rates; readers must
 - `players`: how many players' kills the monster's rates rest on (as `players` in 4.5).
 - `fullLoot`: as in 4.5: `false` when there weren't enough full-loot stretches and all solo stretches were used, so the
   rates are of what was picked up (the app writes "≈").
+
+### 4.9 Rule profiles
+
+`MapleTracker.Aggregate run --profile standard|small`, and single values on top of the profile:
+
+| Setting | Option | standard | small |
+|---|---|---|---|
+| Players a number needs | `--min-players` | 3 | 1 |
+| Days a number needs | `--min-days` | 2 | 1 |
+| Below this many players a number is greyed "thin" | `--thin-players` | 5 | 2 |
+| An install counts from its Nth upload day | `--new-install-days` | 2 | 1 (at once) |
+| Outliers held and left out | `--outliers on\|off` | on | off: still tested and listed in `held.json` as a warning, but counted |
+| One install's share of a cell capped at 25% | `--cap on\|off` | on | off |
+
+`small` is for a pool of a few friends who trust each other: every number shows, even one player's, and the website
+says what it rests on ("1 player · 3 h", greyed). The EXP outlier test always needs 3 other players, whatever
+`--min-players` says. Installs an admin set to `held` or `banned` are left out in both profiles.
 
 ## 5. Dummy data
 

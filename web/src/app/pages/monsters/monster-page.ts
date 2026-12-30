@@ -2,7 +2,9 @@ import { ChangeDetectionStrategy, Component, computed, inject, input } from '@an
 import { RouterLink } from '@angular/router';
 import { loadBy } from '../../data/load';
 import { DataService, NotFoundError } from '../../data/data.service';
-import { approx, compact, mesos, oneIn, oneInRange, restsOn, share, whole } from '../../data/format';
+import { LimitsService, tooFew } from '../../data/limits';
+import { RestsOn } from '../../shared/rests-on';
+import { approx, compact, mesos, oneIn, oneInRange, share, whole } from '../../data/format';
 import { Icon } from '../../shared/icon';
 import { Lv } from '../../shared/lv';
 import { NotEnough } from '../../shared/not-enough';
@@ -10,7 +12,7 @@ import { pageTitle } from '../../shared/page-title';
 
 /** "/monsters/:key": What does it drop, and how often? */
 @Component({
-  imports: [RouterLink, Icon, Lv, NotEnough],
+  imports: [RouterLink, Icon, Lv, NotEnough, RestsOn],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './monster-page.html',
   styles: `
@@ -23,6 +25,11 @@ import { pageTitle } from '../../shared/page-title';
 })
 export default class MonsterPage {
   private readonly data = inject(DataService);
+  protected readonly limits = inject(LimitsService);
+  /** "Fewer than 3 players have …" or "Nobody has … yet", from meta.json's threshold. */
+  protected tooFew(did: string): string {
+    return tooFew(this.limits.value(), did);
+  }
   readonly key = input.required<string>();
 
   protected readonly monster = loadBy(() => this.key(), (k) => this.data.monster(k));
@@ -31,7 +38,7 @@ export default class MonsterPage {
   protected readonly rough = computed(() => this.monster.value()?.fullLoot === false);
   protected readonly anyShared = computed(() => this.monster.value()?.drops.some((d) => d.shared) ?? false);
 
-  protected readonly f = { approx, compact, mesos, oneIn, oneInRange, restsOn, share, whole };
+  protected readonly f = { approx, compact, mesos, oneIn, oneInRange, share, whole };
 
   constructor() {
     pageTitle(() => this.monster.value()?.name ?? null);

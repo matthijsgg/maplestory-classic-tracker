@@ -1,0 +1,157 @@
+name: Shared data (daily totals and website)
+
+# Every day: export what players shared from the Worker, make the totals (tools/MapleTracker.Aggregate), build the website
+# with them and deploy both to Cloudflare. Steps for the owner: docs/shared-data/DEPLOY.md.
+#
+# Inert until configured: the job only runs when the repository variable SHARED_DATA_HOST is set (Settings → Secrets and
+# variables → Actions → Variables). Without it every run is skipped, so this file can be merged before the deploy.
+#
+# Secrets never go on a command line or into the log: they reach the tools as environment variables of the one step that
+# needs them, and no step turns on command tracing (set -x). GitHub masks them in the log as well.
+
+on:
+  schedule:
+    - cron: '30 3 * * *'   # 03:30 UTC, after the Worker's 00:05 clean-up, when few players are on
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: shared-data
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: vars.SHARED_DATA_HOST != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      SHARED_DATA_HOST: ${{ vars.SHARED_DATA_HOST }}
+      # "small" for a pool of a few friends (every number shows, even one player's); empty = the standard rules.
+      SHARED_DATA_PROFILE: ${{ vars.SHARED_DATA_PROFILE }}
+      # Outside the website: held.json and report.json (git ignores web/aggregate-private).
+      PRIVATE_DIR: web/aggregate-private
+      DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+      DOTNET_NOLOGO: '1'
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Check the settings
+        run: |
+          set -euo pipefail
+          if [[ ! "$SHARED_DATA_HOST" =~ ^[a-z0-9.-]+$ ]]; then
+            echo "::error::SHARED_DATA_HOST must be a bare host name such as stats.maple-tracker.workers.dev (no https://, no path)."
+            exit 1
+          fi
+          case "${SHARED_DATA_PROFILE:-standard}" in
+            standard|small) ;;
+            *) echo "::error::SHARED_DATA_PROFILE must be empty, standard or small."; exit 1 ;;
+          esac
+          echo "Host: $SHARED_DATA_HOST, rules: ${SHARED_DATA_PROFILE:-standard}"
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: |
+            web/package-lock.json
+            server/package-lock.json
+
+      # maplestory.io's answers and icons, kept between runs so a day's run asks it only for what is new. A new key
+      # every run (caches can't be overwritten), restored from the newest.
+      - name: Restore the maplestory.io cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/maplestory-io
+          key: maplestory-io-${{ github.run_id }}
+          restore-keys: maplestory-io-
+
+      - name: Install packages
+        run: |
+          set -euo pipefail
+          npm ci --prefix web
+          npm ci --prefix server
+
+      - name: Check the Worker answers
+        run: curl --fail --silent --show-error --max-time 30 "https://$SHARED_DATA_HOST/api/health"
+
+      - name: Make the totals
+        env:
+          SHARED_DATA_ADMIN_TOKEN: ${{ secrets.SHARED_DATA_ADMIN_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ -z "$SHARED_DATA_ADMIN_TOKEN" ]; then echo "::error::The secret SHARED_DATA_ADMIN_TOKEN is not set."; exit 1; fi
+          dotnet run --project tools/MapleTracker.Aggregate -c Release -- run \
+            --from "https://$SHARED_DATA_HOST" \
+            --profile "${SHARED_DATA_PROFILE:-standard}" \
+            --out web/public/data/v1 \
+            --img web/public/img \
+            --private "$PRIVATE_DIR" \
+            --game-data "$HOME/.cache/maplestory-io"
+
+      - name: Build the website
+        run: |
+          set -euo pipefail
+          # Only real totals may go out: never the hand-made fixture, never the private lists.
+          if [ -e web/public/data/v1/.fixture ] || [ -e web/public/img/.fixture ]; then echo "::error::The website fixture is in web/public."; exit 1; fi
+          npm run build --prefix web
+          npm run site --prefix server
+          if find server/public \( -name held.json -o -name report.json -o -name .fixture \) | grep -q .; then
+            echo "::error::A private list or the fixture ended up in server/public."; exit 1
+          fi
+
+      - name: Deploy to Cloudflare
+        working-directory: server
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          # Pending database migrations first (none on most days), then the Worker with the new website and data.
+          npx wrangler d1 migrations apply DB --remote
+          npx wrangler deploy
+
+      - name: Check the website answers
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error --max-time 30 --output /dev/null "https://$SHARED_DATA_HOST/"
+          if [ -e web/public/data/v1/meta.json ]; then
+            curl --fail --silent --show-error --max-time 30 "https://$SHARED_DATA_HOST/data/v1/meta.json" | head -c 300; echo
+          fi
+
+      - name: How many installs are held
+        if: always()
+        run: |
+          if [ -e "$PRIVATE_DIR/held.json" ]; then
+            echo "Held for review: $(grep -c '"install"' "$PRIVATE_DIR/held.json" || true) install(s). See DEPLOY.md, \"Held installs\"."
+          fi
+
+      # held.json names install ids and why they were held: never part of the site. Kept a week as an artifact, and
+      # only for a private repository: on a public one anyone signed in to GitHub can download a run's artifacts. Then
+      # the owner makes the list on their own PC instead (DEPLOY.md, "Held installs").
+      - name: Is the repository private
+        id: repo
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: echo "private=$(gh api "repos/$GITHUB_REPOSITORY" --jq .private)" >> "$GITHUB_OUTPUT"
+
+      - name: Keep the held list (private repository only)
+        if: always() && steps.repo.outputs.private == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: held-installs
+          path: ${{ env.PRIVATE_DIR }}/held.json
+          retention-days: 7
+          if-no-files-found: ignore

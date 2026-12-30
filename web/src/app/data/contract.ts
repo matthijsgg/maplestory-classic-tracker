@@ -43,6 +43,15 @@ export interface Meta extends FileHead {
   licence: string;
   minPlayers: number;
   minDays: number;
+  /** The rules the files were made with (§4.9). Missing in files made before them: read as the standard values (data/limits.ts). */
+  profile?: string;
+  /** A number resting on fewer players is greyed as thin. */
+  thinPlayers?: number;
+  newInstallDays?: number;
+  /** False: outliers were flagged for review but still counted. */
+  holdOutliers?: boolean;
+  /** One install's most share of a number; null: no cap. */
+  maxShare?: number | null;
   totals: { players: number; hours: number; kills: number; stretches: number; days: number };
   /** Only bands with data. 35 means levels 35–39. */
   levelBands: number[];

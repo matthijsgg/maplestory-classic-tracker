@@ -2,13 +2,13 @@ import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/c
 import { RouterLink } from '@angular/router';
 import type { TrainingRow } from '../../data/contract';
 import { load } from '../../data/load';
-import { DataService } from '../../data/data.service';
+import { DataService, NOTHING_YET, nothingYet } from '../../data/data.service';
+import { isThin, limitsOf, thinKey, whichShow } from '../../data/limits';
 import { approx, compact, hours, levelBand, spreadRange } from '../../data/format';
 import { urlQuery } from '../../data/url-state';
 import { NotEnough } from '../../shared/not-enough';
 import { RangeBar } from '../../shared/range-bar';
 import {
-  THIN_PLAYERS,
   TrainingQuery,
   broaderJobs,
   classOptions,
@@ -72,7 +72,15 @@ export default class TrainingPage {
     return out;
   });
 
-  protected readonly thinPlayers = THIN_PLAYERS;
+  /** The rules the data was made with (meta.json): what greys a row and which maps show. */
+  protected readonly limits = computed(() => limitsOf(this.meta.value()));
+  protected readonly thinKey = computed(() => thinKey(this.limits()));
+  protected readonly whichShow = computed(() => whichShow(this.limits()));
+  protected thin(r: TrainingRow): boolean {
+    return isThin(r.players, this.limits());
+  }
+  protected readonly nothingYet = nothingYet;
+  protected readonly nothingYetText = NOTHING_YET;
   protected readonly compact = compact;
   protected readonly spreadRange = spreadRange;
   protected readonly band = levelBand;

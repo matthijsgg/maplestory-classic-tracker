@@ -139,6 +139,9 @@ Everyone column was cut off at the window's first width (now "You" and "Everyone
 
 ## At deploy (phase 2)
 
+The exact list, with the host (`stats.maple-tracker.workers.dev`), the tests and the README text:
+[DEPLOY.md](DEPLOY.md), part 3. In short:
+
 1. `PoolEndpoint.Host` = the Worker's host (e.g. `mapletracker.<account>.workers.dev`).
 2. `AllowedHosts`: add the same host (the list of every host the program may contact; the totals' GET goes through
    `PoolClient`, not `GatedHttpClient`, so its path there may stay `/data/v1/`). The test
