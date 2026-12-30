@@ -107,6 +107,7 @@ public sealed class Aggregator(GameIndex game, AggregateOptions? options = null)
                 if (line.Kind == ExportLine.Stretch)
                 {
                     var r = Json.Read<StretchRecord>(line.Record);
+                    r = r with { Map = game.CanonicalMap(r.Map) ?? r.Map }; // "Street: Name" from other clients
                     var bad = Unknown(r);
                     foreach (var u in bad) unknown[u] = unknown.GetValueOrDefault(u) + 1;
                     if (bad.Count > 0) Count("unknown name");
@@ -115,6 +116,7 @@ public sealed class Aggregator(GameIndex game, AggregateOptions? options = null)
                 else if (line.Kind == ExportLine.MapStat)
                 {
                     var r = Json.Read<MapStatRecord>(line.Record);
+                    r = r with { Map = game.CanonicalMap(r.Map) ?? r.Map };
                     if (!game.IsMap(r.Map))
                     {
                         unknown[("map", r.Map)] = unknown.GetValueOrDefault(("map", r.Map)) + 1;

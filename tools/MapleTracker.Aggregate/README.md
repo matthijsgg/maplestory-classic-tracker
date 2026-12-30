@@ -15,7 +15,7 @@ from maplestory.io is committed to the repository; the tests use a small made-up
 
 ## Commands
 
-### `dummy --out <dir> [--installs 80] [--days 30] [--seed 1] [--end-day yyyy-mm-dd] [--maps 25] [--offline] [--max-requests 50]`
+### `dummy --out <dir> [--installs 80] [--days 30] [--seed 1] [--end-day yyyy-mm-dd] [--maps 25] [--raw-maps 0.15] [--offline] [--max-requests 50]`
 
 Writes `contributions.ndjson` (one upload body per line, with `_secret`) and `truth.json` (CONTRACT §5).
 
@@ -23,6 +23,9 @@ Writes `contributions.ndjson` (one upload body per line, with `_secret`) and `tr
   cached, at most `--max-requests`). Maps whose monsters give the same EXP keep only the commoner one (the tracker would
   call them "X or Y"). `--maps` of them are picked, spread over the levels. With other game data (tests) every map is a
   candidate.
+- **Raw map names** (`--raw-maps`, `RawMapNames`): that share of records name their map as an older or other client might,
+  "Street: Name" with now and then a misread street, l for I or lower case, only where the aggregator turns it back into the
+  same map (`GameIndex.CanonicalMap`). `0` for clean names only. The app itself sends the bare name (CONTRACT §1).
 - **True drop table** (`truth.json` `drops`): per monster, mesos (55–75%), the Etc items named after it (20–55%, a second
   4–12%), two potions for its level (≈1–3%), up to two equips of a fitting required level (0.3–1%), an ore from level 20.
 - **Players**: a job path (no pirates; 15% send `job: null`), a start level (1–55), a skill factor, a play rhythm, full
